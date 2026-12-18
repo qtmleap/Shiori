@@ -305,6 +305,11 @@ struct AuthorsDirectoryView: View {
     @FocusState private var isSearchFocused: Bool
     @State private var sortOrder: AuthorSortOrder = .bookCountDescending
     @State private var randomSeed: UInt64 = UInt64(Date().timeIntervalSince1970)
+    @State private var availableWidth: CGFloat = 0
+
+    private var authorColumnCount: Int {
+        availableWidth >= 1000 ? 3 : 2
+    }
 
     private var appearance: ShelfAppearance {
         settingsStore.shelfAppearance
@@ -445,7 +450,7 @@ struct AuthorsDirectoryView: View {
 
                     let authors = filteredAuthors
                     if sizeClass == .regular {
-                        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 2)
+                        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: authorColumnCount)
                         LazyVGrid(columns: columns, spacing: 12) {
                             ForEach(authors) { authorGroup in
                                 authorRowCard(authorGroup)
@@ -461,6 +466,13 @@ struct AuthorsDirectoryView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+            }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { newWidth in
+                if abs(newWidth - availableWidth) > 1 {
+                    availableWidth = newWidth
+                }
             }
             .shioriPullToRevealSearch(
                 isRevealed: $isSearchRevealed,
