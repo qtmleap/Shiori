@@ -4,75 +4,50 @@ import SwiftUI
 struct DownloadsView: View {
     let onOpenBook: (MangaItem, Int?) -> Void
 
-    @EnvironmentObject private var libraryStore: LibraryStore
-    @EnvironmentObject private var downloadManager: DownloadManager
+    @Environment(LibraryStore.self) private var libraryStore
+    @Environment(CatalogStore.self) private var catalog
+    @Environment(SettingsStore.self) private var settingsStore
+    @Environment(DownloadManager.self) private var downloadManager
 
+    /// Uses `hasLocalFile` (tracks only `localFilesRevision`), so download progress ticks never re-filter the list.
     private var downloadedBooks: [MangaItem] {
-        libraryStore.books.filter { downloadManager.isDownloaded($0) }
+        catalog.books.filter { downloadManager.hasLocalFile($0) }
     }
 
     var body: some View {
+        let downloadedBooks = downloadedBooks
+        let appearance = settingsStore.shelfAppearance
         List {
             Section {
                 HStack {
                     Label("合計", systemImage: "internaldrive.fill")
                     Spacer()
-                    let sizeText = ByteCountFormatter.string(fromByteCount: downloadManager.totalDownloadedBytes(), countStyle: .file)
+                    let sizeText = ByteCountFormatter.string(fromByteCount: downloadManager.downloadedBytes, countStyle: .file)
                     Text("\(sizeText)・\(downloadedBooks.count) 冊")
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-                .shioriCardRow(libraryStore.settings.shelfAppearance)
+                .shioriCardRow(appearance)
             }
 
             Section("ダウンロード済み") {
                 if downloadedBooks.isEmpty {
                     Text("なし")
                         .foregroundStyle(.secondary)
-                        .shioriCardRow(libraryStore.settings.shelfAppearance)
+                        .shioriCardRow(appearance)
                 } else {
                     ForEach(downloadedBooks) { book in
                         Button {
-                            onOpenBook(book, nil)
+                            onOpenBook(libraryStore.live(book), nil)
                         } label: {
-                            HStack(spacing: 12) {
-                                BookCoverView(
-                                    book: book,
-                                    bookmarkColor: libraryStore.bookmarks(for: book.id).first?.ribbonColor,
-                                    downloadState: downloadManager.state(for: book)
-                                )
-                                .frame(width: 44)
-
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(book.displayTitle)
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                    HStack(spacing: 8) {
-                                        if let bytes = book.fileSizeBytes {
-                                            Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        if book.totalPages > 0 {
-                                            Text("P.\(book.currentPage + 1) / \(book.totalPages)")
-                                                .font(.caption2.monospacedDigit())
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .contentShape(Rectangle())
+                            DownloadedBookRow(book: book)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .shioriCardRow(libraryStore.settings.shelfAppearance)
+                        .shioriCardRow(appearance)
                         .swipeActions {
                             Button(role: .destructive) {
-                                downloadManager.deleteDownloadedFile(for: book)
+                                downloadManager.deleteDownloadedFile(for: libraryStore.live(book))
                             } label: {
                                 Label("削除", systemImage: "trash")
                             }
@@ -83,6 +58,56 @@ struct DownloadsView: View {
         }
         .navigationTitle("ダウンロード")
         .navigationBarTitleDisplayMode(.inline)
-        .shioriScreenStyle(libraryStore.settings.shelfAppearance)
+        .shioriScreenStyle(appearance)
+    }
+}
+
+/// One downloaded book. Observes only this book's `BookReadingState` / `BookDownloadProgress`.
+private struct DownloadedBookRow: View {
+    let book: MangaItem
+
+    var body: some View {
+        BookStateReader(book: book) { reading, download in
+            HStack(spacing: 12) {
+                BookCoverView(
+                    book: book,
+                    readingState: reading,
+                    downloadProgress: download
+                )
+                .frame(width: 44)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(book.displayTitle)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    DownloadedBookDetails(fileSizeBytes: book.fileSizeBytes, reading: reading)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+    }
+}
+
+private struct DownloadedBookDetails: View {
+    let fileSizeBytes: Int64?
+    let reading: BookReadingState
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let bytes = fileSizeBytes {
+                Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            if reading.totalPages > 0 {
+                Text("P.\(reading.currentPage + 1) / \(reading.totalPages)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }

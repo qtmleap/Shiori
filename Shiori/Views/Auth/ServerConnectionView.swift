@@ -12,8 +12,9 @@ struct ServerConnectionView: View {
     var onComplete: (() -> Void)?
     var onSkip: (() -> Void)?
 
-    @EnvironmentObject private var jellyfinClient: JellyfinClient
-    @EnvironmentObject private var libraryStore: LibraryStore
+    @Environment(JellyfinClient.self) private var jellyfinClient
+    @Environment(LibraryStore.self) private var libraryStore
+    @Environment(SettingsStore.self) private var settingsStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -46,7 +47,7 @@ struct ServerConnectionView: View {
     @State private var pollingTask: Task<Void, Never>?
 
     private var appearance: ShelfAppearance {
-        libraryStore.settings.shelfAppearance
+        settingsStore.shelfAppearance
     }
 
     private var hasServerURL: Bool {

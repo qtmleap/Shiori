@@ -15,6 +15,56 @@ public final class ImageProcessor {
 
     public func clearCache() {
         cropRectCache.removeAllObjects()
+        Self.contentRectLock.lock()
+        Self.contentRectByImage.removeAllObjects()
+        Self.contentRectLock.unlock()
+    }
+
+    // MARK: - Zero-copy crop rect
+
+    private static let identityRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+    private static let contentRectLock = NSLock()
+    /// Weakly keyed by the decoded `CGImage` so a page's rect is computed once per bitmap and released with it.
+    private static let contentRectByImage = NSMapTable<AnyObject, NSValue>(
+        keyOptions: .weakMemory,
+        valueOptions: .strongMemory
+    )
+
+    /// Normalized (0...1, top-left origin) rectangle of the page content with blank margins removed. The value is
+    /// ready to assign to `CALayer.contentsRect`, so cropping costs no bitmap copy. Returns the full rect
+    /// `(0, 0, 1, 1)` when no meaningful margin is found. Result is cached per bitmap (and per `cacheKey` when
+    /// given), so it is cheap to call repeatedly.
+    public static func detectNormalizedContentRect(in image: UIImage) -> CGRect {
+        guard let cgImage = image.cgImage else { return identityRect }
+        contentRectLock.lock()
+        let cached = contentRectByImage.object(forKey: cgImage)
+        contentRectLock.unlock()
+        if let cached { return cached.cgRectValue }
+
+        let rect = shared.normalizedMarginCropRect(for: image)
+        contentRectLock.lock()
+        contentRectByImage.setObject(NSValue(cgRect: rect), forKey: cgImage)
+        contentRectLock.unlock()
+        return rect
+    }
+
+    /// Same as `detectNormalizedContentRect(in:)` but memoised by a stable page key (e.g. `"book-12"`), surviving
+    /// re-decodes of the same page at a different resolution.
+    public static func detectNormalizedContentRect(in image: UIImage, cacheKey: String) -> CGRect {
+        shared.normalizedMarginCropRect(for: image, cacheKey: cacheKey)
+    }
+
+    /// Cached rect for a stable page key if `detectNormalizedContentRect(in:cacheKey:)` already ran (no pixel work).
+    public static func cachedNormalizedContentRect(forKey key: String) -> CGRect? {
+        shared.cropRectCache.object(forKey: key as NSString)?.cgRectValue
+    }
+
+    /// Cached rect for `image` if it has already been computed (no pixel work).
+    public static func cachedNormalizedContentRect(for image: UIImage) -> CGRect? {
+        guard let cgImage = image.cgImage else { return nil }
+        contentRectLock.lock()
+        defer { contentRectLock.unlock() }
+        return contentRectByImage.object(forKey: cgImage)?.cgRectValue
     }
 
     public func normalizedMarginCropRect(for image: UIImage, cacheKey: String? = nil) -> CGRect {

@@ -3,11 +3,11 @@ import SwiftUI
 
 /// Full-screen biometric lock overlay backed by Face ID / Touch ID (with iOS device passcode fallback).
 struct AppLockOverlayView: View {
-    @EnvironmentObject private var lockManager: AppLockManager
-    @EnvironmentObject private var libraryStore: LibraryStore
+    @Environment(AppLockManager.self) private var lockManager
+    @Environment(SettingsStore.self) private var settingsStore
 
     private var palette: ShioriPalette {
-        ShioriPalette(appearance: libraryStore.settings.shelfAppearance)
+        ShioriPalette(appearance: settingsStore.shelfAppearance)
     }
 
     var body: some View {

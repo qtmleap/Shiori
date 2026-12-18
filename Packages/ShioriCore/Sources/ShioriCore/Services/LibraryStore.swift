@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import UIKit
 
 public enum ShelfFilter: String, CaseIterable, Identifiable, Sendable {
@@ -86,442 +87,554 @@ private struct PersistedShioriState: Codable {
     var didSeedSamples: Bool
 }
 
-@MainActor
-public final class LibraryStore: ObservableObject {
-    @Published public var books: [MangaItem] = []
-    @Published public var bookmarks: [ShioriBookmark] = []
-    @Published public var history: [ReadingHistoryEntry] = []
-    @Published public var shelves: [CustomShelf] = CustomShelf.defaultShelves
-    @Published public var settings: ReaderSettings = ReaderSettings()
-    @Published public var isSyncingJellyfin: Bool = false
-    @Published public var lastSyncMessage: String?
-    @Published public var lastSyncFailed: Bool = false
 
-    private var didSeedSamples = false
-    private let legacyStateURL: URL
-    private let settingsKey = "shiori.readerSettings.v1"
-    private let seededKey = "shiori.didSeedSamples.v1"
-    public let dataStore: ShioriSwiftDataStore?
+/// Integration coordinator for the library. Owns and wires the focused observable sub-stores:
+///
+/// | Sub-store | Responsibility | Typical readers |
+/// |---|---|---|
+/// | `catalog: CatalogStore` | catalog metadata, O(1) indexes, SWR derived groupings, shelves, sync status | Bookshelf / Discover / Series |
+/// | `readingState: ReadingStateStore` | per-book `BookReadingState`, history, bookmarks, continue-reading | covers, progress bars, Reader |
+/// | `settingsStore: SettingsStore` | `ReaderSettings` + appearance, `UserDefaults` persistence | Settings, Reader, theme |
+/// | `downloadManager: DownloadManager` | per-book `BookDownloadProgress`, local files, byte totals | download badges, Downloads |
+///
+/// Views should read the narrowest sub-store they need. `LibraryStore` keeps the previous facade API
+/// (forwarding to the sub-stores) so call sites can migrate incrementally, and performs every mutation
+/// (sync, import, progress, delete, bookmarks, shelves) so persistence and index maintenance stay consistent.
+@Observable
+@MainActor
+public final class LibraryStore {
+    public let catalog: CatalogStore
+    public let readingState: ReadingStateStore
+    public let settingsStore: SettingsStore
     public let downloadManager: DownloadManager
     public let jellyfinClient: JellyfinClient
+    /// Synchronous main-context SwiftData access (small reads / tests). App writes go through the background writer.
+    public let dataStore: ShioriSwiftDataStore?
 
-    public init(jellyfinClient: JellyfinClient, downloadManager: DownloadManager, inMemoryStore: Bool = false) {
+    @ObservationIgnored private let writer: ShioriPersistenceWriter?
+    @ObservationIgnored private let defaults: UserDefaults?
+    @ObservationIgnored private let legacyStateURL: URL?
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    /// Last book whose progress changed; a *different* book becoming active re-sorts derived groupings once.
+    @ObservationIgnored private var lastActiveBookId: String?
+    @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
+
+    private static let sanitizedVersionKey = "shiori.catalogSanitizedVersion"
+
+    /// - Parameters:
+    ///   - inMemoryStore: `true` for tests/previews: in-memory SwiftData, no `UserDefaults`, no legacy JSON,
+    ///     no launch load (the store starts empty and `isLoaded == true` immediately).
+    ///   - defaults: Settings backing store (ignored when `inMemoryStore` is `true`).
+    public init(
+        jellyfinClient: JellyfinClient,
+        downloadManager: DownloadManager,
+        inMemoryStore: Bool = false,
+        defaults: UserDefaults? = .standard
+    ) {
         self.jellyfinClient = jellyfinClient
         self.downloadManager = downloadManager
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        self.legacyStateURL = docs.appendingPathComponent("shiori_library_state.json")
-        self.dataStore = try? ShioriSwiftDataStore(inMemory: inMemoryStore)
-        loadState()
+        let resolvedDefaults = inMemoryStore ? nil : defaults
+        self.defaults = resolvedDefaults
+        self.settingsStore = SettingsStore(defaults: resolvedDefaults)
+        self.catalog = CatalogStore()
+        self.readingState = ReadingStateStore()
+        self.readingState.catalog = catalog
+
+        let container = try? ShioriPersistenceSchema.makeContainer(inMemory: inMemoryStore)
+        self.dataStore = container.map { ShioriSwiftDataStore(container: $0) }
+        self.writer = container.map { ShioriPersistenceWriter(container: $0) }
+
+        if inMemoryStore {
+            self.legacyStateURL = nil
+            catalog.isLoaded = true
+        } else {
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            self.legacyStateURL = docs?.appendingPathComponent("shiori_library_state.json")
+            loadTask = Task { [weak self] in
+                await self?.loadPersistedState()
+            }
+            observeAppLifecycle()
+        }
+    }
+
+    deinit {
+        for observer in lifecycleObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    /// Flushes queued writes + Jellyfin progress when backgrounding and re-scans local files on foreground,
+    /// independent of view wiring (so the last page turn is never lost to the write-coalescing delay).
+    private func observeAppLifecycle() {
+        let center = NotificationCenter.default
+        lifecycleObservers.append(center.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.flushForBackground()
+            }
+        })
+        lifecycleObservers.append(center.addObserver(
+            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleAppDidBecomeActive()
+            }
+        })
+    }
+
+    private func flushForBackground() {
+        let app = UIApplication.shared
+        var taskId: UIBackgroundTaskIdentifier = .invalid
+        taskId = app.beginBackgroundTask(withName: "shiori.flushPendingWrites") {
+            if taskId != .invalid {
+                app.endBackgroundTask(taskId)
+                taskId = .invalid
+            }
+        }
+        Task { @MainActor in
+            await self.flushPendingWrites()
+            if taskId != .invalid {
+                app.endBackgroundTask(taskId)
+                taskId = .invalid
+            }
+        }
+    }
+
+    // MARK: - Facade (back-compat forwarding)
+
+    /// All books (live). Setting replaces the whole catalog and rebuilds derived caches **synchronously**
+    /// (intended for tests / bulk replacement; it does not persist — call `saveState()` if needed).
+    public var books: [MangaItem] {
+        get { catalog.books }
+        set {
+            catalog.replaceAll(newValue, rebuildSynchronously: true)
+            readingState.load(books: newValue, bookmarks: readingState.bookmarks, history: readingState.history)
+        }
+    }
+
+    public var bookmarks: [ShioriBookmark] { readingState.bookmarks }
+    public var history: [ReadingHistoryEntry] { readingState.history }
+    public var shelves: [CustomShelf] { catalog.shelves }
+
+    public var settings: ReaderSettings {
+        get { settingsStore.settings }
+        set { settingsStore.settings = newValue }
+    }
+
+    public var isSyncingJellyfin: Bool { catalog.isSyncingJellyfin }
+    public var lastSyncMessage: String? { catalog.lastSyncMessage }
+    public var lastSyncFailed: Bool { catalog.lastSyncFailed }
+    /// `false` until persisted books have been loaded at launch (avoid treating an empty list as "no library").
+    public var isLoaded: Bool { catalog.isLoaded }
+
+    public var allSeriesGroups: [MangaSeriesGroup] { catalog.allSeriesGroups }
+    public var allAuthorGroups: [MangaSeriesGroup] { catalog.allAuthorGroups }
+    public var discoverAuthorGroups: [MangaSeriesGroup] { catalog.discoverAuthorGroups }
+    public var discoverTitleGroups: [MangaSeriesGroup] { catalog.discoverTitleGroups }
+    public var seriesIndex: [String: [String]] { catalog.seriesIndex }
+    public var authorIndex: [String: [String]] { catalog.authorIndex }
+    public var bookmarksByBookId: [String: [ShioriBookmark]] { readingState.bookmarksByBookId }
+    public var booksById: [String: MangaItem] { catalog.booksById }
+
+    public func recentlyAddedSeries(limit: Int = 12) -> [MangaSeriesGroup] { catalog.recentlyAddedSeries(limit: limit) }
+    public func recommendedSeries(limit: Int = 12) -> [MangaSeriesGroup] { catalog.recommendedSeries(limit: limit) }
+    public func randomSeries(seed: UInt64, limit: Int = 12) -> [MangaSeriesGroup] { catalog.randomSeries(seed: seed, limit: limit) }
+    public func seriesBooks(named name: String) -> [MangaItem] { catalog.seriesBooks(named: name) }
+    public func authorBooks(named name: String) -> [MangaItem] { catalog.authorBooks(named: name) }
+
+    /// O(1) live lookup (always current reading progress). Use before opening the reader from any cached group.
+    public func book(id: String) -> MangaItem? { catalog.book(id: id) }
+    /// Live copy of `book` (or `book` itself if it was removed).
+    public func live(_ item: MangaItem) -> MangaItem { catalog.live(item) }
+    public func readingState(for bookId: String) -> BookReadingState { readingState.state(for: bookId) }
+
+    public var continueReadingBooks: [MangaItem] { readingState.continueReadingBooks }
+
+    /// Bookmarks of a book sorted by page (O(1)).
+    public func bookmarks(for bookId: String) -> [ShioriBookmark] { readingState.bookmarks(forBookId: bookId) }
+    /// O(1) bookmark lookup for a page.
+    public func bookmark(for bookId: String, pageIndex: Int) -> ShioriBookmark? {
+        readingState.bookmark(forBookId: bookId, pageIndex: pageIndex)
+    }
+    public func bookmark(forBookId bookId: String, pageIndex: Int) -> ShioriBookmark? {
+        readingState.bookmark(forBookId: bookId, pageIndex: pageIndex)
+    }
+
+    /// Synchronously recomputes derived groupings (tests / maintenance only).
+    public func rebuildDerivedCachesNow() { catalog.rebuildDerivedCachesNow() }
+    /// Kicks off a background derivation pass (normally automatic).
+    public func prewarmCatalogCachesInBackground() { catalog.scheduleRevalidate() }
+    public func waitForDerivedCaches() async { await catalog.waitForDerivedCaches() }
+
+    /// Suspends until the launch load has completed.
+    public func waitUntilLoaded() async {
+        await loadTask?.value
+    }
+
+    // MARK: - Launch Load (background)
+
+    private struct LoadedState: Sendable {
+        var books: [MangaItem]
+        var derived: [String: BookDerived]
+        var snapshot: CatalogDerivedSnapshot
+        var bookmarks: [ShioriBookmark]
+        var history: [ReadingHistoryEntry]
+        var shelves: [CustomShelf]
+        var sanitizedChanges: [MangaItem]
+        var legacySettings: ReaderSettings?
+        var legacyDidSeed: Bool?
+        var fromLegacy: Bool
+    }
+
+    private func loadPersistedState() async {
+        defer {
+            catalog.isLoaded = true
+        }
+        guard let writer else { return }
+        let actor = await writer.persistenceActor()
+        let snapshot = await actor.loadSnapshot()
+        let needsSanitize = (defaults?.integer(forKey: Self.sanitizedVersionKey) ?? 0) < LibrarySyncPlanner.catalogSchemaVersion
+        let legacyURL = legacyStateURL
+        let unknownAuthor = ShioriL10n.text("作者不明")
+
+        let loaded: LoadedState? = await Task.detached(priority: .userInitiated) {
+            var books = snapshot.books
+            var bookmarks = snapshot.bookmarks
+            var history = snapshot.history
+            var shelves = snapshot.shelves
+            var legacySettings: ReaderSettings?
+            var legacyDidSeed: Bool?
+            var fromLegacy = false
+            var sanitize = needsSanitize
+
+            if books.isEmpty {
+                // One-time migration from the legacy JSON file.
+                guard let legacyURL,
+                      let data = try? Data(contentsOf: legacyURL),
+                      let state = try? JSONDecoder().decode(PersistedShioriState.self, from: data) else {
+                    return nil
+                }
+                books = state.books
+                bookmarks = state.bookmarks
+                history = state.history
+                shelves = state.shelves.filter { $0.id != "shelf-reading" && $0.id != "shelf-favorites" }
+                legacySettings = state.settings
+                legacyDidSeed = state.didSeedSamples
+                fromLegacy = true
+                sanitize = true
+            }
+
+            var changes: [MangaItem] = []
+            if sanitize {
+                for i in books.indices {
+                    let cleaned = LibrarySyncPlanner.sanitizeBook(books[i])
+                    if cleaned != books[i] {
+                        books[i] = cleaned
+                        changes.append(cleaned)
+                    }
+                }
+            }
+            let derived = CatalogComputation.derivedMap(for: books)
+            // First derived snapshot is built here too, so the first frame after load already has groups.
+            let snapshot = CatalogComputation.buildSnapshot(books: books, derived: derived, unknownAuthor: unknownAuthor, generation: 0)
+            return LoadedState(
+                books: books,
+                derived: derived,
+                snapshot: snapshot,
+                bookmarks: bookmarks,
+                history: history,
+                shelves: shelves.isEmpty ? CustomShelf.defaultShelves : shelves,
+                sanitizedChanges: fromLegacy ? books : changes,
+                legacySettings: legacySettings,
+                legacyDidSeed: legacyDidSeed,
+                fromLegacy: fromLegacy
+            )
+        }.value
+
+        if needsSanitize {
+            defaults?.set(LibrarySyncPlanner.catalogSchemaVersion, forKey: Self.sanitizedVersionKey)
+        }
+        guard let loaded else { return }
+
+        // Anything inserted before the load finished (e.g. an "Open in" import) is preserved.
+        let preexisting = catalog.peekAll()
+        var mergedBooks = loaded.books
+        var mergedDerived = loaded.derived
+        if !preexisting.isEmpty {
+            let loadedIds = Set(mergedBooks.map(\.id))
+            for book in preexisting where !loadedIds.contains(book.id) {
+                mergedBooks.insert(book, at: 0)
+                mergedDerived[book.id] = catalog.derived(forBookId: book.id) ?? BookDerived(book: book)
+            }
+        }
+        if mergedBooks.count == loaded.books.count {
+            catalog.replaceAll(mergedBooks, derived: mergedDerived, snapshot: loaded.snapshot)
+        } else {
+            catalog.replaceAll(mergedBooks, derived: mergedDerived)
+        }
+        catalog.shelves = loaded.shelves
+        let mergedBookmarks = loaded.bookmarks + readingState.bookmarks.filter { mark in !loaded.bookmarks.contains { $0.id == mark.id } }
+        readingState.load(books: mergedBooks, bookmarks: mergedBookmarks, history: loaded.history)
+
+        if let legacySettings = loaded.legacySettings {
+            settingsStore.settings = legacySettings
+            settingsStore.didSeedSamples = loaded.legacyDidSeed ?? settingsStore.didSeedSamples
+            settingsStore.save()
+        }
+        if !loaded.sanitizedChanges.isEmpty {
+            writer.upsertBooks(loaded.sanitizedChanges)
+        }
+        if loaded.fromLegacy {
+            let marks = loaded.bookmarks
+            let history = loaded.history
+            let shelves = loaded.shelves
+            writer.enqueue { batch in
+                marks.forEach { batch.upsertBookmark($0) }
+                batch.replaceHistory(history)
+                batch.replaceShelves(shelves)
+            }
+        }
         pruneSampleBooksIfRealLibraryExists()
     }
 
-    /// Removes bundled sample books (and their bookmarks/history) once real Jellyfin or local books exist.
-    public func pruneSampleBooksIfRealLibraryExists() {
-        let hasReal = books.contains { $0.source != .sample }
-        guard hasReal else { return }
-        let sampleIds = Set(books.filter { $0.source == .sample }.map(\.id))
-        guard !sampleIds.isEmpty else { return }
-        for book in books where sampleIds.contains(book.id) {
-            downloadManager.deleteDownloadedFile(for: book)
-            dataStore?.deleteBook(id: book.id)
-            dataStore?.deleteBookmarks(forBookId: book.id)
-        }
-        books.removeAll { sampleIds.contains($0.id) }
-        bookmarks.removeAll { sampleIds.contains($0.bookId) }
-        history.removeAll { sampleIds.contains($0.bookId) }
-        dataStore?.replaceHistory(history)
+    // MARK: - Persistence Control
+
+    /// Commits all queued SwiftData writes and pushes pending Jellyfin progress. Call on reader close / backgrounding.
+    public func flushPendingWrites() async {
+        jellyfinClient.flushPendingProgressSync()
+        await writer?.flush()
     }
 
-    private func sanitizeBook(_ book: MangaItem) -> MangaItem {
-        var copy = book
-        if let s = copy.seriesName, Self.isIgnoredFolderName(s) {
-            copy.seriesName = MangaItem.inferSeriesName(from: copy.title)
-        }
-        let cleanedAuthors = MangaItem.parseAuthors(from: copy.author, bookTitle: copy.title)
-        copy.author = cleanedAuthors.isEmpty ? nil : cleanedAuthors.joined(separator: ", ")
-        return copy
+    /// Non-blocking variant of `flushPendingWrites()` (hands the pending batch to the background actor now).
+    public func flushPendingWritesNow() {
+        jellyfinClient.flushPendingProgressSync()
+        writer?.drainNow()
     }
 
-    private func loadState() {
-        // 1. Load lightweight ReaderSettings from UserDefaults
-        if let data = UserDefaults.standard.data(forKey: settingsKey),
-           let decoded = try? JSONDecoder().decode(ReaderSettings.self, from: data) {
-            self.settings = decoded
-        }
-        self.didSeedSamples = UserDefaults.standard.bool(forKey: seededKey)
-
-        // 2. Load books, bookmarks, history, shelves directly from SwiftData
-        if let dataStore {
-            let storedBooks = dataStore.fetchAllBooks()
-            if !storedBooks.isEmpty {
-                self.books = storedBooks.map(sanitizeBook)
-                self.bookmarks = dataStore.fetchAllBookmarks()
-                self.history = dataStore.fetchAllHistory()
-                let storedShelves = dataStore.fetchAllShelves()
-                self.shelves = storedShelves.isEmpty ? CustomShelf.defaultShelves : storedShelves
-                return
-            }
-        }
-
-        // 3. One-time seamless migration from legacy JSON file -> SwiftData
-        guard let data = try? Data(contentsOf: legacyStateURL),
-              let state = try? JSONDecoder().decode(PersistedShioriState.self, from: data) else {
-            return
-        }
-        let cleanedBooks = state.books.map(sanitizeBook)
-        let cleanedShelves = state.shelves.filter { $0.id != "shelf-reading" && $0.id != "shelf-favorites" }
-        self.books = cleanedBooks
-        self.bookmarks = state.bookmarks
-        self.history = state.history
-        self.shelves = cleanedShelves.isEmpty ? CustomShelf.defaultShelves : cleanedShelves
-        self.settings = state.settings
-        self.didSeedSamples = state.didSeedSamples
-
-        // Persist migrated data into SwiftData + UserDefaults
-        saveSettings()
-        if let dataStore {
-            dataStore.upsertBooksBatch(cleanedBooks)
-            for mark in state.bookmarks { dataStore.upsertBookmark(mark) }
-            dataStore.replaceHistory(state.history)
-            dataStore.replaceShelves(self.shelves)
-        }
+    /// Call when the app returns to the foreground: re-scans local files (async) for size / existence changes.
+    public func handleAppDidBecomeActive() {
+        downloadManager.refreshLocalFileIndex()
     }
 
     public func saveSettings() {
-        if let data = try? JSONEncoder().encode(settings) {
-            UserDefaults.standard.set(data, forKey: settingsKey)
-        }
-        UserDefaults.standard.set(didSeedSamples, forKey: seededKey)
+        settingsStore.save()
     }
 
+    /// Persists settings and (diff-only) every book + shelves.
     public func saveState() {
-        saveSettings()
-        if let dataStore {
-            dataStore.upsertBooksBatch(books)
-            dataStore.replaceShelves(shelves)
-        }
+        settingsStore.save()
+        writer?.upsertBooks(catalog.peekAll())
+        let shelves = catalog.shelves
+        writer?.enqueue { $0.replaceShelves(shelves) }
     }
+
+    // MARK: - Jellyfin Folder Cache
 
     public func cachedJellyfinFolder(parentId: String) -> [JellyfinBaseItem] {
         guard let serverId = jellyfinClient.session?.serverId, let dataStore else { return [] }
         return dataStore.fetchCachedJellyfinFolder(serverId: serverId, parentId: parentId)
     }
 
+    /// Small, infrequent write kept on the same (main) context as `cachedJellyfinFolder` reads to avoid
+    /// cross-context staleness.
     public func cacheJellyfinFolder(parentId: String, items: [JellyfinBaseItem]) {
         guard let serverId = jellyfinClient.session?.serverId, let dataStore else { return }
         dataStore.saveJellyfinFolder(serverId: serverId, parentId: parentId, items: items)
     }
 
+    // MARK: - Samples
+
+    /// Removes bundled sample books (and their bookmarks/history) once real Jellyfin or local books exist.
+    public func pruneSampleBooksIfRealLibraryExists() {
+        let all = catalog.peekAll()
+        guard all.contains(where: { $0.source != .sample }) else { return }
+        let samples = all.filter { $0.source == .sample }
+        guard !samples.isEmpty else { return }
+        removeBooks(samples)
+    }
+
     public func seedSampleEPUBs() {
+        var created: [(book: MangaItem, derived: BookDerived?)] = []
+        let existingFileNames = Set(catalog.peekAll().compactMap(\.localFileName))
         for spec in SampleEPUBGenerator.defaultSamples {
             let dest = downloadManager.booksDirectory.appendingPathComponent(spec.fileName)
             if !FileManager.default.fileExists(atPath: dest.path) {
                 try? SampleEPUBGenerator.generateEPUB(spec: spec, at: dest)
             }
-            if !books.contains(where: { $0.localFileName == spec.fileName }) {
-                let size = (try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
-                let item = MangaItem(
-                    id: "sample-\(spec.fileName)",
-                    title: spec.title,
-                    seriesName: spec.seriesName,
-                    volumeNumber: spec.volumeNumber,
-                    author: spec.author,
-                    overview: nil,
-                    source: .sample,
-                    localFileName: spec.fileName,
-                    fileExtension: "epub",
-                    fileSizeBytes: size,
-                    currentPage: 0,
-                    totalPages: spec.pageCount,
-                    isCompleted: false,
-                    isFavorite: spec.volumeNumber == 1,
-                    preferredDirection: .rtl,
-                    shelfIds: spec.volumeNumber == 1 ? [] : ["shelf-tsundoku"],
-                    tags: ["サンプル", "EPUB 3.0", "右開き"]
-                )
-                books.append(item)
-            }
+            let size = (try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
+            let bookId = "sample-\(spec.fileName)"
+            downloadManager.registerLocalFile(named: spec.fileName, bookId: bookId, sizeBytes: size)
+            guard !existingFileNames.contains(spec.fileName) else { continue }
+            let item = MangaItem(
+                id: bookId,
+                title: spec.title,
+                seriesName: spec.seriesName,
+                volumeNumber: spec.volumeNumber,
+                author: spec.author,
+                overview: nil,
+                source: .sample,
+                localFileName: spec.fileName,
+                fileExtension: "epub",
+                fileSizeBytes: size,
+                currentPage: 0,
+                totalPages: spec.pageCount,
+                isCompleted: false,
+                isFavorite: spec.volumeNumber == 1,
+                preferredDirection: .rtl,
+                shelfIds: spec.volumeNumber == 1 ? [] : ["shelf-tsundoku"],
+                tags: ["サンプル", "EPUB 3.0", "右開き"]
+            )
+            created.append((item, nil))
         }
-        didSeedSamples = true
-        saveState()
+        catalog.insert(created, atFront: false)
+        readingState.seed(created.map(\.book))
+        settingsStore.didSeedSamples = true
+        settingsStore.save()
+        writer?.upsertBooks(created.map(\.book))
     }
 
-    public func importLocalEPUB(from securityScopedURL: URL) throws -> MangaItem {
+    // MARK: - Local Import (background)
+
+    private struct ImportedEPUB: Sendable {
+        let item: MangaItem
+        let derived: BookDerived
+        let sizeBytes: Int64?
+    }
+
+    /// Copies and parses an EPUB off the main thread, then inserts it at the front of the library.
+    /// The security scope stays open for the whole operation.
+    public func importLocalEPUB(from securityScopedURL: URL) async throws -> MangaItem {
         let didAccess = securityScopedURL.startAccessingSecurityScopedResource()
         defer {
             if didAccess { securityScopedURL.stopAccessingSecurityScopedResource() }
         }
+        let booksDirectory = downloadManager.booksDirectory
 
-        let ext = securityScopedURL.pathExtension.lowercased().isEmpty ? "epub" : securityScopedURL.pathExtension.lowercased()
-        let bookId = UUID().uuidString
-        let destFileName = "\(bookId).\(ext)"
-        let destURL = downloadManager.booksDirectory.appendingPathComponent(destFileName)
+        let imported: ImportedEPUB = try await Task.detached(priority: .userInitiated) {
+            let ext = securityScopedURL.pathExtension.lowercased().isEmpty ? "epub" : securityScopedURL.pathExtension.lowercased()
+            let bookId = UUID().uuidString
+            let destFileName = "\(bookId).\(ext)"
+            let destURL = booksDirectory.appendingPathComponent(destFileName)
+            if FileManager.default.fileExists(atPath: destURL.path) {
+                try FileManager.default.removeItem(at: destURL)
+            }
+            try FileManager.default.copyItem(at: securityScopedURL, to: destURL)
+            let doc: EPUBDocument
+            do {
+                doc = try EPUBParser.openCached(url: destURL)
+            } catch {
+                try? FileManager.default.removeItem(at: destURL)
+                throw error
+            }
+            let rawTitle = doc.metadata.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = (rawTitle?.isEmpty == false) ? rawTitle! : securityScopedURL.deletingPathExtension().lastPathComponent
+            let size = (try? destURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
+            let item = LibrarySyncPlanner.sanitizeBook(MangaItem(
+                id: bookId,
+                title: title,
+                seriesName: MangaItem.inferSeriesName(from: title),
+                volumeNumber: MangaItem.inferVolumeNumber(from: title),
+                author: doc.metadata.author,
+                source: .local,
+                localFileName: destFileName,
+                fileExtension: ext,
+                fileSizeBytes: size,
+                currentPage: 0,
+                totalPages: doc.pageCount,
+                preferredDirection: doc.metadata.pageProgressionDirection
+            ))
+            return ImportedEPUB(item: item, derived: BookDerived(book: item), sizeBytes: size)
+        }.value
 
-        if FileManager.default.fileExists(atPath: destURL.path) {
-            try FileManager.default.removeItem(at: destURL)
-        }
-        try FileManager.default.copyItem(at: securityScopedURL, to: destURL)
-
-        let doc = try EPUBParser.open(url: destURL)
-        let rawTitle = doc.metadata.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let title = (rawTitle?.isEmpty == false) ? rawTitle! : securityScopedURL.deletingPathExtension().lastPathComponent
-        let size = (try? destURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
-
-        if let cover = doc.coverImage() {
-            CoverImageCache.shared.store(cover, forKey: bookId)
-        }
-
-        let item = MangaItem(
-            id: bookId,
-            title: title,
-            seriesName: MangaItem.inferSeriesName(from: title),
-            volumeNumber: MangaItem.inferVolumeNumber(from: title),
-            author: doc.metadata.author,
-            source: .local,
-            localFileName: destFileName,
-            fileExtension: ext,
-            fileSizeBytes: size,
-            currentPage: 0,
-            totalPages: doc.pageCount,
-            preferredDirection: doc.metadata.pageProgressionDirection
-        )
-        books.insert(item, at: 0)
-        dataStore?.upsertBook(item)
+        let item = imported.item
+        downloadManager.registerLocalFile(named: item.localFileName ?? "", bookId: item.id, sizeBytes: imported.sizeBytes)
+        catalog.insert([(item, imported.derived)], atFront: true)
+        readingState.seed([item])
+        writer?.upsertBook(item)
+        pruneSampleBooksIfRealLibraryExists()
         return item
     }
 
-    @discardableResult
-    public func upsertJellyfinBook(_ jfItem: JellyfinBaseItem, folderSeriesName: String? = nil, saveImmediately: Bool = true) -> MangaItem {
-        let bookId = "jf-\(jfItem.id)"
-        let pathHints = Self.inferPathHints(from: jfItem.path, title: jfItem.name)
-        let validJFSeries = Self.cleanMetadataValue(jfItem.seriesName)
-        let validFolderSeries = Self.cleanMetadataValue(folderSeriesName)
-        let inferredSeries = validJFSeries ?? validFolderSeries ?? pathHints.series ?? MangaItem.inferSeriesName(from: jfItem.name)
-        let inferredVolume = jfItem.indexNumber.map(Double.init) ?? MangaItem.inferVolumeNumber(from: jfItem.name)
-        let rawAuthor = Self.cleanMetadataValue(jfItem.primaryAuthor) ?? pathHints.author
-        let parsedAuthors = MangaItem.parseAuthors(from: rawAuthor, bookTitle: jfItem.name)
-        let inferredAuthor = parsedAuthors.isEmpty ? nil : parsedAuthors.joined(separator: ", ")
-        let remoteProgress = JellyfinClient.progressRatio(from: jfItem.userData)
-        let remoteCompleted = jfItem.userData?.played ?? false
-        let remoteFavorite = jfItem.userData?.isFavorite ?? false
-
-        if let idx = books.firstIndex(where: { $0.id == bookId || $0.jellyfinItemId == jfItem.id }) {
-            books[idx].title = jfItem.name
-            books[idx].seriesName = inferredSeries
-            books[idx].volumeNumber = inferredVolume
-            books[idx].author = inferredAuthor ?? books[idx].author
-            books[idx].overview = jfItem.overview ?? books[idx].overview
-            books[idx].primaryImageTag = jfItem.primaryImageTag ?? books[idx].primaryImageTag
-            books[idx].isFavorite = remoteFavorite
-            if let genres = jfItem.genres, !genres.isEmpty { books[idx].genres = genres }
-            if let year = jfItem.resolvedYear { books[idx].publicationYear = year }
-            if let created = jfItem.parsedDateCreated { books[idx].dateAdded = created }
-            if remoteCompleted && !books[idx].isCompleted {
-                books[idx].isCompleted = true
-            } else if books[idx].totalPages > 0 && remoteProgress > 0 && books[idx].currentPage == 0 {
-                books[idx].currentPage = min(books[idx].totalPages - 1, Int(remoteProgress * Double(books[idx].totalPages)))
-            }
-            if saveImmediately { dataStore?.upsertBook(books[idx]) }
-            return books[idx]
-        } else {
-            let newBook = MangaItem(
-                id: bookId,
-                title: jfItem.name,
-                seriesName: inferredSeries,
-                volumeNumber: inferredVolume,
-                author: inferredAuthor,
-                overview: jfItem.overview,
-                source: .jellyfin,
-                jellyfinItemId: jfItem.id,
-                jellyfinParentId: jfItem.parentId,
-                primaryImageTag: jfItem.primaryImageTag,
-                serverURL: jellyfinClient.session?.serverURL,
-                localFileName: nil,
-                fileExtension: jfItem.inferredExtension,
-                currentPage: 0,
-                totalPages: 0,
-                isCompleted: remoteCompleted,
-                isFavorite: remoteFavorite,
-                dateAdded: jfItem.parsedDateCreated ?? Date(),
-                tags: jfItem.tags ?? [],
-                genres: jfItem.genres ?? [],
-                publicationYear: jfItem.resolvedYear
-            )
-            books.append(newBook)
-            if saveImmediately { dataStore?.upsertBook(newBook) }
-            return newBook
-        }
-    }
-
-    private static func isIgnoredFolderName(_ raw: String) -> Bool {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return true }
-        let lower = trimmed.lowercased()
-        let genericBuckets: Set<String> = [
-            "books", "book", "manga", "comics", "comic", "media",
-            "data", "library", "calibre", "kindle", "ebooks", "ebook", "novels",
-            "kfx", "epub", "cbz", "cbr", "pdf", "zip", "mobi", "azw3"
-        ]
-        if genericBuckets.contains(lower) || lower.hasPrefix("ku_") || lower.hasPrefix("_") {
-            return true
-        }
-        if lower == "著者不明" || lower == "作者不明" || lower == "unknown" {
-            return true
-        }
-        // Amazon ASIN folder names like "B08F1R4VWJ"
-        if trimmed.count == 10, trimmed.hasPrefix("B0"),
-           trimmed.allSatisfy({ $0.isASCII && ($0.isUppercase || $0.isNumber) }) {
-            return true
-        }
-        return false
-    }
-
-    private static func cleanMetadataValue(_ raw: String?) -> String? {
-        guard let raw else { return nil }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return isIgnoredFolderName(trimmed) ? nil : trimmed
-    }
-
-    private static func inferPathHints(from path: String?, title: String) -> (author: String?, series: String?) {
-        guard let path, !path.isEmpty else { return (nil, nil) }
-        let parts = path.split(separator: "/").map(String.init)
-        // Drop filename and inspect directory segments, filtering generic buckets & ASIN folders
-        let dirs = parts.dropLast().filter { !isIgnoredFolderName($0) }
-        if dirs.count >= 2 {
-            let authorCandidate = dirs[dirs.count - 2]
-            let seriesCandidate = dirs[dirs.count - 1]
-            let parsedAuthors = MangaItem.parseAuthors(from: authorCandidate, bookTitle: title)
-            let validAuthor = parsedAuthors.isEmpty ? nil : parsedAuthors.joined(separator: ", ")
-            return (author: validAuthor, series: seriesCandidate)
-        } else if dirs.count == 1 {
-            // A single parent directory may be either an author folder or a series/book folder;
-            // reject it as author if it looks like the book's own title or a magazine/issue folder.
-            let candidate = dirs[0]
-            let parsedAuthors = MangaItem.parseAuthors(from: candidate, bookTitle: title)
-            if !parsedAuthors.isEmpty {
-                return (author: parsedAuthors.joined(separator: ", "), series: nil)
-            }
-            return (author: nil, series: candidate)
-        }
-        return (nil, nil)
-    }
+    // MARK: - Jellyfin Sync (background parse / merge)
 
     public func syncBooksFromJellyfin() async {
-        guard jellyfinClient.isConnected else { return }
-        isSyncingJellyfin = true
-        defer { isSyncingJellyfin = false }
+        guard jellyfinClient.isConnected, !catalog.isSyncingJellyfin else { return }
+        catalog.isSyncingJellyfin = true
+        defer { catalog.isSyncingJellyfin = false }
 
         do {
             let remoteItems = try await jellyfinClient.fetchItems(recursive: true, onlyBooks: true)
-            // Build O(1) index map for fast batch upsert across 1,000+ books
-            var existingById: [String: Int] = [:]
-            var existingByJFId: [String: Int] = [:]
-            for (i, book) in books.enumerated() {
-                existingById[book.id] = i
-                if let jf = book.jellyfinItemId { existingByJFId[jf] = i }
-            }
+            if !catalog.isLoaded { await waitUntilLoaded() }
+            let existing = catalog.peekAll()
+            let serverURL = jellyfinClient.session?.serverURL
+            let plan = await Task.detached(priority: .utility) {
+                LibrarySyncPlanner.plan(existing: existing, remote: remoteItems, serverURL: serverURL)
+            }.value
 
-            var updatedBooks = books
-            for jfItem in remoteItems {
-                let bookId = "jf-\(jfItem.id)"
-                let pathHints = Self.inferPathHints(from: jfItem.path, title: jfItem.name)
-                let validJFSeries = Self.cleanMetadataValue(jfItem.seriesName)
-                let inferredSeries = validJFSeries ?? pathHints.series ?? MangaItem.inferSeriesName(from: jfItem.name)
-                let inferredVolume = jfItem.indexNumber.map(Double.init) ?? MangaItem.inferVolumeNumber(from: jfItem.name)
-                let rawAuthor = Self.cleanMetadataValue(jfItem.primaryAuthor) ?? pathHints.author
-                let parsedAuthors = MangaItem.parseAuthors(from: rawAuthor, bookTitle: jfItem.name)
-                let inferredAuthor = parsedAuthors.isEmpty ? nil : parsedAuthors.joined(separator: ", ")
-                let remoteCompleted = jfItem.userData?.played ?? false
-                let remoteFavorite = jfItem.userData?.isFavorite ?? false
-
-                if let idx = existingById[bookId] ?? existingByJFId[jfItem.id] {
-                    updatedBooks[idx].title = jfItem.name
-                    updatedBooks[idx].seriesName = inferredSeries
-                    updatedBooks[idx].volumeNumber = inferredVolume
-                    updatedBooks[idx].author = inferredAuthor
-                    updatedBooks[idx].primaryImageTag = jfItem.primaryImageTag ?? updatedBooks[idx].primaryImageTag
-                    updatedBooks[idx].isFavorite = remoteFavorite
-                    if let genres = jfItem.genres, !genres.isEmpty { updatedBooks[idx].genres = genres }
-                    if let year = jfItem.resolvedYear { updatedBooks[idx].publicationYear = year }
-                    if let created = jfItem.parsedDateCreated { updatedBooks[idx].dateAdded = created }
-                    if remoteCompleted { updatedBooks[idx].isCompleted = true }
-                } else {
-                    let newBook = MangaItem(
-                        id: bookId,
-                        title: jfItem.name,
-                        seriesName: inferredSeries,
-                        volumeNumber: inferredVolume,
-                        author: inferredAuthor,
-                        overview: jfItem.overview,
-                        source: .jellyfin,
-                        jellyfinItemId: jfItem.id,
-                        jellyfinParentId: jfItem.parentId,
-                        primaryImageTag: jfItem.primaryImageTag,
-                        serverURL: jellyfinClient.session?.serverURL,
-                        localFileName: nil,
-                        fileExtension: jfItem.inferredExtension,
-                        currentPage: 0,
-                        totalPages: 0,
-                        isCompleted: remoteCompleted,
-                        isFavorite: remoteFavorite,
-                        dateAdded: jfItem.parsedDateCreated ?? Date(),
-                        tags: jfItem.tags ?? [],
-                        genres: jfItem.genres ?? [],
-                        publicationYear: jfItem.resolvedYear
-                    )
-                    existingById[bookId] = updatedBooks.count
-                    existingByJFId[jfItem.id] = updatedBooks.count
-                    updatedBooks.append(newBook)
-                }
+            // Apply catalog-only patches to the *live* items (reading progress made meanwhile is preserved).
+            var impact: CatalogStore.ChangeImpact = .none
+            var changed: [MangaItem] = []
+            changed.reserveCapacity(plan.updates.count + plan.insertions.count)
+            for update in plan.updates {
+                guard let result = catalog.update(id: update.patch.bookId, derived: update.derived, { update.patch.apply(to: &$0) }),
+                      result.impact != .none else { continue }
+                impact = max(impact, result.impact)
+                changed.append(result.book)
+                readingState.existingState(for: result.book.id)?.apply(result.book)
             }
-            self.books = updatedBooks
+            catalog.publish(impact)
+            if !plan.insertions.isEmpty {
+                catalog.insert(plan.insertions.map { ($0.book, Optional($0.derived)) }, atFront: false)
+                readingState.seed(plan.insertions.map(\.book))
+                changed.append(contentsOf: plan.insertions.map(\.book))
+            }
+            readingState.rebuildContinueReading(from: catalog.peekAll())
             pruneSampleBooksIfRealLibraryExists()
-            dataStore?.upsertBooksBatch(self.books)
-            lastSyncFailed = false
-            lastSyncMessage = ShioriL10n.text("\(remoteItems.count) 冊を同期しました")
+            writer?.upsertBooks(changed)
+            catalog.lastSyncFailed = false
+            catalog.lastSyncMessage = ShioriL10n.text("\(plan.remoteCount) 冊を同期しました")
         } catch {
-            lastSyncFailed = true
-            lastSyncMessage = ShioriL10n.text("同期エラー: \(error.localizedDescription)")
+            catalog.lastSyncFailed = true
+            catalog.lastSyncMessage = ShioriL10n.text("同期エラー: \(error.localizedDescription)")
         }
     }
+
+    // MARK: - Downloads
 
     public func downloadBook(_ item: MangaItem) {
         downloadManager.startDownload(item: item, jellyfinClient: jellyfinClient) { [weak self] result in
             guard let self else { return }
             if case .success(let localURL) = result {
                 Task { @MainActor in
-                    self.finalizeDownloadedBook(bookId: item.id, localURL: localURL)
+                    await self.finalizeDownloadedBook(bookId: item.id, localURL: localURL)
                 }
             }
         }
     }
 
-    private func finalizeDownloadedBook(bookId: String, localURL: URL) {
-        guard let idx = books.firstIndex(where: { $0.id == bookId }) else { return }
-        books[idx].localFileName = localURL.lastPathComponent
-        if let size = try? localURL.resourceValues(forKeys: [.fileSizeKey]).fileSize {
-            books[idx].fileSizeBytes = Int64(size)
-        }
-        Task.detached(priority: .utility) {
-            guard let doc = try? EPUBParser.open(url: localURL) else { return }
-            let count = doc.pageCount
-            let dir = doc.metadata.pageProgressionDirection
-            let cover = doc.coverImage()
-            await MainActor.run {
-                if let cover {
-                    CoverImageCache.shared.store(cover, forKey: bookId)
-                }
-                if let currentIdx = self.books.firstIndex(where: { $0.id == bookId }) {
-                    self.books[currentIdx].totalPages = count
-                    if self.books[currentIdx].preferredDirection == nil {
-                        self.books[currentIdx].preferredDirection = dir
-                    }
-                    self.dataStore?.upsertBook(self.books[currentIdx])
-                }
+    private func finalizeDownloadedBook(bookId: String, localURL: URL) async {
+        let info = await Task.detached(priority: .utility) { () -> (size: Int64?, pageCount: Int, direction: ReadingDirection?)? in
+            let size = (try? localURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
+            // Cached open: the reader usually opens this book right after downloading.
+            guard let doc = try? EPUBParser.openCached(url: localURL) else {
+                return (size, 0, nil)
             }
-        }
-        dataStore?.upsertBook(books[idx])
+            return (size, doc.pageCount, doc.metadata.pageProgressionDirection)
+        }.value
+
+        guard let result = catalog.update(id: bookId, { book in
+            book.localFileName = localURL.lastPathComponent
+            if let size = info?.size { book.fileSizeBytes = size }
+            if let count = info?.pageCount, count > 0 { book.totalPages = count }
+            if book.preferredDirection == nil, let dir = info?.direction { book.preferredDirection = dir }
+        }) else { return }
+        catalog.publish(result.impact)
+        readingState.existingState(for: bookId)?.apply(result.book)
+        writer?.upsertBook(result.book)
     }
+
+    // MARK: - Reading Progress
 
     public func updateReadingProgress(
         bookId: String,
@@ -529,51 +642,54 @@ public final class LibraryStore: ObservableObject {
         totalPages: Int,
         recordHistory: Bool = true
     ) {
-        guard let idx = books.firstIndex(where: { $0.id == bookId }) else { return }
         let clampedPage = max(0, min(currentPage, max(0, totalPages - 1)))
         let completed = totalPages > 0 && clampedPage >= totalPages - 1
+        let now = Date()
+        guard let result = catalog.update(id: bookId, { book in
+            book.currentPage = clampedPage
+            if totalPages > 0 { book.totalPages = totalPages }
+            book.isCompleted = completed
+            book.lastReadDate = now
+        }) else { return }
+        let updated = result.book
 
-        books[idx].currentPage = clampedPage
-        if totalPages > 0 {
-            books[idx].totalPages = totalPages
+        // Page turns inside the active book are silent; a status flip, or switching to another book
+        // (series "latest activity" ordering), refreshes derived groupings once.
+        var impact = result.impact
+        if lastActiveBookId != bookId {
+            lastActiveBookId = bookId
+            impact = max(impact, .derived)
         }
-        books[idx].isCompleted = completed
-        books[idx].lastReadDate = Date()
+        catalog.publish(impact)
 
-        let bookTitle = books[idx].title
-        let jfId = books[idx].jellyfinItemId
+        readingState.state(for: updated).apply(updated)
+        readingState.noteReadingActivity(bookId: bookId, isCompleted: completed, hasLastRead: true)
 
+        var entry: ReadingHistoryEntry?
         if recordHistory {
-            history.removeAll { $0.bookId == bookId }
-            history.insert(
-                ReadingHistoryEntry(
-                    bookId: bookId,
-                    bookTitle: bookTitle,
-                    pageIndex: clampedPage,
-                    totalPages: totalPages,
-                    readAt: Date()
-                ),
-                at: 0
+            let created = ReadingHistoryEntry(
+                bookId: bookId,
+                bookTitle: updated.title,
+                pageIndex: clampedPage,
+                totalPages: totalPages,
+                readAt: now
             )
-            if history.count > 100 {
-                history = Array(history.prefix(100))
-            }
+            readingState.recordHistory(created)
+            entry = created
         }
 
-        dataStore?.upsertBook(books[idx])
-        if recordHistory {
-            dataStore?.replaceHistory(history)
+        writer?.enqueue { batch in
+            batch.upsertBook(updated)
+            if let entry { batch.upsertHistory(entry) }
         }
 
-        if let jfId, jellyfinClient.isConnected {
-            Task {
-                await jellyfinClient.syncReadingProgress(
-                    itemId: jfId,
-                    currentPage: clampedPage,
-                    totalPages: totalPages,
-                    isCompleted: completed
-                )
-            }
+        if let jfId = updated.jellyfinItemId {
+            jellyfinClient.scheduleReadingProgressSync(
+                itemId: jfId,
+                currentPage: clampedPage,
+                totalPages: totalPages,
+                isCompleted: completed
+            )
         }
     }
 
@@ -583,46 +699,79 @@ public final class LibraryStore: ObservableObject {
         singleCover: Bool?,
         spreadShift: Bool?
     ) {
-        guard let idx = books.firstIndex(where: { $0.id == bookId }) else { return }
-        books[idx].preferredDirection = direction
-        books[idx].singleCoverOverride = singleCover
-        books[idx].spreadShiftOverride = spreadShift
-        dataStore?.upsertBook(books[idx])
+        mutateReaderOptions(bookId: bookId) { book in
+            book.preferredDirection = direction
+            book.singleCoverOverride = singleCover
+            book.spreadShiftOverride = spreadShift
+        }
+    }
+
+    /// Extended per-book reader options. `nil` means "follow the global setting".
+    public func updatePerBookReaderOptions(
+        bookId: String,
+        direction: ReadingDirection?,
+        singleCover: Bool?,
+        spreadShift: Bool?,
+        spreadMode: SpreadMode?,
+        verticalMode: Bool?,
+        marginCrop: Bool?
+    ) {
+        mutateReaderOptions(bookId: bookId) { book in
+            book.preferredDirection = direction
+            book.singleCoverOverride = singleCover
+            book.spreadShiftOverride = spreadShift
+            book.preferredSpreadMode = spreadMode
+            book.preferredVerticalMode = verticalMode
+            book.preferredMarginCrop = marginCrop
+        }
+    }
+
+    private func mutateReaderOptions(bookId: String, _ mutate: (inout MangaItem) -> Void) {
+        guard let result = catalog.update(id: bookId, mutate), result.impact != .none else { return }
+        catalog.publish(result.impact)
+        readingState.existingState(for: bookId)?.apply(result.book)
+        writer?.upsertBook(result.book)
     }
 
     public func toggleFavorite(bookId: String) {
-        guard let idx = books.firstIndex(where: { $0.id == bookId }) else { return }
-        books[idx].isFavorite.toggle()
-        let newFavorite = books[idx].isFavorite
-        let jfId = books[idx].jellyfinItemId
-        dataStore?.upsertBook(books[idx])
+        guard let result = catalog.update(id: bookId, { $0.isFavorite.toggle() }) else { return }
+        catalog.publish(result.impact)
+        readingState.existingState(for: bookId)?.apply(result.book)
+        writer?.upsertBook(result.book)
 
-        if let jfId, jellyfinClient.isConnected {
+        if let jfId = result.book.jellyfinItemId, jellyfinClient.isConnected {
+            let newFavorite = result.book.isFavorite
             Task {
                 await jellyfinClient.syncFavorite(itemId: jfId, isFavorite: newFavorite)
             }
         }
     }
 
+    // MARK: - Deletion
+
     public func deleteBook(_ item: MangaItem) {
-        downloadManager.deleteDownloadedFile(for: item)
-        books.removeAll { $0.id == item.id }
-        bookmarks.removeAll { $0.bookId == item.id }
-        history.removeAll { $0.bookId == item.id }
-        dataStore?.deleteBook(id: item.id)
-        dataStore?.deleteBookmarks(forBookId: item.id)
-        dataStore?.replaceHistory(history)
+        removeBooks([catalog.peek(id: item.id) ?? item])
     }
 
-    public func bookmarks(for bookId: String) -> [ShioriBookmark] {
-        bookmarks
-            .filter { $0.bookId == bookId }
-            .sorted { $0.pageIndex < $1.pageIndex }
+    private func removeBooks(_ items: [MangaItem]) {
+        guard !items.isEmpty else { return }
+        let ids = Set(items.map(\.id))
+        for item in items {
+            downloadManager.deleteDownloadedFile(for: item)
+        }
+        catalog.remove(ids: ids)
+        readingState.remove(bookIds: ids)
+        if let lastActiveBookId, ids.contains(lastActiveBookId) { self.lastActiveBookId = nil }
+        writer?.enqueue { batch in
+            for id in ids {
+                batch.deleteBook(id: id)
+                batch.deleteBookmarks(forBookId: id)
+                batch.deleteHistory(forBookId: id)
+            }
+        }
     }
 
-    public func bookmark(for bookId: String, pageIndex: Int) -> ShioriBookmark? {
-        bookmarks.first { $0.bookId == bookId && $0.pageIndex == pageIndex }
-    }
+    // MARK: - Bookmarks
 
     public func upsertBookmark(
         book: MangaItem,
@@ -632,14 +781,15 @@ public final class LibraryStore: ObservableObject {
         note: String,
         ribbonColor: BookmarkRibbonColor
     ) {
-        if let idx = bookmarks.firstIndex(where: { $0.bookId == book.id && $0.pageIndex == pageIndex }) {
-            bookmarks[idx].note = note
-            bookmarks[idx].ribbonColor = ribbonColor
-            bookmarks[idx].chapterTitle = chapterTitle
-            bookmarks[idx].updatedAt = Date()
-            dataStore?.upsertBookmark(bookmarks[idx])
+        let mark: ShioriBookmark
+        if var existing = readingState.bookmark(forBookId: book.id, pageIndex: pageIndex) {
+            existing.note = note
+            existing.ribbonColor = ribbonColor
+            existing.chapterTitle = chapterTitle
+            existing.updatedAt = Date()
+            mark = existing
         } else {
-            let created = ShioriBookmark(
+            mark = ShioriBookmark(
                 bookId: book.id,
                 bookTitle: book.title,
                 pageIndex: pageIndex,
@@ -648,47 +798,57 @@ public final class LibraryStore: ObservableObject {
                 note: note,
                 ribbonColor: ribbonColor
             )
-            bookmarks.insert(created, at: 0)
-            dataStore?.upsertBookmark(created)
         }
+        readingState.upsertBookmark(mark)
+        writer?.enqueue { $0.upsertBookmark(mark) }
     }
 
     public func removeBookmark(id: String) {
-        bookmarks.removeAll { $0.id == id }
-        dataStore?.deleteBookmark(id: id)
+        readingState.removeBookmark(id: id)
+        writer?.enqueue { $0.deleteBookmark(id: id) }
     }
+
+    // MARK: - Shelves
 
     public func addShelf(name: String, iconName: String = "books.vertical.fill", appearanceOverride: ShelfAppearance? = nil) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        shelves.append(CustomShelf(name: trimmed, iconName: iconName, appearanceOverride: appearanceOverride))
-        dataStore?.replaceShelves(shelves)
+        catalog.shelves.append(CustomShelf(name: trimmed, iconName: iconName, appearanceOverride: appearanceOverride))
+        let shelves = catalog.shelves
+        writer?.enqueue { $0.replaceShelves(shelves) }
     }
 
     public func deleteShelf(id: String) {
-        shelves.removeAll { $0.id == id }
-        for idx in books.indices {
-            books[idx].shelfIds.removeAll { $0 == id }
+        catalog.shelves.removeAll { $0.id == id }
+        var changed: [MangaItem] = []
+        var impact: CatalogStore.ChangeImpact = .none
+        for book in catalog.peekAll() where book.shelfIds.contains(id) {
+            if let result = catalog.update(id: book.id, { $0.shelfIds.removeAll { $0 == id } }) {
+                impact = max(impact, result.impact)
+                changed.append(result.book)
+            }
         }
-        dataStore?.replaceShelves(shelves)
-        dataStore?.upsertBooksBatch(books)
+        catalog.publish(impact)
+        let shelves = catalog.shelves
+        writer?.enqueue { batch in
+            batch.replaceShelves(shelves)
+            changed.forEach { batch.upsertBook($0) }
+        }
     }
 
     public func toggleBook(_ bookId: String, inShelf shelfId: String) {
-        guard let idx = books.firstIndex(where: { $0.id == bookId }) else { return }
-        if books[idx].shelfIds.contains(shelfId) {
-            books[idx].shelfIds.removeAll { $0 == shelfId }
-        } else {
-            books[idx].shelfIds.append(shelfId)
-        }
-        dataStore?.upsertBook(books[idx])
+        guard let result = catalog.update(id: bookId, { book in
+            if book.shelfIds.contains(shelfId) {
+                book.shelfIds.removeAll { $0 == shelfId }
+            } else {
+                book.shelfIds.append(shelfId)
+            }
+        }) else { return }
+        catalog.publish(result.impact)
+        writer?.upsertBook(result.book)
     }
 
-    public var continueReadingBooks: [MangaItem] {
-        books
-            .filter { $0.lastReadDate != nil && !$0.isCompleted }
-            .sorted { ($0.lastReadDate ?? .distantPast) > ($1.lastReadDate ?? .distantPast) }
-    }
+    // MARK: - Filtering / Grouping (regex-free; uses pre-computed `BookDerived`)
 
     public func filteredBooks(
         shelfId: String?,
@@ -696,7 +856,7 @@ public final class LibraryStore: ObservableObject {
         searchText: String,
         sortOrder: ShelfSortOrder
     ) -> [MangaItem] {
-        var result = books
+        var result = catalog.books
 
         if let shelfId {
             result = result.filter { $0.shelfIds.contains(shelfId) }
@@ -708,16 +868,14 @@ public final class LibraryStore: ObservableObject {
         case .reading: result = result.filter(\.isReading)
         case .completed: result = result.filter(\.isCompleted)
         case .favorites: result = result.filter(\.isFavorite)
-        case .downloaded: result = result.filter { downloadManager.isDownloaded($0) }
+        case .downloaded: result = result.filter { downloadManager.hasLocalFile($0) }
         }
 
+        let derived = catalog.derivedById
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if !query.isEmpty {
-            result = result.filter {
-                $0.title.lowercased().contains(query) ||
-                ($0.author?.lowercased().contains(query) ?? false) ||
-                ($0.seriesName?.lowercased().contains(query) ?? false) ||
-                $0.tags.contains(where: { $0.lowercased().contains(query) })
+            result = result.filter { book in
+                (derived[book.id] ?? BookDerived(book: book)).searchText.contains(query)
             }
         }
 
@@ -725,254 +883,54 @@ public final class LibraryStore: ObservableObject {
         case .recentlyRead:
             result.sort { ($0.lastReadDate ?? $0.dateAdded) > ($1.lastReadDate ?? $1.dateAdded) }
         case .titleAscending:
-            result.sort { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
+            result = CatalogComputation.sortedByTitle(result, derived: derived, ascending: true)
         case .titleDescending:
-            result.sort { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedDescending }
+            result = CatalogComputation.sortedByTitle(result, derived: derived, ascending: false)
         case .dateAddedNewest:
             result.sort { $0.dateAdded > $1.dateAdded }
         case .authorAscending:
-            result.sort { ($0.displayAuthor ?? "ん").localizedStandardCompare($1.displayAuthor ?? "ん") == .orderedAscending }
+            result = CatalogComputation.sortedByAuthor(result, derived: derived)
         case .yearNewest:
             result.sort { ($0.publicationYear ?? 0) > ($1.publicationYear ?? 0) }
         case .yearOldest:
             result.sort { ($0.publicationYear ?? 9999) < ($1.publicationYear ?? 9999) }
         }
-
         return result
     }
 
-    /// Groups books by Author, Genre, or Publication Year for Apple Books-style categorized shelves.
+    /// Derived-key map for arbitrary items: catalog entries are reused only when their catalog fields match.
+    private func derivedMap(for items: [MangaItem]) -> [String: BookDerived] {
+        var map: [String: BookDerived] = [:]
+        map.reserveCapacity(items.count)
+        for item in items {
+            map[item.id] = catalog.derived(for: item)
+        }
+        return map
+    }
+
+    /// Groups books by Series, Author, Genre, or Publication Year for Apple Books-style categorized shelves.
     public func groupBooks(_ items: [MangaItem], by grouping: ShelfGrouping) -> [MangaSeriesGroup] {
+        let derived = derivedMap(for: items)
         switch grouping {
         case .series:
-            return groupIntoSeries(items)
+            return CatalogComputation.seriesGroups(from: items, derived: derived)
         case .author:
-            let unknownAuthor = ShioriL10n.text("作者不明")
-            var bucket: [String: [MangaItem]] = [:]
-            var spellingCounts: [String: [String: Int]] = [:]
-
-            for book in items {
-                let authors = book.normalizedAuthors
-                if authors.isEmpty {
-                    bucket[unknownAuthor, default: []].append(book)
-                } else {
-                    for author in authors {
-                        let key = MangaItem.authorGroupingKey(for: author)
-                        bucket[key, default: []].append(book)
-                        spellingCounts[key, default: [:]][author, default: 0] += 1
-                    }
-                }
-            }
-
-            return bucket.map { key, books in
-                let displayName: String
-                if key == unknownAuthor {
-                    displayName = unknownAuthor
-                } else {
-                    // Pick the most frequent spelling across books (preferring spaced variant on tie)
-                    displayName = spellingCounts[key]?.max { lhs, rhs in
-                        if lhs.value != rhs.value { return lhs.value < rhs.value }
-                        return lhs.key.count < rhs.key.count
-                    }?.key ?? key
-                }
-                let sorted = books.sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
-                return MangaSeriesGroup(id: "author-\(key)", name: displayName, books: sorted)
-            }.sorted { lhs, rhs in
-                if lhs.name == unknownAuthor { return false }
-                if rhs.name == unknownAuthor { return true }
-                if lhs.books.count != rhs.books.count {
-                    return lhs.books.count > rhs.books.count
-                }
-                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-            }
+            return CatalogComputation.authorGroups(from: items, derived: derived, unknownAuthor: ShioriL10n.text("作者不明"))
         case .genre:
-            let otherGenre = ShioriL10n.text("その他")
-            var bucket: [String: [MangaItem]] = [:]
-            for book in items {
-                let keys: [String]
-                if !book.genres.isEmpty {
-                    keys = book.genres
-                } else if !book.tags.isEmpty {
-                    keys = book.tags
-                } else if let imprint = book.inferredImprint {
-                    keys = [imprint]
-                } else {
-                    keys = [otherGenre]
-                }
-                for key in keys {
-                    bucket[key, default: []].append(book)
-                }
-            }
-            return bucket.map { name, books in
-                let sorted = books.sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
-                return MangaSeriesGroup(id: "genre-\(name)", name: name, books: sorted)
-            }.sorted { lhs, rhs in
-                if lhs.name == otherGenre { return false }
-                if rhs.name == otherGenre { return true }
-                return lhs.books.count > rhs.books.count
-            }
+            return CatalogComputation.genreGroups(from: items, derived: derived, otherGenre: ShioriL10n.text("その他"))
         case .year:
-            let unknownYear = ShioriL10n.text("発行年不明")
-            let grouped = Dictionary(grouping: items) { book -> String in
-                if let y = book.publicationYear { return ShioriL10n.text("\(y)年") }
-                return unknownYear
-            }
-            return grouped.map { name, books in
-                let sorted = books.sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
-                return MangaSeriesGroup(id: "year-\(name)", name: name, books: sorted)
-            }.sorted { lhs, rhs in
-                if lhs.name == unknownYear { return false }
-                if rhs.name == unknownYear { return true }
-                return lhs.name > rhs.name
-            }
+            return CatalogComputation.yearGroups(
+                from: items,
+                derived: derived,
+                unknownYear: ShioriL10n.text("発行年不明"),
+                yearLabel: { ShioriL10n.text("\($0)年") }
+            )
         case .none:
-            return items.map { MangaSeriesGroup(id: $0.id, name: $0.displayTitle, books: [$0]) }
+            return items.map { MangaSeriesGroup(id: $0.id, name: derived[$0.id]?.displayTitle ?? $0.displayTitle, books: [$0]) }
         }
-    }
-
-    /// Recently added series ordered by newest `dateAdded` (Jellyfin `DateCreated` or local import time).
-    public func recentlyAddedSeries(limit: Int = 12) -> [MangaSeriesGroup] {
-        let groups = groupIntoSeries(books)
-        return groups
-            .sorted { lhs, rhs in
-                let lDate = lhs.books.map(\.dateAdded).max() ?? .distantPast
-                let rDate = rhs.books.map(\.dateAdded).max() ?? .distantPast
-                if lDate != rDate { return lDate > rDate }
-                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-            }
-            .prefix(limit)
-            .map { $0 }
-    }
-
-    /// Personalized unread/unstarted series recommendations based on favorited & read authors/genres/imprints,
-    /// diversified across authors with a stable daily tie-breaker.
-    public func recommendedSeries(limit: Int = 12) -> [MangaSeriesGroup] {
-        let allGroups = groupIntoSeries(books)
-        guard !allGroups.isEmpty else { return [] }
-
-        let engagedBooks = books.filter { $0.isFavorite || $0.lastReadDate != nil || $0.isCompleted }
-        let likedAuthors = Set(engagedBooks.flatMap { $0.normalizedAuthors.map(MangaItem.authorGroupingKey(for:)) })
-        let likedGenres = Set(engagedBooks.flatMap { $0.genres.map { $0.lowercased() } })
-        let likedImprints = Set(engagedBooks.compactMap { $0.inferredImprint?.lowercased() })
-
-        // Prefer unstarted/unread series; fall back to all series if everything is started
-        let unreadGroups = allGroups.filter { group in
-            group.books.allSatisfy { $0.isUnread }
-        }
-        let candidates = unreadGroups.isEmpty ? allGroups : unreadGroups
-
-        let daySeed = UInt64(Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 1)
-
-        func stableScore(_ group: MangaSeriesGroup) -> (Int, UInt64) {
-            var score = 0
-            let groupAuthors = Set(group.books.flatMap { $0.normalizedAuthors.map(MangaItem.authorGroupingKey(for:)) })
-            if !groupAuthors.isDisjoint(with: likedAuthors) { score += 50 }
-            let groupGenres = Set(group.books.flatMap { $0.genres.map { $0.lowercased() } })
-            if !groupGenres.isDisjoint(with: likedGenres) { score += 25 }
-            let groupImprints = Set(group.books.compactMap { $0.inferredImprint?.lowercased() })
-            if !groupImprints.isDisjoint(with: likedImprints) { score += 15 }
-            if group.books.count >= 2 { score += 10 }
-            if group.representativeBook?.primaryImageTag != nil { score += 5 }
-
-            var h: UInt64 = 14695981039346656037 ^ daySeed
-            for byte in group.id.utf8 {
-                h ^= UInt64(byte)
-                h = h &* 1099511628211
-            }
-            return (score, h)
-        }
-
-        let ranked = candidates
-            .map { (group: $0, key: stableScore($0)) }
-            .sorted { lhs, rhs in
-                if lhs.key.0 != rhs.key.0 { return lhs.key.0 > rhs.key.0 }
-                return lhs.key.1 < rhs.key.1
-            }
-
-        var pool: [MangaSeriesGroup] = []
-        var authorCounts: [String: Int] = [:]
-        var imprintCounts: [String: Int] = [:]
-        var genreCounts: [String: Int] = [:]
-        for entry in ranked {
-            if pool.count >= limit { break }
-            let rep = entry.group.representativeBook
-            let primaryAuthorKey = rep?.normalizedAuthors.first.map(MangaItem.authorGroupingKey(for:))
-            let primaryImprintKey = rep?.inferredImprint?.lowercased()
-            let primaryGenreKey = rep?.genres.first?.lowercased()
-
-            if let key = primaryAuthorKey, authorCounts[key, default: 0] >= 2 {
-                continue
-            }
-            if let key = primaryImprintKey, imprintCounts[key, default: 0] >= 2 {
-                continue
-            }
-            if let key = primaryGenreKey, genreCounts[key, default: 0] >= 2 {
-                continue
-            }
-            pool.append(entry.group)
-            if let key = primaryAuthorKey { authorCounts[key, default: 0] += 1 }
-            if let key = primaryImprintKey { imprintCounts[key, default: 0] += 1 }
-            if let key = primaryGenreKey { genreCounts[key, default: 0] += 1 }
-        }
-
-        // Interleave so adjacent cards never share the same imprint or author when alternatives exist
-        var selected: [MangaSeriesGroup] = []
-        var remaining = pool
-        while !remaining.isEmpty {
-            let lastImprint = selected.last?.representativeBook?.inferredImprint?.lowercased()
-            let lastAuthor = selected.last?.representativeBook?.normalizedAuthors.first.map(MangaItem.authorGroupingKey(for:))
-            if let nextIdx = remaining.firstIndex(where: { group in
-                let imp = group.representativeBook?.inferredImprint?.lowercased()
-                let auth = group.representativeBook?.normalizedAuthors.first.map(MangaItem.authorGroupingKey(for:))
-                let sameImprint = (lastImprint != nil && imp == lastImprint)
-                let sameAuthor = (lastAuthor != nil && auth == lastAuthor)
-                return !sameImprint && !sameAuthor
-            }) {
-                selected.append(remaining.remove(at: nextIdx))
-            } else {
-                selected.append(remaining.removeFirst())
-            }
-        }
-        return selected
-    }
-
-    /// Deterministic random selection of series driven by `seed` so SwiftUI views stay stable until shuffled.
-    public func randomSeries(seed: UInt64, limit: Int = 12) -> [MangaSeriesGroup] {
-        var groups = groupIntoSeries(books)
-        guard groups.count > 1 else { return groups }
-        var state = seed == 0 ? 0x9E3779B97F4A7C15 : seed
-        func nextRandom() -> UInt64 {
-            state &+= 0x9E3779B97F4A7C15
-            var z = state
-            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
-            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
-            return z ^ (z >> 31)
-        }
-        for i in stride(from: groups.count - 1, through: 1, by: -1) {
-            let j = Int(nextRandom() % UInt64(i + 1))
-            if i != j {
-                groups.swapAt(i, j)
-            }
-        }
-        return Array(groups.prefix(limit))
     }
 
     public func groupIntoSeries(_ items: [MangaItem]) -> [MangaSeriesGroup] {
-        let grouped = Dictionary(grouping: items) { $0.displaySeriesName }
-        let groups: [MangaSeriesGroup] = grouped.map { name, books in
-            let sortedBooks = books.sorted { lhs, rhs in
-                if let lv = lhs.volumeNumber, let rv = rhs.volumeNumber, lv != rv {
-                    return lv < rv
-                }
-                return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
-            }
-            return MangaSeriesGroup(id: name, name: name, books: sortedBooks)
-        }
-        return groups.sorted { lhs, rhs in
-            if lhs.latestActivityDate != rhs.latestActivityDate {
-                return lhs.latestActivityDate > rhs.latestActivityDate
-            }
-            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-        }
+        CatalogComputation.seriesGroups(from: items, derived: derivedMap(for: items))
     }
 }

@@ -9,8 +9,10 @@ struct PageThumbnailsSheet: View {
     var direction: ReadingDirection = .rtl
     let onSelectPage: (Int) -> Void
 
-    @EnvironmentObject private var libraryStore: LibraryStore
+    @Environment(LibraryStore.self) private var libraryStore
     @Environment(\.dismiss) private var dismiss
+
+    private var readingState: ReadingStateStore { libraryStore.readingState }
 
     enum Tab: String, CaseIterable, Identifiable {
         case thumbnails = "ページ一覧"
@@ -23,7 +25,7 @@ struct PageThumbnailsSheet: View {
     @State private var selectedTab: Tab = .thumbnails
 
     private var appearance: ShelfAppearance {
-        libraryStore.settings.shelfAppearance
+        libraryStore.settingsStore.shelfAppearance
     }
 
     private var palette: ShioriPalette {
@@ -70,7 +72,7 @@ struct PageThumbnailsSheet: View {
                     ForEach(0..<document.pageCount, id: \.self) { index in
                         let isCurrent = (index == currentPage)
                         let isWide = widePageIndices.contains(index)
-                        let mark = libraryStore.bookmark(for: book.id, pageIndex: index)
+                        let mark = readingState.bookmark(forBookId: book.id, pageIndex: index)
                         Button {
                             onSelectPage(index)
                             dismiss()
@@ -133,7 +135,7 @@ struct PageThumbnailsSheet: View {
     }
 
     private var bookmarksList: some View {
-        let marks = libraryStore.bookmarks(for: book.id)
+        let marks = readingState.bookmarks(forBookId: book.id)
         return Group {
             if marks.isEmpty {
                 ContentUnavailableView("しおりなし", systemImage: "bookmark")
@@ -217,13 +219,11 @@ private struct PageThumbnailImage: View {
                     .foregroundStyle(.secondary)
             }
         }
+        // Structured task: cancelled automatically when the cell scrolls off-screen (LazyVGrid) or the sheet closes.
         .task(id: pageIndex) {
-            let doc = document
-            let idx = pageIndex
-            let img = await Task.detached(priority: .utility) {
-                doc.thumbnailImage(at: idx)
-            }.value
-            self.thumb = img
+            let img = await document.loadThumbnail(at: pageIndex, maxDimension: 240)
+            guard !Task.isCancelled else { return }
+            thumb = img
         }
     }
 }

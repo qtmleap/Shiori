@@ -5,8 +5,9 @@ import SwiftUI
 struct BookmarksHistoryView: View {
     let onOpenBook: (MangaItem, Int?) -> Void
 
-    @EnvironmentObject private var libraryStore: LibraryStore
-    @EnvironmentObject private var downloadManager: DownloadManager
+    @Environment(LibraryStore.self) private var libraryStore
+    @Environment(ReadingStateStore.self) private var readingStore
+    @Environment(SettingsStore.self) private var settingsStore
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var isRegularWidth: Bool {
@@ -24,7 +25,7 @@ struct BookmarksHistoryView: View {
     @State private var colorFilter: BookmarkRibbonColor? = nil
 
     private var appearance: ShelfAppearance {
-        libraryStore.settings.shelfAppearance
+        settingsStore.shelfAppearance
     }
 
     private var palette: ShioriPalette {
@@ -73,18 +74,20 @@ struct BookmarksHistoryView: View {
     // MARK: - Bookmarks
 
     private var usedRibbonColors: [BookmarkRibbonColor] {
-        let usedSet = Set(libraryStore.bookmarks.map(\.ribbonColor))
+        let usedSet = Set(readingStore.bookmarks.map(\.ribbonColor))
         return BookmarkRibbonColor.allCases.filter { usedSet.contains($0) }
     }
 
     private var filteredBookmarks: [ShioriBookmark] {
-        libraryStore.bookmarks
+        readingStore.bookmarks
             .filter { colorFilter == nil || $0.ribbonColor == colorFilter }
             .sorted { $0.updatedAt > $1.updatedAt }
     }
 
     private var bookmarksContent: some View {
-        VStack(spacing: 0) {
+        let usedRibbonColors = usedRibbonColors
+        let filteredBookmarks = filteredBookmarks
+        return VStack(spacing: 0) {
             // Only show color filter strip when 2+ distinct bookmark colors are actually in use
             if usedRibbonColors.count >= 2 {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -92,7 +95,7 @@ struct BookmarksHistoryView: View {
                         Button {
                             colorFilter = nil
                         } label: {
-                            Text("すべて (\(libraryStore.bookmarks.count))")
+                            Text("すべて (\(readingStore.bookmarks.count))")
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 6)
@@ -127,14 +130,14 @@ struct BookmarksHistoryView: View {
                 List {
                     ForEach(filteredBookmarks) { mark in
                         Button {
-                            if let book = libraryStore.books.first(where: { $0.id == mark.bookId }) {
+                            if let book = libraryStore.book(id: mark.bookId) {
                                 onOpenBook(book, mark.pageIndex)
                             }
                         } label: {
                             HStack(spacing: 12) {
                                 // Left: page thumbnail (or cover fallback) — larger on iPad for readability
                                 BookmarkPageThumbView(
-                                    book: libraryStore.books.first(where: { $0.id == mark.bookId }),
+                                    book: libraryStore.book(id: mark.bookId),
                                     pageIndex: mark.pageIndex
                                 )
                                 .frame(width: isRegularWidth ? 52 : 40, height: isRegularWidth ? 74 : 56)
@@ -206,7 +209,7 @@ struct BookmarksHistoryView: View {
 
     private var historyContent: some View {
         Group {
-            if libraryStore.history.isEmpty {
+            if readingStore.history.isEmpty {
                 ContentUnavailableView("履歴なし", systemImage: "clock.arrow.circlepath")
             } else {
                 List {
@@ -214,17 +217,19 @@ struct BookmarksHistoryView: View {
                         Section(sectionTitle) {
                             ForEach(entries) { entry in
                                 Button {
-                                    if let book = libraryStore.books.first(where: { $0.id == entry.bookId }) {
+                                    if let book = libraryStore.book(id: entry.bookId) {
                                         onOpenBook(book, entry.pageIndex)
                                     }
                                 } label: {
                                     HStack(spacing: 12) {
-                                        if let book = libraryStore.books.first(where: { $0.id == entry.bookId }) {
-                                            BookCoverView(
-                                                book: book,
-                                                bookmarkColor: libraryStore.bookmarks(for: book.id).first?.ribbonColor,
-                                                downloadState: downloadManager.state(for: book)
-                                            )
+                                        if let book = libraryStore.book(id: entry.bookId) {
+                                            BookStateReader(book: book) { reading, download in
+                                                BookCoverView(
+                                                    book: book,
+                                                    readingState: reading,
+                                                    downloadProgress: download
+                                                )
+                                            }
                                             .frame(width: isRegularWidth ? 52 : 40)
                                         }
                                         VStack(alignment: .leading, spacing: 4) {
@@ -265,7 +270,7 @@ struct BookmarksHistoryView: View {
         var yesterday: [ReadingHistoryEntry] = []
         var earlier: [ReadingHistoryEntry] = []
 
-        for entry in libraryStore.history {
+        for entry in readingStore.history {
             if cal.isDateInToday(entry.readAt) {
                 today.append(entry)
             } else if cal.isDateInYesterday(entry.readAt) {
@@ -287,8 +292,7 @@ private struct BookmarkPageThumbView: View {
     let book: MangaItem?
     let pageIndex: Int
 
-    @EnvironmentObject private var downloadManager: DownloadManager
-    @EnvironmentObject private var jellyfinClient: JellyfinClient
+    @Environment(\.coverSourceResolver) private var coverSources
     @State private var image: UIImage?
 
     var body: some View {
@@ -310,25 +314,88 @@ private struct BookmarkPageThumbView: View {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .stroke(.primary.opacity(0.14), lineWidth: 0.6)
         )
-        .task(id: "\(book?.id ?? "")-\(pageIndex)") {
+        .task(id: "\(book?.id ?? "")-\(pageIndex)-\(book?.localFileName ?? "")") {
             guard let book else { return }
-            if let localURL = downloadManager.localURL(for: book),
-               FileManager.default.fileExists(atPath: localURL.path) {
-                let idx = pageIndex
-                let pageThumb: UIImage? = await Task.detached(priority: .utility) {
-                    guard let doc = try? EPUBParser.open(url: localURL) else { return nil }
-                    return doc.thumbnailImage(at: idx, maxDimension: 140)
-                }.value
+            let cover = CoverDescriptor(book: book)
+            if let localURL = coverSources?.localFileURL(for: cover) {
+                // Disk cache hit → no EPUB parsing at all; miss → cached open + async thumbnail decode, then persist.
+                let pageThumb = await BookmarkThumbnailCache.thumbnail(
+                    bookId: book.id,
+                    pageIndex: pageIndex,
+                    epubURL: localURL
+                )
+                guard !Task.isCancelled else { return }
                 if let pageThumb {
                     self.image = pageThumb
                     return
                 }
             }
-            self.image = await CoverImageCache.shared.loadCover(
-                for: book,
-                jellyfinClient: jellyfinClient,
-                localFileURL: downloadManager.localURL(for: book)
+            let coverImage = await CoverImageCache.shared.loadCover(
+                bookId: cover.bookId,
+                imageTag: cover.imageTag,
+                localFileURL: coverSources?.localFileURL(for: cover),
+                remoteURL: coverSources?.remoteURL(for: cover)
             )
+            guard !Task.isCancelled, let coverImage else { return }
+            self.image = coverImage
+        }
+    }
+}
+
+/// Persistent page-thumbnail cache for bookmark rows (`Caches/ShioriBookmarkThumbs/`).
+///
+/// All work runs off the main actor inside the caller's structured task, so a row scrolled off-screen
+/// (cancelled `.task`) stops decoding immediately.
+enum BookmarkThumbnailCache {
+    static let maxDimension: CGFloat = 180
+
+    private static let directory: URL? = {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let dir = caches.appendingPathComponent("ShioriBookmarkThumbs", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    private static func fileURL(bookId: String, pageIndex: Int) -> URL? {
+        let safeId = String(bookId.unicodeScalars.map { scalar -> Character in
+            CharacterSet.alphanumerics.contains(scalar) || scalar == "-" || scalar == "_" ? Character(scalar) : "_"
+        })
+        return directory?.appendingPathComponent("\(safeId)-p\(pageIndex)-\(Int(maxDimension)).jpg")
+    }
+
+    /// Disk hit → decoded thumbnail; miss → `EPUBParser.openCached` + `loadThumbnail`, persisted as JPEG.
+    nonisolated static func thumbnail(bookId: String, pageIndex: Int, epubURL: URL) async -> UIImage? {
+        let cacheURL = fileURL(bookId: bookId, pageIndex: pageIndex)
+        if let cacheURL,
+           let data = try? Data(contentsOf: cacheURL),
+           let cached = UIImage(data: data) {
+            return cached.preparingForDisplay() ?? cached
+        }
+        if Task.isCancelled { return nil }
+        // Serialized per process so several cold rows of the same book parse the EPUB once
+        // (later callers hit `EPUBParser`'s document cache).
+        guard let doc = await DocumentOpener.shared.open(epubURL) else { return nil }
+        if Task.isCancelled { return nil }
+        guard let thumb = await doc.loadThumbnail(at: pageIndex, maxDimension: maxDimension) else { return nil }
+        if let cacheURL, let data = thumb.jpegData(compressionQuality: 0.82) {
+            try? data.write(to: cacheURL, options: .atomic)
+        }
+        return thumb
+    }
+
+    /// Removes every persisted bookmark thumbnail (Settings → キャッシュ削除).
+    static func clearAll() {
+        guard let directory else { return }
+        try? FileManager.default.removeItem(at: directory)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    private actor DocumentOpener {
+        static let shared = DocumentOpener()
+
+        func open(_ url: URL) -> EPUBDocument? {
+            guard !Task.isCancelled, FileManager.default.fileExists(atPath: url.path) else { return nil }
+            return try? EPUBParser.openCached(url: url)
         }
     }
 }

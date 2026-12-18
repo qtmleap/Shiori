@@ -46,6 +46,12 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
     public var preferredDirection: ReadingDirection?
     public var singleCoverOverride: Bool?
     public var spreadShiftOverride: Bool?
+    /// Per-book spread (single/double/auto) override; `nil` follows the global `ReaderSettings.spreadMode`.
+    public var preferredSpreadMode: SpreadMode?
+    /// Per-book vertical-scroll (webtoon) override; `true` = vertical scroll, `false` = paged, `nil` = global `layoutMode`.
+    public var preferredVerticalMode: Bool?
+    /// Per-book margin-crop override; `nil` follows the global `ReaderSettings.marginCropEnabled`.
+    public var preferredMarginCrop: Bool?
 
     public var shelfIds: [String]
     public var tags: [String]
@@ -76,6 +82,9 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         preferredDirection: ReadingDirection? = nil,
         singleCoverOverride: Bool? = nil,
         spreadShiftOverride: Bool? = nil,
+        preferredSpreadMode: SpreadMode? = nil,
+        preferredVerticalMode: Bool? = nil,
+        preferredMarginCrop: Bool? = nil,
         shelfIds: [String] = [],
         tags: [String] = [],
         genres: [String] = [],
@@ -104,6 +113,9 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         self.preferredDirection = preferredDirection
         self.singleCoverOverride = singleCoverOverride
         self.spreadShiftOverride = spreadShiftOverride
+        self.preferredSpreadMode = preferredSpreadMode
+        self.preferredVerticalMode = preferredVerticalMode
+        self.preferredMarginCrop = preferredMarginCrop
         self.shelfIds = shelfIds
         self.tags = tags
         self.genres = genres
@@ -116,6 +128,7 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         case localFileName, fileExtension, fileSizeBytes
         case currentPage, totalPages, isCompleted, isFavorite, lastReadDate, dateAdded
         case preferredDirection, singleCoverOverride, spreadShiftOverride
+        case preferredSpreadMode, preferredVerticalMode, preferredMarginCrop
         case shelfIds, tags, genres, publicationYear
     }
 
@@ -144,6 +157,9 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         preferredDirection = try c.decodeIfPresent(ReadingDirection.self, forKey: .preferredDirection)
         singleCoverOverride = try c.decodeIfPresent(Bool.self, forKey: .singleCoverOverride)
         spreadShiftOverride = try c.decodeIfPresent(Bool.self, forKey: .spreadShiftOverride)
+        preferredSpreadMode = try c.decodeIfPresent(SpreadMode.self, forKey: .preferredSpreadMode)
+        preferredVerticalMode = try c.decodeIfPresent(Bool.self, forKey: .preferredVerticalMode)
+        preferredMarginCrop = try c.decodeIfPresent(Bool.self, forKey: .preferredMarginCrop)
         shelfIds = try c.decodeIfPresent([String].self, forKey: .shelfIds) ?? []
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
         genres = try c.decodeIfPresent([String].self, forKey: .genres) ?? []
@@ -188,6 +204,37 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         let authors = normalizedAuthors
         return authors.isEmpty ? nil : authors.joined(separator: ", ")
     }
+
+    // MARK: - Precompiled Regular Expressions (avoid per-call NSRegularExpression compilation across 1,000+ books)
+
+    private static let episodeVolumeMarkerRegex = try! NSRegularExpression(pattern: #"第\s*\d+\s*[話巻]"#)
+    private static let trailingParensRegex = try! NSRegularExpression(pattern: #"\s*[\(（][^)）]*[\)）]\s*$"#)
+    private static let imprintRegex = try! NSRegularExpression(
+        pattern: #"[\(（]([^)）]*(?:コミックス|コミック|BOOKS|文庫|新書|単行本|マガジン|ジャンプ|サンデー|チャンピオン|ヤング|電撃|角川|講談社|集英社|小学館|スクウェア|白泉社|秋田書店|芳文社|メディアワークス|将棋)[^)）]*)[\)）]\s*$"#,
+        options: [.caseInsensitive]
+    )
+    private static let trailingSuffixRegexes: [NSRegularExpression] = [
+        try! NSRegularExpression(pattern: #"\s*[-–—]?\s*\[[A-Z0-9]{6,}\]\s*$"#, options: [.caseInsensitive]),
+        try! NSRegularExpression(pattern: #"\s*【[^】]*】\s*$"#, options: [.caseInsensitive]),
+        try! NSRegularExpression(
+            pattern: #"\s*[\(（][^)）]*(?:コミックス|コミック|BOOKS|文庫|新書|単行本|マガジン|ジャンプ|サンデー|チャンピオン|ヤング|電撃|角川|講談社|集英社|小学館|スクウェア|白泉社|秋田書店|芳文社|メディアワークス|Edition)[^)）]*[\)）]\s*$"#,
+            options: [.caseInsensitive]
+        )
+    ]
+    private static let leadingVolumePrefixRegex = try! NSRegularExpression(pattern: #"^(?:第\s*)?\d+\s*[集巻話]\s+"#)
+    private static let seriesSuffixRegexes: [NSRegularExpression] = [
+        try! NSRegularExpression(pattern: #"\s*[:：]\s*\d{1,3}$"#, options: [.caseInsensitive]),
+        try! NSRegularExpression(pattern: #"\s*(第\s*\d+\s*[巻話集]|\d+\s*[巻話集])$"#, options: [.caseInsensitive]),
+        try! NSRegularExpression(pattern: #"\s*(Vol\.?\s*\d+|v\d+|#\d+)$"#, options: [.caseInsensitive]),
+        try! NSRegularExpression(pattern: #"\s*[\(（\[]\s*\d+(?:\.\d+)?\s*[\)）\]]$"#, options: [.caseInsensitive]),
+        try! NSRegularExpression(pattern: #"\s+\d{1,3}$"#, options: [.caseInsensitive])
+    ]
+    private static let volumeNumberRegexes: [NSRegularExpression] = [
+        try! NSRegularExpression(pattern: #"(?:第\s*|Vol\.?\s*|v|#)(\d+(?:\.\d+)?)\s*(?:巻|話|集)?$"#, options: [.caseInsensitive]),
+        try! NSRegularExpression(pattern: #"(\d+(?:\.\d+)?)\s*(?:巻|話|集)$"#, options: [.caseInsensitive]),
+        try! NSRegularExpression(pattern: #"[\(\[]\s*(\d+(?:\.\d+)?)\s*[\)\]]$"#, options: [.caseInsensitive]),
+        try! NSRegularExpression(pattern: #"\s+(\d{1,3}(?:\.\d+)?)$"#, options: [.caseInsensitive])
+    ]
 
     /// Converts full-width ASCII (`Ａ-Ｚ`, `ａ-ｚ`, `０-９`, full-width punctuation/space) to half-width
     /// while preserving Japanese kana/kanji untouched (unlike `.fullwidthToHalfwidth` which mangles katakana).
@@ -239,7 +286,7 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         if titleMarkers.contains(where: { lower.contains($0) }) {
             return true
         }
-        if normalized.range(of: #"第\s*\d+\s*[話巻]"#, options: .regularExpression) != nil {
+        if Self.episodeVolumeMarkerRegex.firstMatch(in: normalized, options: [], range: NSRange(normalized.startIndex..., in: normalized)) != nil {
             return true
         }
         return false
@@ -277,13 +324,11 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
             var cleaned = normalizeFullwidthASCII(part)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             // Strip trailing parenthetical publisher/role notes e.g. "三秋縋（メディアワークス文庫「三日間の幸福」）"
-            if let regex = try? NSRegularExpression(pattern: #"\s*[\(（][^)）]*[\)）]\s*$"#) {
-                let range = NSRange(cleaned.startIndex..., in: cleaned)
-                let stripped = regex.stringByReplacingMatches(in: cleaned, options: [], range: range, withTemplate: "")
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                if !stripped.isEmpty {
-                    cleaned = stripped
-                }
+            let range = NSRange(cleaned.startIndex..., in: cleaned)
+            let stripped = Self.trailingParensRegex.stringByReplacingMatches(in: cleaned, options: [], range: range, withTemplate: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !stripped.isEmpty {
+                cleaned = stripped
             }
             // Collapse internal consecutive spaces to a single space
             cleaned = cleaned.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
@@ -302,10 +347,8 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
     /// Extracts publisher/imprint label from trailing parentheses when Jellyfin genres are absent
     /// e.g. "ゆるキャン△ １巻 (まんがタイムKRコミックス)" -> "まんがタイムKRコミックス"
     public var inferredImprint: String? {
-        let pattern = #"[\(（]([^)）]*(?:コミックス|コミック|BOOKS|文庫|新書|単行本|マガジン|ジャンプ|サンデー|チャンピオン|ヤング|電撃|角川|講談社|集英社|小学館|スクウェア|白泉社|秋田書店|芳文社|メディアワークス|将棋)[^)）]*)[\)）]\s*$"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
         let range = NSRange(title.startIndex..., in: title)
-        guard let match = regex.firstMatch(in: title, options: [], range: range),
+        guard let match = Self.imprintRegex.firstMatch(in: title, options: [], range: range),
               match.numberOfRanges > 1,
               let innerRange = Range(match.range(at: 1), in: title) else {
             return nil
@@ -320,23 +363,16 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
     public static func stripPublisherSuffixes(from title: String) -> String {
         var s = title.trimmingCharacters(in: .whitespacesAndNewlines)
         // Remove trailing [B09MQ7YQZ2] or (Japanese Edition) or (○○コミックス...) labels
-        let trailingPatterns = [
-            #"\s*[-–—]?\s*\[[A-Z0-9]{6,}\]\s*$"#,
-            #"\s*【[^】]*】\s*$"#,
-            #"\s*[\(（][^)）]*(?:コミックス|コミック|BOOKS|文庫|新書|単行本|マガジン|ジャンプ|サンデー|チャンピオン|ヤング|電撃|角川|講談社|集英社|小学館|スクウェア|白泉社|秋田書店|芳文社|メディアワークス|Edition)[^)）]*[\)）]\s*$"#
-        ]
         var changed = true
         while changed {
             changed = false
-            for pattern in trailingPatterns {
-                if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
-                    let range = NSRange(s.startIndex..., in: s)
-                    let replaced = regex.stringByReplacingMatches(in: s, options: [], range: range, withTemplate: "")
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !replaced.isEmpty && replaced.count < s.count {
-                        s = replaced
-                        changed = true
-                    }
+            for regex in trailingSuffixRegexes {
+                let range = NSRange(s.startIndex..., in: s)
+                let replaced = regex.stringByReplacingMatches(in: s, options: [], range: range, withTemplate: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !replaced.isEmpty && replaced.count < s.count {
+                    s = replaced
+                    changed = true
                 }
             }
         }
@@ -348,15 +384,14 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
     }
 
     private static func normalizeDigits(_ string: String) -> String {
-        string.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? string
+        normalizeFullwidthASCII(string)
     }
 
     public static func inferSeriesName(from title: String) -> String {
         var cleaned = stripPublisherSuffixes(from: title)
         // Strip leading volume prefix like "2集 優し異世界へようこそ" or "10集 優し異世界へようこそ"
         let normLeading = normalizeDigits(cleaned)
-        if let regex = try? NSRegularExpression(pattern: #"^(?:第\s*)?\d+\s*[集巻話]\s+"#),
-           let match = regex.firstMatch(in: normLeading, options: [], range: NSRange(normLeading.startIndex..., in: normLeading)),
+        if let match = leadingVolumePrefixRegex.firstMatch(in: normLeading, options: [], range: NSRange(normLeading.startIndex..., in: normLeading)),
            let swiftRange = Range(match.range, in: normLeading) {
             let prefixLen = normLeading.distance(from: normLeading.startIndex, to: swiftRange.upperBound)
             if prefixLen > 0, prefixLen < cleaned.count {
@@ -369,26 +404,17 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         }
 
         let normalized = normalizeDigits(cleaned)
-        let patterns = [
-            #"\s*[:：]\s*\d{1,3}$"#,
-            #"\s*(第\s*\d+\s*[巻話集]|\d+\s*[巻話集])$"#,
-            #"\s*(Vol\.?\s*\d+|v\d+|#\d+)$"#,
-            #"\s*[\(（\[]\s*\d+(?:\.\d+)?\s*[\)）\]]$"#,
-            #"\s+\d{1,3}$"#
-        ]
-        for pattern in patterns {
-            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
-                let range = NSRange(normalized.startIndex..., in: normalized)
-                if let match = regex.firstMatch(in: normalized, options: [], range: range),
-                   let swiftRange = Range(match.range, in: normalized) {
-                    let prefixLen = normalized.distance(from: normalized.startIndex, to: swiftRange.lowerBound)
-                    if prefixLen > 0, prefixLen <= cleaned.count {
-                        let cutIndex = cleaned.index(cleaned.startIndex, offsetBy: prefixLen)
-                        let candidate = String(cleaned[..<cutIndex]).trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !candidate.isEmpty {
-                            cleaned = candidate
-                            break
-                        }
+        for regex in seriesSuffixRegexes {
+            let range = NSRange(normalized.startIndex..., in: normalized)
+            if let match = regex.firstMatch(in: normalized, options: [], range: range),
+               let swiftRange = Range(match.range, in: normalized) {
+                let prefixLen = normalized.distance(from: normalized.startIndex, to: swiftRange.lowerBound)
+                if prefixLen > 0, prefixLen <= cleaned.count {
+                    let cutIndex = cleaned.index(cleaned.startIndex, offsetBy: prefixLen)
+                    let candidate = String(cleaned[..<cutIndex]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !candidate.isEmpty {
+                        cleaned = candidate
+                        break
                     }
                 }
             }
@@ -398,16 +424,7 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
 
     public static func inferVolumeNumber(from title: String) -> Double? {
         let stripped = normalizeDigits(stripPublisherSuffixes(from: title))
-        let patterns = [
-            #"(?:第\s*|Vol\.?\s*|v|#)(\d+(?:\.\d+)?)\s*(?:巻|話|集)?$"#,
-            #"(\d+(?:\.\d+)?)\s*(?:巻|話|集)$"#,
-            #"[\(\[]\s*(\d+(?:\.\d+)?)\s*[\)\]]$"#,
-            #"\s+(\d{1,3}(?:\.\d+)?)$"#
-        ]
-        for pattern in patterns {
-            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
-                continue
-            }
+        for regex in volumeNumberRegexes {
             let range = NSRange(stripped.startIndex..., in: stripped)
             if let match = regex.firstMatch(in: stripped, options: [], range: range),
                match.numberOfRanges > 1,
@@ -431,6 +448,9 @@ public struct MangaSeriesGroup: Identifiable, Hashable, Sendable {
         self.books = books
     }
 
+    /// Stable book IDs of this group. Snapshot `books` copies may carry stale reading progress;
+    /// resolve live values with `LibraryStore.book(id:)` / `CatalogStore.book(id:)` before opening a reader.
+    public var bookIds: [String] { books.map(\.id) }
     public var representativeBook: MangaItem? { books.first }
     public var unreadCount: Int { books.filter(\.isUnread).count }
     public var completedCount: Int { books.filter(\.isCompleted).count }

@@ -8,14 +8,14 @@ struct BookmarkEditorSheet: View {
     let chapterTitle: String?
     let existing: ShioriBookmark?
 
-    @EnvironmentObject private var libraryStore: LibraryStore
+    @Environment(LibraryStore.self) private var libraryStore
     @Environment(\.dismiss) private var dismiss
 
     @State private var note: String = ""
     @State private var ribbonColor: BookmarkRibbonColor = .crimson
 
     private var appearance: ShelfAppearance {
-        libraryStore.settings.shelfAppearance
+        libraryStore.settingsStore.shelfAppearance
     }
 
     var body: some View {

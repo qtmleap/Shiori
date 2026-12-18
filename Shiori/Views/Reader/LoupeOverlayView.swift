@@ -1,17 +1,46 @@
+import Observation
 import ShioriCore
 import SwiftUI
+import UIKit
+
+/// Isolated loupe state. Lives outside `ReaderView`'s `@State` so a long-press drag (touch point changes on every
+/// frame) only re-evaluates `LoupeOverlayView`, never the reader body or HUD.
+@Observable
+@MainActor
+final class LoupeState {
+    var touchPoint: CGPoint?
+    var containerSize: CGSize = .zero
+    var snapshotImage: UIImage?
+
+    var isActive: Bool { touchPoint != nil }
+
+    func update(point: CGPoint, size: CGSize, image: UIImage?) {
+        if let image { snapshotImage = image }
+        if size.width > 0, size.height > 0, containerSize != size { containerSize = size }
+        touchPoint = point
+    }
+
+    func end() {
+        touchPoint = nil
+        snapshotImage = nil
+    }
+}
 
 /// iBunkoHD-inspired circular magnifying loupe (拡大ルーペ) for inspecting tiny furigana or fine manga artwork
-/// without zooming the entire page.
+/// without zooming the entire page. Reads `LoupeState` itself so only this view is invalidated while dragging.
 struct LoupeOverlayView: View {
-    let image: UIImage
-    let touchPoint: CGPoint
-    let containerSize: CGSize
+    let state: LoupeState
     let magnification: Double
 
     private let loupeDiameter: CGFloat = 164
 
     var body: some View {
+        if let touchPoint = state.touchPoint, let image = state.snapshotImage, state.containerSize.width > 0 {
+            loupe(image: image, touchPoint: touchPoint, containerSize: state.containerSize)
+        }
+    }
+
+    private func loupe(image: UIImage, touchPoint: CGPoint, containerSize: CGSize) -> some View {
         let fittedRect = aspectFitRect(imageSize: image.size, in: containerSize)
         let clampedX = min(max(touchPoint.x, fittedRect.minX), fittedRect.maxX)
         let clampedY = min(max(touchPoint.y, fittedRect.minY), fittedRect.maxY)
@@ -30,7 +59,7 @@ struct LoupeOverlayView: View {
         let offsetX = (0.5 - normX) * scaledW
         let offsetY = (0.5 - normY) * scaledH
 
-        ZStack {
+        return ZStack {
             Image(uiImage: image)
                 .resizable()
                 .frame(width: scaledW, height: scaledH)

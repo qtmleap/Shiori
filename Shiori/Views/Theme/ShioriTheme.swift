@@ -162,7 +162,9 @@ private struct ShioriReadableScrollWidthModifier: ViewModifier {
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.width
                 } action: { newWidth in
-                    containerWidth = newWidth
+                    if abs(newWidth - containerWidth) > 1 {
+                        containerWidth = newWidth
+                    }
                 }
         } else {
             content

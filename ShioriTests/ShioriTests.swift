@@ -171,7 +171,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(MangaItem.parseAuthors(from: "らぶりー 第2話 無口な彼女【フルカラー】", bookTitle: "らぶりー 第2話 無口な彼女【フルカラー】"), [])
 
         // Grouping merges space variants into one group and duplicates co-authored books under both authors
-        let store = LibraryStore(jellyfinClient: JellyfinClient(), downloadManager: DownloadManager())
+        let store = LibraryStore(jellyfinClient: JellyfinClient(), downloadManager: DownloadManager(), inMemoryStore: true)
         let books = [
             MangaItem(id: "1", title: "本A", author: "土橋 真二郎"),
             MangaItem(id: "2", title: "本B", author: "土橋 真二郎"),
@@ -219,5 +219,106 @@ final class ShioriTests: XCTestCase {
         if let halfSpread {
             XCTAssertGreaterThan(halfSpread.size.width / halfSpread.size.height, 1.3)
         }
+    }
+
+    @MainActor
+    func testLargeLibraryDiscoverCachingAndProgressUpdatePerformance() {
+        let store = LibraryStore(jellyfinClient: JellyfinClient(), downloadManager: DownloadManager(), inMemoryStore: true)
+        let now = Date()
+        var syntheticBooks: [MangaItem] = []
+        syntheticBooks.reserveCapacity(1500)
+        let imprints = ["まんがタイムKRコミックス", "角川コミックス", "ジャンプコミックス", "電撃コミックス", "ヤングアニマルコミックス", "講談社コミックス", "サンデーコミックス", "芳文社コミックス"]
+        for i in 0..<1500 {
+            let seriesIdx = i / 3
+            let vol = (i % 3) + 1
+            let imprint = imprints[seriesIdx % imprints.count]
+            syntheticBooks.append(MangaItem(
+                id: "perf-\(i)",
+                title: "テスト漫画シリーズ\(seriesIdx) \(vol)巻 (\(imprint))",
+                author: "著者\(seriesIdx % 250)",
+                source: .jellyfin,
+                currentPage: i == 0 ? 5 : 0,
+                totalPages: 180,
+                isFavorite: i < 10,
+                lastReadDate: i == 0 ? now : nil,
+                dateAdded: now.addingTimeInterval(Double(-i * 3600))
+            ))
+        }
+        store.books = syntheticBooks
+
+        // Warm caches once
+        _ = store.discoverAuthorGroups
+        _ = store.discoverTitleGroups
+        _ = store.recommendedSeries(limit: 12)
+        _ = store.recentlyAddedSeries(limit: 12)
+        _ = store.randomSeries(seed: 42, limit: 12)
+
+        // Simulate 20 rapid page turns + Discover & Series/Author O(1) lookups (< 100ms total)
+        let t0 = CFAbsoluteTimeGetCurrent()
+        for page in 6..<26 {
+            store.updateReadingProgress(bookId: "perf-0", currentPage: page, totalPages: 180, recordHistory: true)
+            XCTAssertEqual(store.discoverAuthorGroups.count, 250)
+            XCTAssertEqual(store.discoverTitleGroups.count, 500)
+            XCTAssertEqual(store.recommendedSeries(limit: 12).count, 12)
+            XCTAssertEqual(store.recentlyAddedSeries(limit: 12).count, 12)
+            XCTAssertEqual(store.randomSeries(seed: 42, limit: 12).count, 12)
+            XCTAssertEqual(store.seriesBooks(named: "テスト漫画シリーズ0").count, 3)
+            XCTAssertEqual(store.authorBooks(named: "著者0").count, 6)
+        }
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        XCTAssertLessThan(elapsedMs, 100.0, "20 page turns + Discover/Index lookups took \(elapsedMs)ms (expected < 100ms)")
+
+        // P0-0 regression check: stale book copy from cached group resolves to live reading page
+        let staleCopy = syntheticBooks[0]
+        XCTAssertEqual(staleCopy.currentPage, 5)
+        XCTAssertEqual(store.live(staleCopy).currentPage, 25)
+        XCTAssertEqual(store.readingState(for: staleCopy.id).currentPage, 25)
+
+        // Limit 60 prefix matches limit 12
+        let rec12 = store.recommendedSeries(limit: 12).map(\.id)
+        let rec60 = store.recommendedSeries(limit: 60).map(\.id)
+        XCTAssertEqual(Array(rec60.prefix(12)), rec12)
+
+        // Author sort on 1,500 books uses precomputed BookDerived keys (< 100ms)
+        let tSort = CFAbsoluteTimeGetCurrent()
+        let sorted = store.filteredBooks(shelfId: nil, filter: .all, searchText: "", sortOrder: .authorAscending)
+        let sortMs = (CFAbsoluteTimeGetCurrent() - tSort) * 1000.0
+        XCTAssertEqual(sorted.count, 1500)
+        XCTAssertLessThan(sortMs, 100.0, "Author sort on 1,500 books took \(sortMs)ms (expected < 100ms)")
+    }
+
+    func testFastCoverHeaderWideDetectionAndNormalizedCropRect() async throws {
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test_perf_\(UUID().uuidString).epub")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        let spec = SampleEPUBGenerator.defaultSamples[0]
+        try SampleEPUBGenerator.generateEPUB(spec: spec, at: tempURL)
+
+        let cover = EPUBParser.extractCoverImageFast(from: tempURL, maxPixelDimension: 300)
+        XCTAssertNotNil(cover)
+        if let cover {
+            let maxSide = max(cover.size.width * cover.scale, cover.size.height * cover.scale)
+            XCTAssertLessThanOrEqual(maxSide, 320)
+        }
+
+        let document = try EPUBParser.open(url: tempURL)
+        let widePages = await document.detectWidePageIndicesHeaderOnly()
+        XCTAssertTrue(widePages.contains(spec.pageCount - 2))
+
+        async let p1 = document.loadPageImage(at: 1, maxPixelDimension: 1200, isForeground: true)
+        async let p2 = document.loadPageImage(at: 1, maxPixelDimension: 1200, isForeground: true)
+        let (img1, img2) = await (p1, p2)
+        XCTAssertNotNil(img1)
+        XCTAssertNotNil(img2)
+
+        if let img1 {
+            let rect = ImageProcessor.detectNormalizedContentRect(in: img1, cacheKey: "test-page-1")
+            XCTAssertGreaterThan(rect.width, 0)
+            XCTAssertLessThanOrEqual(rect.width, 1.0)
+            XCTAssertEqual(ImageProcessor.cachedNormalizedContentRect(forKey: "test-page-1"), rect)
+        }
+
+        document.clearImageCaches()
     }
 }

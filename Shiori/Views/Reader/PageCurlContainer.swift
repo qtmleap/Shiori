@@ -2,16 +2,39 @@ import ShioriCore
 import SwiftUI
 import UIKit
 
-/// UIPageViewController-backed manga page container supporting genuine iBunkoHD/S Page Curl animation
-/// as well as smooth Slide transitions, with faithful RTL (Japanese right-to-left) and LTR support.
+/// UIPageViewController-backed manga page container (page-curl or slide) with RTL/LTR support.
+///
+/// Every slot is a pure-UIKit `ReaderSlotViewController` (zoomable scroll view, 1-2 image views, GPU colour
+/// overlays, zero-copy margin crop). Slot controllers are kept in a small LRU cache and reused across page turns.
+///
+/// Change-tracking tokens (all cheap `Int`/`Equatable` compares, nothing is allocated per SwiftUI update):
+/// - `slotsRevision`: bump whenever the `slots` array content changes (wide-page detection, double-page toggle,
+///   cover / shift settings...). Slot controllers are rebuilt only when this or `direction` changes.
+/// - `colorAdjustment`, `marginCropEnabled`, `darkBackground`, `tapZonesEnabled`, `interactionMode` are applied
+///   in place to the visible controller and the cached neighbours (no rebuild, no bitmap work).
 struct PageCurlContainer: UIViewControllerRepresentable {
+    let document: EPUBDocument
     let slots: [SpreadSlot]
+    let slotsRevision: Int
     @Binding var currentSlotIndex: Int
     let direction: ReadingDirection
     let transitionStyle: PageTransitionStyle
     let darkBackground: Bool
-    let renderRevision: Int
-    let contentProvider: (SpreadSlot) -> AnyView
+    let marginCropEnabled: Bool
+    let colorAdjustment: ColorAdjustment
+    let tapZonesEnabled: Bool
+    let interactionMode: ReaderInteractionMode
+    /// Left / centre / right (and Kindle-style) tap zones resolved to a reader action.
+    let onTapAction: (ReaderTapAction) -> Void
+    /// Long-press loupe: `(touchPointInSlotView, slotViewSize, snapshotOfCurrentSlot)`. Fired on begin and each move.
+    var onLongPressChanged: ((CGPoint, CGSize, UIImage?) -> Void)? = nil
+    var onLongPressEnded: (() -> Void)? = nil
+    /// Fired when the visible slot's zoom state flips (`true` = zoomed in). Use to suspend page-turn gestures.
+    var onZoomStateChanged: ((Bool) -> Void)? = nil
+    /// Fired after a swipe-driven page turn completes (slot index already written to the binding).
+    var onSlotChanged: ((Int) -> Void)? = nil
+    /// Hook to obtain the live controller (for `applyColorAdjustment` / `applyMarginCrop` / `snapshotCurrentSlot`).
+    var onControllerReady: ((PageCurlController) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -27,89 +50,232 @@ struct PageCurlContainer: UIViewControllerRepresentable {
             navigationOrientation: .horizontal,
             options: options
         )
-        pvc.dataSource = context.coordinator
-        pvc.delegate = context.coordinator
+        // Decode page bitmaps at the device's native resolution (capped) so pages stay crisp without 2x oversizing.
+        let nativeLongSide = max(UIScreen.main.nativeBounds.width, UIScreen.main.nativeBounds.height)
+        EPUBDocument.defaultPageMaxPixelDimension = nativeLongSide
+        let coordinator = context.coordinator
+        pvc.dataSource = coordinator
+        pvc.delegate = coordinator
         pvc.view.backgroundColor = darkBackground ? .black : .systemBackground
-        // Disable built-in tap gesture on pageCurl so our own tap zones & pinch-zoom handle taps cleanly
+        // Disable the built-in tap recognizer on pageCurl so our own tap zones / double-tap zoom handle taps.
         if style == .pageCurl {
             for recognizer in pvc.gestureRecognizers where recognizer is UITapGestureRecognizer {
                 recognizer.isEnabled = false
             }
         }
 
-        context.coordinator.pageViewController = pvc
-        context.coordinator.displayedSlotIndex = currentSlotIndex
-        context.coordinator.lastRenderRevision = renderRevision
-        context.coordinator.lastSlotSignature = slots.map(\.pageIndices)
+        coordinator.pageViewController = pvc
+        coordinator.displayedSlotIndex = min(max(currentSlotIndex, 0), max(0, slots.count - 1))
+        coordinator.lastSlotsRevision = slotsRevision
+        coordinator.lastSlotCount = slots.count
+        coordinator.lastDirection = direction
+        coordinator.lastDocumentID = ObjectIdentifier(document)
+        coordinator.lastConfiguration = coordinator.makeConfiguration()
 
-        if let initialVC = context.coordinator.viewController(forSlotIndex: currentSlotIndex) {
-            pvc.setViewControllers([initialVC], direction: .forward, animated: false)
+        if let initial = coordinator.viewController(forSlotIndex: coordinator.displayedSlotIndex) {
+            pvc.setViewControllers([initial], direction: .forward, animated: false)
+            coordinator.warmNeighbours(of: coordinator.displayedSlotIndex)
         }
+        onControllerReady?(PageCurlController(coordinator: coordinator))
         return pvc
     }
 
     func updateUIViewController(_ pvc: UIPageViewController, context: Context) {
         let coord = context.coordinator
         coord.parent = self
-        pvc.view.backgroundColor = darkBackground ? .black : .systemBackground
 
-        let newSignature = slots.map(\.pageIndices)
-        let slotsChanged = (coord.lastSlotSignature != newSignature)
-        let revisionChanged = (coord.lastRenderRevision != renderRevision)
-        let indexChanged = (coord.displayedSlotIndex != currentSlotIndex)
+        let darkChanged = coord.lastConfiguration?.darkBackground != darkBackground
+        if darkChanged {
+            pvc.view.backgroundColor = darkBackground ? .black : .systemBackground
+        }
 
-        guard slotsChanged || revisionChanged || indexChanged else { return }
+        // 1. Structural change -> drop every cached slot controller.
+        let structuralChange = coord.lastSlotsRevision != slotsRevision
+            || coord.lastSlotCount != slots.count
+            || coord.lastDirection != direction
+            || coord.lastDocumentID != ObjectIdentifier(document)
+        if structuralChange {
+            coord.invalidateCache()
+            coord.lastSlotsRevision = slotsRevision
+            coord.lastSlotCount = slots.count
+            coord.lastDirection = direction
+            coord.lastDocumentID = ObjectIdentifier(document)
+        }
+
+        // 2. In-place configuration change (sliders, crop toggle, theme, tap zones): no rebuild.
+        let configuration = coord.makeConfiguration()
+        if !structuralChange, coord.lastConfiguration != configuration {
+            coord.applyConfigurationToLiveControllers(configuration)
+        }
+        coord.lastConfiguration = configuration
+
+        // 3. Page navigation.
+        let clampedTarget = min(max(currentSlotIndex, 0), max(0, slots.count - 1))
+        let indexChanged = coord.displayedSlotIndex != clampedTarget
+        guard structuralChange || indexChanged else { return }
 
         let oldIndex = coord.displayedSlotIndex
-        let clampedTarget = min(max(currentSlotIndex, 0), max(0, slots.count - 1))
-        coord.lastSlotSignature = newSignature
-        coord.lastRenderRevision = renderRevision
         coord.displayedSlotIndex = clampedTarget
-
         guard let targetVC = coord.viewController(forSlotIndex: clampedTarget) else { return }
 
-        let animated = indexChanged && !slotsChanged && !revisionChanged && abs(clampedTarget - oldIndex) == 1
+        let animated = indexChanged && !structuralChange && abs(clampedTarget - oldIndex) == 1
         let navDirection: UIPageViewController.NavigationDirection
         if direction == .rtl {
-            // In RTL, advancing forward (clampedTarget > oldIndex) curls/slides from left to right (.reverse in UIKit LTR coords)
+            // In RTL, advancing (clampedTarget > oldIndex) turns from left to right (.reverse in UIKit LTR coordinates).
             navDirection = (clampedTarget > oldIndex) ? .reverse : .forward
         } else {
             navDirection = (clampedTarget >= oldIndex) ? .forward : .reverse
         }
 
         if let transitionCoordinator = pvc.transitionCoordinator {
-            // UIKit's .pageCurl UIPageViewController can silently drop setViewControllers during
-            // an active rotation transition; apply after the transition completes so iPad spreads render reliably.
+            // UIKit can silently drop setViewControllers during an active rotation transition; re-apply afterwards.
             transitionCoordinator.animate(alongsideTransition: nil) { _ in
-                if let refreshedVC = coord.viewController(forSlotIndex: clampedTarget) {
-                    pvc.setViewControllers([refreshedVC], direction: navDirection, animated: false)
+                if let refreshed = coord.viewController(forSlotIndex: clampedTarget) {
+                    pvc.setViewControllers([refreshed], direction: navDirection, animated: false)
+                    coord.warmNeighbours(of: clampedTarget)
                 }
             }
         } else {
-            pvc.setViewControllers([targetVC], direction: navDirection, animated: animated)
+            pvc.setViewControllers([targetVC], direction: navDirection, animated: animated) { _ in
+                coord.warmNeighbours(of: clampedTarget)
+            }
         }
     }
+
+    static func dismantleUIViewController(_ pvc: UIPageViewController, coordinator: Coordinator) {
+        coordinator.invalidateCache()
+        coordinator.document.cancelPrefetch()
+    }
+
+    // MARK: Coordinator
 
     final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
         var parent: PageCurlContainer
         weak var pageViewController: UIPageViewController?
         var displayedSlotIndex: Int = 0
-        var lastRenderRevision: Int = 0
-        var lastSlotSignature: [[Int]] = []
+        var lastSlotsRevision: Int = -1
+        var lastSlotCount: Int = -1
+        var lastDirection: ReadingDirection = .rtl
+        var lastDocumentID: ObjectIdentifier?
+        var lastConfiguration: ReaderSlotConfiguration?
+
+        /// LRU of live slot controllers keyed by slot index (front = most recently used).
+        private var cache: [Int: ReaderSlotViewController] = [:]
+        private var lruOrder: [Int] = []
+        private let cacheRadius = 3
+
+        var document: EPUBDocument { parent.document }
 
         init(parent: PageCurlContainer) {
             self.parent = parent
         }
 
-        func viewController(forSlotIndex index: Int) -> SlotHostingController? {
-            guard parent.slots.indices.contains(index) else { return nil }
-            let slot = parent.slots[index]
-            let rootView = parent.contentProvider(slot)
-            let vc = SlotHostingController(slotIndex: index, rootView: rootView)
-            vc.safeAreaRegions = []
-            vc.view.backgroundColor = parent.darkBackground ? .black : .systemBackground
-            return vc
+        func makeConfiguration() -> ReaderSlotConfiguration {
+            ReaderSlotConfiguration(
+                direction: parent.direction,
+                darkBackground: parent.darkBackground,
+                marginCropEnabled: parent.marginCropEnabled,
+                colorAdjustment: parent.colorAdjustment,
+                tapZonesEnabled: parent.tapZonesEnabled,
+                interactionMode: parent.interactionMode
+            )
         }
+
+        // MARK: Cache
+
+        func invalidateCache() {
+            for controller in cache.values { controller.cancelLoading() }
+            cache.removeAll()
+            lruOrder.removeAll()
+        }
+
+        private func touch(_ index: Int) {
+            if let position = lruOrder.firstIndex(of: index) { lruOrder.remove(at: position) }
+            lruOrder.insert(index, at: 0)
+        }
+
+        private func evict(keeping center: Int) {
+            let maxCount = cacheRadius * 2 + 3
+            while lruOrder.count > maxCount {
+                // Evict the cached slot farthest from the page the user is looking at.
+                guard let victim = lruOrder.max(by: { abs($0 - center) < abs($1 - center) }) else { break }
+                if let controller = cache[victim], controller.parent == nil {
+                    controller.cancelLoading()
+                    cache[victim] = nil
+                    lruOrder.removeAll { $0 == victim }
+                } else {
+                    break
+                }
+            }
+        }
+
+        func viewController(forSlotIndex index: Int) -> ReaderSlotViewController? {
+            guard parent.slots.indices.contains(index) else { return nil }
+            if let cached = cache[index] {
+                touch(index)
+                return cached
+            }
+            let controller = ReaderSlotViewController(
+                slotIndex: index,
+                slot: parent.slots[index],
+                document: parent.document,
+                configuration: makeConfiguration()
+            )
+            wire(controller)
+            cache[index] = controller
+            touch(index)
+            evict(keeping: displayedSlotIndex)
+            return controller
+        }
+
+        private func wire(_ controller: ReaderSlotViewController) {
+            controller.onTapAction = { [weak self] action in self?.parent.onTapAction(action) }
+            controller.onLongPressChanged = { [weak self] point, size, image in
+                self?.parent.onLongPressChanged?(point, size, image)
+            }
+            controller.onLongPressEnded = { [weak self] in self?.parent.onLongPressEnded?() }
+            controller.onZoomStateChanged = { [weak self] index, zoomed in
+                guard let self, index == self.displayedSlotIndex || !zoomed else { return }
+                self.parent.onZoomStateChanged?(zoomed)
+            }
+        }
+
+        /// Builds the neighbouring slot controllers ahead of the swipe (their pages decode at utility priority)
+        /// and tells the document which pages to keep prefetched.
+        func warmNeighbours(of index: Int) {
+            guard !parent.slots.isEmpty else { return }
+            var prefetchOrder: [Int] = []
+            let forward = parent.slots.indices.contains(index + 1) ? [index + 1] : []
+            let backward = parent.slots.indices.contains(index - 1) ? [index - 1] : []
+            // Reading order first (next slot), then the previous one, then one further ahead.
+            var order = forward + backward
+            if parent.slots.indices.contains(index + 2) { order.append(index + 2) }
+            if parent.slots.indices.contains(index - 2) { order.append(index - 2) }
+            for neighbour in order {
+                guard let controller = viewController(forSlotIndex: neighbour) else { continue }
+                controller.loadViewIfNeeded()
+                prefetchOrder.append(contentsOf: parent.slots[neighbour].pageIndices)
+            }
+            if let current = cache[index] {
+                current.startLoading(foreground: true)
+            }
+            let currentPages = parent.slots.indices.contains(index) ? parent.slots[index].pageIndices : []
+            parent.document.prefetchPages(currentPages + prefetchOrder)
+        }
+
+        func applyConfigurationToLiveControllers(_ configuration: ReaderSlotConfiguration) {
+            // Visible controller first so the slider feels instant, neighbours after.
+            if let visible = cache[displayedSlotIndex] { visible.configure(configuration) }
+            for (index, controller) in cache where index != displayedSlotIndex {
+                controller.configure(configuration)
+            }
+        }
+
+        func currentController() -> ReaderSlotViewController? {
+            (pageViewController?.viewControllers?.first as? ReaderSlotViewController) ?? cache[displayedSlotIndex]
+        }
+
+        // MARK: UIPageViewControllerDataSource
 
         // UIKit calls "Before" when swiping left-to-right (towards visual left).
         // In RTL manga, visual left = NEXT page (+1). In LTR, visual left = PREVIOUS page (-1).
@@ -117,9 +283,9 @@ struct PageCurlContainer: UIViewControllerRepresentable {
             _ pageViewController: UIPageViewController,
             viewControllerBefore viewController: UIViewController
         ) -> UIViewController? {
-            guard let host = viewController as? SlotHostingController else { return nil }
-            let targetIndex = (parent.direction == .rtl) ? (host.slotIndex + 1) : (host.slotIndex - 1)
-            return self.viewController(forSlotIndex: targetIndex)
+            guard let slotVC = viewController as? ReaderSlotViewController else { return nil }
+            let target = (parent.direction == .rtl) ? (slotVC.slotIndex + 1) : (slotVC.slotIndex - 1)
+            return self.viewController(forSlotIndex: target)
         }
 
         // UIKit calls "After" when swiping right-to-left (towards visual right).
@@ -128,9 +294,21 @@ struct PageCurlContainer: UIViewControllerRepresentable {
             _ pageViewController: UIPageViewController,
             viewControllerAfter viewController: UIViewController
         ) -> UIViewController? {
-            guard let host = viewController as? SlotHostingController else { return nil }
-            let targetIndex = (parent.direction == .rtl) ? (host.slotIndex - 1) : (host.slotIndex + 1)
-            return self.viewController(forSlotIndex: targetIndex)
+            guard let slotVC = viewController as? ReaderSlotViewController else { return nil }
+            let target = (parent.direction == .rtl) ? (slotVC.slotIndex - 1) : (slotVC.slotIndex + 1)
+            return self.viewController(forSlotIndex: target)
+        }
+
+        // MARK: UIPageViewControllerDelegate
+
+        func pageViewController(
+            _ pageViewController: UIPageViewController,
+            willTransitionTo pendingViewControllers: [UIViewController]
+        ) {
+            // Promote the page we are turning to so its decode jumps ahead of prefetch work.
+            for case let pending as ReaderSlotViewController in pendingViewControllers {
+                pending.startLoading(foreground: true)
+            }
         }
 
         func pageViewController(
@@ -140,28 +318,52 @@ struct PageCurlContainer: UIViewControllerRepresentable {
             transitionCompleted completed: Bool
         ) {
             guard completed,
-                  let current = pageViewController.viewControllers?.first as? SlotHostingController else {
+                  let current = pageViewController.viewControllers?.first as? ReaderSlotViewController else {
                 return
             }
             displayedSlotIndex = current.slotIndex
+            touch(current.slotIndex)
+            parent.onZoomStateChanged?(false)
             if parent.currentSlotIndex != current.slotIndex {
-                DispatchQueue.main.async {
-                    self.parent.currentSlotIndex = current.slotIndex
+                let newIndex = current.slotIndex
+                DispatchQueue.main.async { [weak self] in
+                    self?.parent.currentSlotIndex = newIndex
+                    self?.parent.onSlotChanged?(newIndex)
                 }
             }
+            warmNeighbours(of: current.slotIndex)
         }
     }
 }
 
-final class SlotHostingController: UIHostingController<AnyView> {
-    let slotIndex: Int
+/// Imperative handle to the live page container (for slider-driven colour changes and loupe snapshots).
+@MainActor
+final class PageCurlController {
+    private weak var coordinator: PageCurlContainer.Coordinator?
 
-    init(slotIndex: Int, rootView: AnyView) {
-        self.slotIndex = slotIndex
-        super.init(rootView: rootView)
+    fileprivate init(coordinator: PageCurlContainer.Coordinator) {
+        self.coordinator = coordinator
     }
 
-    @MainActor @preconcurrency required dynamic init?(coder aDecoder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    /// Applies the adjustment to the visible slot and every cached neighbour immediately (60 fps safe).
+    func applyColorAdjustment(_ adjustment: ColorAdjustment) {
+        guard let coordinator else { return }
+        var configuration = coordinator.makeConfiguration()
+        configuration.colorAdjustment = adjustment
+        coordinator.lastConfiguration = configuration
+        coordinator.applyConfigurationToLiveControllers(configuration)
+    }
+
+    func applyMarginCrop(_ enabled: Bool) {
+        guard let coordinator else { return }
+        var configuration = coordinator.makeConfiguration()
+        configuration.marginCropEnabled = enabled
+        coordinator.lastConfiguration = configuration
+        coordinator.applyConfigurationToLiveControllers(configuration)
+    }
+
+    /// Image of what is currently on screen for the visible slot (crop + colour included), for the loupe.
+    func snapshotCurrentSlot() -> UIImage? {
+        coordinator?.currentController()?.makeSnapshot()
     }
 }

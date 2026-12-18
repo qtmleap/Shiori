@@ -4,10 +4,15 @@ import SwiftUI
 
 @main
 struct ShioriApp: App {
-    @StateObject private var jellyfinClient: JellyfinClient
-    @StateObject private var downloadManager: DownloadManager
-    @StateObject private var libraryStore: LibraryStore
-    @StateObject private var lockManager: AppLockManager
+    @State private var jellyfinClient: JellyfinClient
+    @State private var downloadManager: DownloadManager
+    @State private var libraryStore: LibraryStore
+    @State private var lockManager: AppLockManager
+    /// Identity-stable, non-observed cover URL helper (see `CoverSourceResolver`).
+    @State private var coverSourceResolver: CoverSourceResolver
+    @State private var didEnterBackground = false
+
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         // Ensure UIKit-backed Menus, Alerts, TextFields, and TabBars inherit Shiori's vermilion AccentColor instead of system blue
@@ -23,23 +28,47 @@ struct ShioriApp: App {
         let dm = DownloadManager()
         let ls = LibraryStore(jellyfinClient: jf, downloadManager: dm)
         let lm = AppLockManager()
-        _jellyfinClient = StateObject(wrappedValue: jf)
-        _downloadManager = StateObject(wrappedValue: dm)
-        _libraryStore = StateObject(wrappedValue: ls)
-        _lockManager = StateObject(wrappedValue: lm)
+        _jellyfinClient = State(initialValue: jf)
+        _downloadManager = State(initialValue: dm)
+        _libraryStore = State(initialValue: ls)
+        _lockManager = State(initialValue: lm)
+        _coverSourceResolver = State(initialValue: CoverSourceResolver(downloadManager: dm, jellyfinClient: jf))
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environmentObject(jellyfinClient)
-                .environmentObject(downloadManager)
-                .environmentObject(libraryStore)
-                .environmentObject(lockManager)
+                .environment(libraryStore)
+                .environment(libraryStore.catalog)
+                .environment(libraryStore.readingState)
+                .environment(libraryStore.settingsStore)
+                .environment(downloadManager)
+                .environment(jellyfinClient)
+                .environment(lockManager)
+                .environment(\.coverSourceResolver, coverSourceResolver)
                 .quantumLeapUpdates(countryCode: "JP")
                 .onOpenURL { url in
-                    _ = try? libraryStore.importLocalEPUB(from: url)
+                    Task {
+                        _ = try? await libraryStore.importLocalEPUB(from: url)
+                    }
                 }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background:
+                didEnterBackground = true
+                libraryStore.flushPendingWritesNow()
+                jellyfinClient.flushPendingProgressSync()
+            case .active:
+                // Only re-scan local files after a real background round-trip, not on inactive ⇄ active
+                // bounces such as the Face ID prompt (App Lock handling lives in `RootView`).
+                if didEnterBackground {
+                    didEnterBackground = false
+                    libraryStore.handleAppDidBecomeActive()
+                }
+            default:
+                break
+            }
         }
     }
 }

@@ -1,19 +1,28 @@
 import Foundation
 import LocalAuthentication
+import Observation
 
 /// Biometric app lock manager backed by `LocalAuthentication` (`Face ID` / `Touch ID` / device passcode fallback).
+@Observable
 @MainActor
-public final class AppLockManager: ObservableObject {
+public final class AppLockManager {
     private static let enabledKey = "shiori.lock.enabled"
     private static let legacyBiometricsKey = "shiori.lock.biometrics"
     private static let legacyPasscodeKeychainKey = "shiori.lock.passcode"
 
-    @Published public private(set) var isLockEnabled: Bool {
+    public private(set) var isLockEnabled: Bool {
         didSet { UserDefaults.standard.set(isLockEnabled, forKey: Self.enabledKey) }
     }
-    @Published public private(set) var isLocked: Bool = false
-    @Published public private(set) var isAuthenticating: Bool = false
-    @Published public var lastAuthError: String?
+    public private(set) var isLocked: Bool = false
+    public private(set) var isAuthenticating: Bool = false
+    public var lastAuthError: String?
+    /// Cached biometry type (LAContext evaluation is not free; it never changes during a session).
+    @ObservationIgnored private lazy var cachedBiometryType: LABiometryType = {
+        let context = LAContext()
+        var error: NSError?
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+        return context.biometryType
+    }()
 
     public init() {
         // Clean up legacy custom 4-digit passcode storage if present
@@ -26,10 +35,7 @@ public final class AppLockManager: ObservableObject {
     }
 
     public var biometryType: LABiometryType {
-        let context = LAContext()
-        var error: NSError?
-        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
-        return context.biometryType
+        cachedBiometryType
     }
 
     public var biometricTypeName: String {

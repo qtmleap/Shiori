@@ -6,10 +6,12 @@ import SwiftUI
 struct SettingsView: View {
     var onOpenBook: (MangaItem, Int?) -> Void = { _, _ in }
 
-    @EnvironmentObject private var jellyfinClient: JellyfinClient
-    @EnvironmentObject private var libraryStore: LibraryStore
-    @EnvironmentObject private var downloadManager: DownloadManager
-    @EnvironmentObject private var lockManager: AppLockManager
+    @Environment(JellyfinClient.self) private var jellyfinClient
+    @Environment(LibraryStore.self) private var libraryStore
+    @Environment(CatalogStore.self) private var catalog
+    @Environment(SettingsStore.self) private var settingsStore
+    @Environment(DownloadManager.self) private var downloadManager
+    @Environment(AppLockManager.self) private var lockManager
 
     @State private var showingConnectionSheet = false
     @State private var showingSignOutConfirm = false
@@ -19,14 +21,19 @@ struct SettingsView: View {
     @State private var toastDismissTask: Task<Void, Never>?
 
     private var appearance: ShelfAppearance {
-        libraryStore.settings.shelfAppearance
+        settingsStore.shelfAppearance
     }
 
-    private var formattedDownloadedSize: String {
+    private static let byteFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
         formatter.countStyle = .file
         formatter.allowsNonnumericFormatting = false
-        return formatter.string(fromByteCount: downloadManager.totalDownloadedBytes())
+        return formatter
+    }()
+
+    /// Cached byte total (no disk I/O in `body`); refreshed asynchronously by `.task`.
+    private var formattedDownloadedSize: String {
+        Self.byteFormatter.string(fromByteCount: downloadManager.downloadedBytes)
     }
 
     private func settingsLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
@@ -41,6 +48,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        @Bindable var settingsStore = settingsStore
         NavigationStack {
             Form {
                 // 1. Jellyfin
@@ -66,20 +74,20 @@ struct SettingsView: View {
                         Button {
                             Task {
                                 await libraryStore.syncBooksFromJellyfin()
-                                if let msg = libraryStore.lastSyncMessage {
-                                    showToast(msg, isError: libraryStore.lastSyncFailed)
+                                if let msg = catalog.lastSyncMessage {
+                                    showToast(msg, isError: catalog.lastSyncFailed)
                                 }
                             }
                         } label: {
                             HStack {
                                 settingsLabel("今すぐ同期", systemImage: "arrow.triangle.2.circlepath")
                                 Spacer()
-                                if libraryStore.isSyncingJellyfin {
+                                if catalog.isSyncingJellyfin {
                                     ProgressView()
                                 }
                             }
                         }
-                        .disabled(libraryStore.isSyncingJellyfin)
+                        .disabled(catalog.isSyncingJellyfin)
                         .shioriCardRow(appearance)
                     } else {
                         LabeledContent {
@@ -108,21 +116,21 @@ struct SettingsView: View {
 
                 // 2. Bookshelf Appearance & Layout
                 Section {
-                    Picker("テーマ", selection: $libraryStore.settings.shelfAppearance) {
+                    Picker("テーマ", selection: $settingsStore.shelfAppearance) {
                         ForEach(ShelfAppearance.allCases) { item in
                             Label(item.label, systemImage: item.icon).tag(item)
                         }
                     }
                     .shioriCardRow(appearance)
 
-                    Picker("表示形式", selection: $libraryStore.settings.shelfLayout) {
+                    Picker("表示形式", selection: $settingsStore.shelfLayout) {
                         ForEach(ShelfLayout.allCases) { item in
                             Label(item.label, systemImage: item.icon).tag(item)
                         }
                     }
                     .shioriCardRow(appearance)
 
-                    Toggle("シリーズまとめ", isOn: $libraryStore.settings.stackSeriesOnShelf)
+                    Toggle("シリーズまとめ", isOn: $settingsStore.stackSeriesOnShelf)
                         .shioriCardRow(appearance)
                 } header: {
                     Text("本棚")
@@ -131,10 +139,10 @@ struct SettingsView: View {
                 // 3. Default Reader Settings
                 Section {
                     Picker("操作モード", selection: Binding(
-                        get: { libraryStore.settings.interactionMode },
+                        get: { settingsStore.settings.interactionMode },
                         set: { newMode in
-                            libraryStore.settings.interactionMode = newMode
-                            libraryStore.settings.transitionStyle = newMode.recommendedTransition
+                            settingsStore.settings.interactionMode = newMode
+                            settingsStore.settings.transitionStyle = newMode.recommendedTransition
                         }
                     )) {
                         ForEach(ReaderInteractionMode.allCases) { mode in
@@ -143,41 +151,41 @@ struct SettingsView: View {
                     }
                     .shioriCardRow(appearance)
 
-                    Picker("綴じ方向", selection: $libraryStore.settings.readingDirection) {
+                    Picker("綴じ方向", selection: $settingsStore.settings.readingDirection) {
                         ForEach(ReadingDirection.allCases) { dir in
                             Text(dir.label).tag(dir)
                         }
                     }
                     .shioriCardRow(appearance)
 
-                    Picker("表示モード", selection: $libraryStore.settings.layoutMode) {
+                    Picker("表示モード", selection: $settingsStore.settings.layoutMode) {
                         ForEach(ReaderLayoutMode.allCases) { mode in
                             Text(mode.label).tag(mode)
                         }
                     }
                     .shioriCardRow(appearance)
 
-                    Picker("ページめくり", selection: $libraryStore.settings.transitionStyle) {
+                    Picker("ページめくり", selection: $settingsStore.settings.transitionStyle) {
                         ForEach(PageTransitionStyle.allCases) { style in
                             Text(style.label).tag(style)
                         }
                     }
                     .shioriCardRow(appearance)
 
-                    Picker("見開き", selection: $libraryStore.settings.spreadMode) {
+                    Picker("見開き", selection: $settingsStore.settings.spreadMode) {
                         ForEach(SpreadMode.allCases) { mode in
                             Text(mode.label).tag(mode)
                         }
                     }
                     .shioriCardRow(appearance)
 
-                    Toggle("表紙単独", isOn: $libraryStore.settings.singleCoverPage)
+                    Toggle("表紙単独", isOn: $settingsStore.settings.singleCoverPage)
                         .shioriCardRow(appearance)
-                    Toggle("余白カット", isOn: $libraryStore.settings.marginCropEnabled)
+                    Toggle("余白カット", isOn: $settingsStore.settings.marginCropEnabled)
                         .shioriCardRow(appearance)
-                    Toggle("スリープ防止", isOn: $libraryStore.settings.keepScreenAwake)
+                    Toggle("スリープ防止", isOn: $settingsStore.settings.keepScreenAwake)
                         .shioriCardRow(appearance)
-                    Toggle("タップでページ送り", isOn: $libraryStore.settings.tapZonesEnabled)
+                    Toggle("タップでページ送り", isOn: $settingsStore.settings.tapZonesEnabled)
                         .shioriCardRow(appearance)
                 } header: {
                     Text("リーダー")
@@ -263,8 +271,12 @@ struct SettingsView: View {
             .shioriReadableScrollWidth(maxWidth: ShioriLayout.readableMaxWidth)
             .navigationTitle("設定")
             .shioriScreenStyle(appearance)
-            .onChange(of: libraryStore.settings) { _, _ in
-                libraryStore.saveState()
+            .onChange(of: settingsStore.settings) { _, _ in
+                libraryStore.saveSettings()
+            }
+            .task {
+                // P1-1: re-scan sizes off the main thread instead of stat-ing files during `body`.
+                downloadManager.refreshLocalFileIndex()
             }
             .overlay(alignment: .bottom) {
                 if let toastMessage {
@@ -301,6 +313,7 @@ struct SettingsView: View {
                     CoverImageCache.shared.clearAll()
                     ImageProcessor.shared.clearCache()
                     EPUBParser.clearDocumentCache()
+                    BookmarkThumbnailCache.clearAll()
                     showToast(String(localized: "キャッシュを削除しました"))
                 }
                 Button("キャンセル", role: .cancel) {}

@@ -1,5 +1,6 @@
 import Foundation
 import Get
+import Observation
 import UIKit
 
 public enum JellyfinError: LocalizedError {
@@ -48,17 +49,33 @@ private final class JellyfinAPIDelegate: APIClientDelegate, @unchecked Sendable 
 
 /// Jellyfin API client powered by MIT-licensed `Get` (`APIClient` + `Request<T>`).
 /// Supports Quick Connect, password login, book library browsing, downloads, and reading progress/favorite sync.
+@Observable
 @MainActor
-public final class JellyfinClient: ObservableObject {
+public final class JellyfinClient {
     public static let sessionStorageKey = "shiori.jellyfin.session"
     public static let tokenKeychainKey = "shiori.jellyfin.accessToken"
     public static let deviceIdStorageKey = "shiori.jellyfin.deviceId"
     public static let progressTicksScale: Int64 = 10_000_000_000
+    /// Minimum interval between automatic reading-progress pushes per item (see `scheduleReadingProgressSync`).
+    public static let progressSyncInterval: TimeInterval = 30
 
-    @Published public private(set) var session: JellyfinServerSession?
-    @Published public private(set) var accessToken: String?
+    public private(set) var session: JellyfinServerSession?
+    public private(set) var accessToken: String?
 
-    public let deviceId: String
+    @ObservationIgnored public let deviceId: String
+    /// `APIClient` instances reused per (server URL, token) so each call does not build a new `URLSession`.
+    @ObservationIgnored private var apiClientCache: [String: APIClient] = [:]
+    /// Pre-computed `Authorization` header per token (device name lookup is not free).
+    @ObservationIgnored private var authHeaderCache: [String: String] = [:]
+    @ObservationIgnored private var pendingProgress: [String: PendingProgress] = [:]
+    @ObservationIgnored private var lastProgressSentAt: [String: Date] = [:]
+    @ObservationIgnored private var progressFlushTasks: [String: Task<Void, Never>] = [:]
+
+    private struct PendingProgress {
+        var currentPage: Int
+        var totalPages: Int
+        var isCompleted: Bool
+    }
 
     public var isConnected: Bool {
         session != nil && accessToken != nil
@@ -87,6 +104,7 @@ public final class JellyfinClient: ObservableObject {
     }
 
     public func saveSession(_ newSession: JellyfinServerSession, token: String) {
+        apiClientCache.removeAll()
         self.session = newSession
         self.accessToken = token
         if let encoded = try? JSONEncoder().encode(newSession) {
@@ -96,6 +114,11 @@ public final class JellyfinClient: ObservableObject {
     }
 
     public func signOut() {
+        apiClientCache.removeAll()
+        authHeaderCache.removeAll()
+        pendingProgress.removeAll()
+        progressFlushTasks.values.forEach { $0.cancel() }
+        progressFlushTasks.removeAll()
         self.session = nil
         self.accessToken = nil
         UserDefaults.standard.removeObject(forKey: Self.sessionStorageKey)
@@ -127,16 +150,29 @@ public final class JellyfinClient: ObservableObject {
         return header
     }
 
+    private func authHeader(token: String?) -> String {
+        let key = token ?? ""
+        if let cached = authHeaderCache[key] { return cached }
+        let header = Self.authorizationHeader(deviceId: deviceId, token: token)
+        authHeaderCache[key] = header
+        return header
+    }
+
+    /// Returns a cached `APIClient` for (baseURL, token); creates one (and its `URLSession`) only on first use.
     private func makeAPIClient(baseURL: String, token: String? = nil) throws -> APIClient {
+        let cacheKey = "\(baseURL)\u{1F}\(token ?? "")"
+        if let cached = apiClientCache[cacheKey] { return cached }
         guard let url = URL(string: baseURL) else {
             throw JellyfinError.invalidURL
         }
-        let header = Self.authorizationHeader(deviceId: deviceId, token: token)
-        let delegate = JellyfinAPIDelegate(authHeader: header, token: token)
-        return APIClient(baseURL: url) { config in
+        let delegate = JellyfinAPIDelegate(authHeader: authHeader(token: token), token: token)
+        let client = APIClient(baseURL: url) { config in
             config.delegate = delegate
             config.sessionConfiguration.timeoutIntervalForRequest = 20
         }
+        if apiClientCache.count > 8 { apiClientCache.removeAll() }
+        apiClientCache[cacheKey] = client
+        return client
     }
 
     private func mapError(_ error: Error) -> Error {
@@ -334,7 +370,7 @@ public final class JellyfinClient: ObservableObject {
             throw JellyfinError.invalidURL
         }
         var request = URLRequest(url: url)
-        request.setValue(Self.authorizationHeader(deviceId: deviceId, token: token), forHTTPHeaderField: "Authorization")
+        request.setValue(authHeader(token: token), forHTTPHeaderField: "Authorization")
         request.setValue(token, forHTTPHeaderField: "X-Emby-Token")
         return request
     }
@@ -382,6 +418,52 @@ public final class JellyfinClient: ObservableObject {
             method: isCompleted ? .post : .delete
         )
         _ = try? await client.send(playedReq)
+    }
+
+    // MARK: - Throttled Progress Sync (reader page turns)
+
+    /// Records the latest reading position for `itemId` and pushes it to the server at most once every
+    /// `progressSyncInterval` seconds. Completion (`isCompleted == true`) is sent immediately.
+    /// Call `flushPendingProgressSync()` when the reader closes or the app goes to background.
+    public func scheduleReadingProgressSync(itemId: String, currentPage: Int, totalPages: Int, isCompleted: Bool) {
+        guard isConnected else { return }
+        pendingProgress[itemId] = PendingProgress(currentPage: currentPage, totalPages: totalPages, isCompleted: isCompleted)
+        let now = Date()
+        let last = lastProgressSentAt[itemId] ?? .distantPast
+        let elapsed = now.timeIntervalSince(last)
+        if isCompleted || elapsed >= Self.progressSyncInterval {
+            sendPendingProgress(itemId: itemId)
+            return
+        }
+        guard progressFlushTasks[itemId] == nil else { return }
+        let wait = Self.progressSyncInterval - elapsed
+        progressFlushTasks[itemId] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, wait) * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.progressFlushTasks[itemId] = nil
+            self.sendPendingProgress(itemId: itemId)
+        }
+    }
+
+    /// Sends every pending throttled progress update immediately.
+    public func flushPendingProgressSync() {
+        for itemId in Array(pendingProgress.keys) {
+            sendPendingProgress(itemId: itemId)
+        }
+    }
+
+    private func sendPendingProgress(itemId: String) {
+        progressFlushTasks.removeValue(forKey: itemId)?.cancel()
+        guard let pending = pendingProgress.removeValue(forKey: itemId) else { return }
+        lastProgressSentAt[itemId] = Date()
+        Task {
+            await self.syncReadingProgress(
+                itemId: itemId,
+                currentPage: pending.currentPage,
+                totalPages: pending.totalPages,
+                isCompleted: pending.isCompleted
+            )
+        }
     }
 
     public static func progressRatio(from userData: JellyfinUserData?) -> Double {

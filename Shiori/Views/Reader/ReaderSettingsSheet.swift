@@ -1,17 +1,117 @@
 import ShioriCore
 import SwiftUI
 
-struct ReaderSettingsSheet: View {
-    @Binding var settings: ReaderSettings
-    @Binding var bookDirection: ReadingDirection
-    @Binding var singleCover: Bool
-    @Binding var spreadShift: Bool
-    let onSettingsChanged: () -> Void
+/// Values that were actually persisted by the sheet (reported to `ReaderView` so it can rebuild only what changed).
+struct ReaderSettingsCommit {
+    var previousSettings: ReaderSettings
+    var settings: ReaderSettings
+    var direction: ReadingDirection
+    var singleCover: Bool
+    var spreadShift: Bool
+}
 
+/// Reader settings editor.
+///
+/// All edits go to a local `draft`. Colour sliders push `onLiveColorAdjustmentChanged` straight to the UIKit page
+/// layer (60 fps, no `SettingsStore` / `ReaderView` invalidation while dragging); everything is committed once the
+/// user stops interacting (debounced), on "完了" and on disappear — and only fields that really changed are written.
+struct ReaderSettingsSheet: View {
+    let bookId: String
+    var onLiveColorAdjustmentChanged: ((ColorAdjustment) -> Void)?
+    let onCommitted: (ReaderSettingsCommit) -> Void
+
+    @Environment(LibraryStore.self) private var libraryStore
     @Environment(\.dismiss) private var dismiss
 
+    @State private var draft: ReaderSettings
+    @State private var bookDirection: ReadingDirection
+    @State private var singleCover: Bool
+    @State private var spreadShift: Bool
+
+    /// Last per-book values written (or loaded) so unchanged options are never re-persisted.
+    @State private var committedDirection: ReadingDirection
+    @State private var committedSingleCover: Bool
+    @State private var committedSpreadShift: Bool
+
+    @State private var isDraggingSlider = false
+    @State private var commitTask: Task<Void, Never>?
+
+    init(
+        bookId: String,
+        initialSettings: ReaderSettings,
+        initialDirection: ReadingDirection,
+        initialSingleCover: Bool,
+        initialSpreadShift: Bool,
+        onLiveColorAdjustmentChanged: ((ColorAdjustment) -> Void)? = nil,
+        onCommitted: @escaping (ReaderSettingsCommit) -> Void
+    ) {
+        self.bookId = bookId
+        self.onLiveColorAdjustmentChanged = onLiveColorAdjustmentChanged
+        self.onCommitted = onCommitted
+        _draft = State(initialValue: initialSettings)
+        _bookDirection = State(initialValue: initialDirection)
+        _singleCover = State(initialValue: initialSingleCover)
+        _spreadShift = State(initialValue: initialSpreadShift)
+        _committedDirection = State(initialValue: initialDirection)
+        _committedSingleCover = State(initialValue: initialSingleCover)
+        _committedSpreadShift = State(initialValue: initialSpreadShift)
+    }
+
     private var appearance: ShelfAppearance {
-        settings.shelfAppearance
+        draft.shelfAppearance
+    }
+
+    private func sliderEditing(_ editing: Bool) {
+        isDraggingSlider = editing
+        if !editing { scheduleCommit() }
+    }
+
+    private func scheduleCommit() {
+        commitTask?.cancel()
+        commitTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            commit()
+        }
+    }
+
+    /// Persists only what changed. Safe to call repeatedly.
+    private func commit() {
+        commitTask?.cancel()
+        commitTask = nil
+
+        let settingsStore = libraryStore.settingsStore
+        let previous = settingsStore.settings
+        let settingsChanged = previous != draft
+        let bookChanged = bookDirection != committedDirection
+            || singleCover != committedSingleCover
+            || spreadShift != committedSpreadShift
+        guard settingsChanged || bookChanged else { return }
+
+        if settingsChanged {
+            settingsStore.settings = draft
+            libraryStore.saveSettings()
+        }
+        if bookChanged {
+            libraryStore.updatePerBookReaderOptions(
+                bookId: bookId,
+                direction: bookDirection,
+                singleCover: singleCover,
+                spreadShift: spreadShift
+            )
+            committedDirection = bookDirection
+            committedSingleCover = singleCover
+            committedSpreadShift = spreadShift
+        }
+        onCommitted(
+            ReaderSettingsCommit(
+                previousSettings: previous,
+                settings: draft,
+                direction: bookDirection,
+                singleCover: singleCover,
+                spreadShift: spreadShift
+            )
+        )
     }
 
     var body: some View {
@@ -21,10 +121,10 @@ struct ReaderSettingsSheet: View {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         Picker("操作モード", selection: Binding(
-                            get: { settings.interactionMode },
+                            get: { draft.interactionMode },
                             set: { newMode in
-                                settings.interactionMode = newMode
-                                settings.transitionStyle = newMode.recommendedTransition
+                                draft.interactionMode = newMode
+                                draft.transitionStyle = newMode.recommendedTransition
                             }
                         )) {
                             ForEach(ReaderInteractionMode.allCases) { mode in
@@ -33,7 +133,7 @@ struct ReaderSettingsSheet: View {
                         }
                         .pickerStyle(.segmented)
 
-                        TapZoneMiniDiagram(mode: settings.interactionMode, direction: bookDirection)
+                        TapZoneMiniDiagram(mode: draft.interactionMode, direction: bookDirection)
                     }
                     .padding(.vertical, 2)
                     .shioriCardRow(appearance)
@@ -46,17 +146,17 @@ struct ReaderSettingsSheet: View {
                     .pickerStyle(.segmented)
                     .shioriCardRow(appearance)
 
-                    Picker("見開き", selection: $settings.spreadMode) {
+                    Picker("見開き", selection: $draft.spreadMode) {
                         ForEach(SpreadMode.allCases) { mode in
                             Text(mode.label).tag(mode)
                         }
                     }
                     .shioriCardRow(appearance)
 
-                    Toggle("余白カット", isOn: $settings.marginCropEnabled)
+                    Toggle("余白カット", isOn: $draft.marginCropEnabled)
                         .shioriCardRow(appearance)
 
-                    Toggle("ダーク背景", isOn: $settings.backgroundBrightnessDark)
+                    Toggle("ダーク背景", isOn: $draft.backgroundBrightnessDark)
                         .shioriCardRow(appearance)
 
                     VStack(alignment: .leading, spacing: 6) {
@@ -66,9 +166,9 @@ struct ReaderSettingsSheet: View {
 
                         HStack(spacing: 6) {
                             ForEach(ColorFilterPreset.allCases) { preset in
-                                let selected = settings.colorAdjustment.preset == preset
+                                let selected = draft.colorAdjustment.preset == preset
                                 Button {
-                                    settings.colorAdjustment = preset.defaultAdjustment
+                                    draft.colorAdjustment = preset.defaultAdjustment
                                 } label: {
                                     Text(preset.shortLabel)
                                         .font(.caption2.weight(.semibold))
@@ -96,7 +196,7 @@ struct ReaderSettingsSheet: View {
 
                 // 2. Detailed Layout & Transitions (visible on .large expansion)
                 Section("ページ送り詳細") {
-                    Picker("表示モード", selection: $settings.layoutMode) {
+                    Picker("表示モード", selection: $draft.layoutMode) {
                         ForEach(ReaderLayoutMode.allCases) { mode in
                             Text(mode.label).tag(mode)
                         }
@@ -104,8 +204,8 @@ struct ReaderSettingsSheet: View {
                     .pickerStyle(.segmented)
                     .shioriCardRow(appearance)
 
-                    if settings.layoutMode == .paged {
-                        Picker("ページめくり", selection: $settings.transitionStyle) {
+                    if draft.layoutMode == .paged {
+                        Picker("ページめくり", selection: $draft.transitionStyle) {
                             ForEach(PageTransitionStyle.allCases) { style in
                                 Text(style.label).tag(style)
                             }
@@ -122,19 +222,19 @@ struct ReaderSettingsSheet: View {
                         HStack {
                             Text("ルーペ倍率")
                             Spacer()
-                            Text(String(format: "%.1fx", settings.loupeMagnification))
+                            Text(String(format: "%.1fx", draft.loupeMagnification))
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
                         }
-                        Slider(value: $settings.loupeMagnification, in: 1.6...4.0, step: 0.2)
+                        Slider(value: $draft.loupeMagnification, in: 1.6...4.0, step: 0.2, onEditingChanged: sliderEditing)
                     }
                     .shioriCardRow(appearance)
 
-                    Toggle("タップでページ送り", isOn: $settings.tapZonesEnabled)
+                    Toggle("タップでページ送り", isOn: $draft.tapZonesEnabled)
                         .shioriCardRow(appearance)
-                    Toggle("ページ番号表示", isOn: $settings.showPageNumberOverlay)
+                    Toggle("ページ番号表示", isOn: $draft.showPageNumberOverlay)
                         .shioriCardRow(appearance)
-                    Toggle("スリープ防止", isOn: $settings.keepScreenAwake)
+                    Toggle("スリープ防止", isOn: $draft.keepScreenAwake)
                         .shioriCardRow(appearance)
                 }
 
@@ -144,11 +244,11 @@ struct ReaderSettingsSheet: View {
                         HStack {
                             Label("明るさ", systemImage: "sun.max")
                             Spacer()
-                            Text(String(format: "%+.0f%%", settings.colorAdjustment.brightness * 100))
+                            Text(String(format: "%+.0f%%", draft.colorAdjustment.brightness * 100))
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
-                        Slider(value: $settings.colorAdjustment.brightness, in: -0.35...0.35)
+                        Slider(value: $draft.colorAdjustment.brightness, in: -0.35...0.35, onEditingChanged: sliderEditing)
                     }
                     .shioriCardRow(appearance)
 
@@ -156,11 +256,11 @@ struct ReaderSettingsSheet: View {
                         HStack {
                             Label("コントラスト", systemImage: "circle.lefthalf.filled")
                             Spacer()
-                            Text(String(format: "%.0f%%", settings.colorAdjustment.contrast * 100))
+                            Text(String(format: "%.0f%%", draft.colorAdjustment.contrast * 100))
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
-                        Slider(value: $settings.colorAdjustment.contrast, in: 0.7...1.6)
+                        Slider(value: $draft.colorAdjustment.contrast, in: 0.7...1.6, onEditingChanged: sliderEditing)
                     }
                     .shioriCardRow(appearance)
 
@@ -168,22 +268,22 @@ struct ReaderSettingsSheet: View {
                         HStack {
                             Label("ブルーライトカット", systemImage: "eye")
                             Spacer()
-                            Text(String(format: "%.0f%%", settings.colorAdjustment.warmth * 100))
+                            Text(String(format: "%.0f%%", draft.colorAdjustment.warmth * 100))
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
-                        Slider(value: $settings.colorAdjustment.warmth, in: 0.0...0.7)
+                        Slider(value: $draft.colorAdjustment.warmth, in: 0.0...0.7, onEditingChanged: sliderEditing)
                     }
                     .shioriCardRow(appearance)
 
-                    Toggle("グレースケール", isOn: $settings.colorAdjustment.grayscale)
+                    Toggle("グレースケール", isOn: $draft.colorAdjustment.grayscale)
                         .shioriCardRow(appearance)
-                    Toggle("色反転", isOn: $settings.colorAdjustment.invertColors)
+                    Toggle("色反転", isOn: $draft.colorAdjustment.invertColors)
                         .shioriCardRow(appearance)
 
-                    if !settings.colorAdjustment.isDefault {
+                    if !draft.colorAdjustment.isDefault {
                         Button("リセット", role: .destructive) {
-                            settings.colorAdjustment = ColorFilterPreset.normal.defaultAdjustment
+                            draft.colorAdjustment = ColorFilterPreset.normal.defaultAdjustment
                         }
                         .shioriCardRow(appearance)
                     }
@@ -195,15 +295,23 @@ struct ReaderSettingsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完了") {
-                        onSettingsChanged()
+                        commit()
                         dismiss()
                     }
                 }
             }
-            .onChange(of: settings) { _, _ in onSettingsChanged() }
-            .onChange(of: bookDirection) { _, _ in onSettingsChanged() }
-            .onChange(of: singleCover) { _, _ in onSettingsChanged() }
-            .onChange(of: spreadShift) { _, _ in onSettingsChanged() }
+            // Live colour preview: straight to the UIKit layer, no store / ReaderView invalidation.
+            .onChange(of: draft.colorAdjustment) { _, newValue in
+                onLiveColorAdjustmentChanged?(newValue)
+            }
+            // Debounced commit for toggles / pickers (sliders commit when the finger lifts).
+            .onChange(of: draft) { _, _ in
+                if !isDraggingSlider { scheduleCommit() }
+            }
+            .onChange(of: bookDirection) { _, _ in scheduleCommit() }
+            .onChange(of: singleCover) { _, _ in scheduleCommit() }
+            .onChange(of: spreadShift) { _, _ in scheduleCommit() }
+            .onDisappear { commit() }
         }
         .shioriSheetStyle(appearance)
     }

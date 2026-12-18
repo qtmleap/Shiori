@@ -5,8 +5,10 @@ import SwiftUI
 struct DiscoverView: View {
     let onOpenBook: (MangaItem, Int?) -> Void
 
-    @EnvironmentObject private var libraryStore: LibraryStore
-    @EnvironmentObject private var downloadManager: DownloadManager
+    @Environment(LibraryStore.self) private var libraryStore
+    @Environment(CatalogStore.self) private var catalog
+    @Environment(SettingsStore.self) private var settingsStore
+    @Environment(DownloadManager.self) private var downloadManager
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var randomSeed: UInt64 = UInt64(Date().timeIntervalSince1970)
@@ -17,7 +19,7 @@ struct DiscoverView: View {
     }
 
     private var appearance: ShelfAppearance {
-        libraryStore.settings.shelfAppearance
+        settingsStore.shelfAppearance
     }
 
     private var palette: ShioriPalette {
@@ -25,38 +27,19 @@ struct DiscoverView: View {
     }
 
     private var isWoodShelf: Bool {
-        libraryStore.settings.shelfLayout == .shelf
-    }
-
-    private var authorGroups: [MangaSeriesGroup] {
-        let unknownAuthor = ShioriL10n.text("作者不明")
-        return libraryStore.groupBooks(libraryStore.books, by: .author)
-            .filter { $0.name != unknownAuthor }
-    }
-
-    private var allTitleGroups: [MangaSeriesGroup] {
-        libraryStore.groupIntoSeries(libraryStore.books)
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
-
-    private var recommended: [MangaSeriesGroup] {
-        libraryStore.recommendedSeries(limit: 12)
-    }
-
-    private var recentlyAdded: [MangaSeriesGroup] {
-        libraryStore.recentlyAddedSeries(limit: 12)
-    }
-
-    private var randomPicks: [MangaSeriesGroup] {
-        libraryStore.randomSeries(seed: randomSeed, limit: 12)
+        settingsStore.shelfLayout == .shelf
     }
 
     var body: some View {
+        // Stale-while-revalidate snapshot reads: O(1) prefixes of pre-computed lists, evaluated once per body.
+        let recommended = catalog.recommendedSeries(limit: 12)
+        let recentlyAdded = catalog.recentlyAddedSeries(limit: 12)
+        let randomPicks = catalog.randomSeries(seed: randomSeed, limit: 12)
         NavigationStack {
             ZStack {
                 WoodShelfBackdrop(appearance: appearance)
 
-                if libraryStore.books.isEmpty {
+                if catalog.isEmpty {
                     ContentUnavailableView("本がありません", systemImage: "sparkles")
                 } else {
                     ScrollView {
@@ -71,13 +54,8 @@ struct DiscoverView: View {
                                     title: String(localized: "おすすめ"),
                                     groups: recommended
                                 ) {
-                                    NavigationLink {
-                                        DiscoverSeriesGridView(
-                                            title: String(localized: "おすすめ"),
-                                            groups: libraryStore.recommendedSeries(limit: 60),
-                                            onOpenBook: onOpenBook
-                                        )
-                                    } label: {
+                                    // P0-3: value-based link; the 60-item list is resolved lazily by the destination.
+                                    NavigationLink(value: DiscoverSeeAllRoute.recommended) {
                                         seeAllLabel
                                     }
                                     .buttonStyle(.plain)
@@ -90,13 +68,7 @@ struct DiscoverView: View {
                                     title: String(localized: "最近追加"),
                                     groups: recentlyAdded
                                 ) {
-                                    NavigationLink {
-                                        DiscoverSeriesGridView(
-                                            title: String(localized: "最近追加"),
-                                            groups: libraryStore.recentlyAddedSeries(limit: 60),
-                                            onOpenBook: onOpenBook
-                                        )
-                                    } label: {
+                                    NavigationLink(value: DiscoverSeeAllRoute.recentlyAdded) {
                                         seeAllLabel
                                     }
                                     .buttonStyle(.plain)
@@ -135,6 +107,9 @@ struct DiscoverView: View {
             }
             .navigationTitle("見つける")
             .shioriScreenStyle(appearance)
+            .navigationDestination(for: DiscoverSeeAllRoute.self) { route in
+                DiscoverSeriesGridView(route: route, onOpenBook: onOpenBook)
+            }
             .sheet(item: $detailBook) { book in
                 BookDetailSheet(book: book, onRead: onOpenBook)
             }
@@ -150,7 +125,7 @@ struct DiscoverView: View {
             } label: {
                 browseCard(
                     title: String(localized: "著者"),
-                    subtitle: String(localized: "\(authorGroups.count)名"),
+                    subtitle: String(localized: "\(catalog.discoverAuthorGroups.count)名"),
                     systemImage: "person.2.fill"
                 )
             }
@@ -161,7 +136,7 @@ struct DiscoverView: View {
             } label: {
                 browseCard(
                     title: String(localized: "タイトル別"),
-                    subtitle: String(localized: "\(allTitleGroups.count)作品"),
+                    subtitle: String(localized: "\(catalog.discoverTitleGroups.count)作品"),
                     systemImage: "textformat.abc"
                 )
             }
@@ -252,72 +227,48 @@ struct DiscoverView: View {
 
     @ViewBuilder
     private func seriesOrBookTile(group: MangaSeriesGroup) -> some View {
-        if group.books.count > 1, let rep = group.representativeBook {
+        if group.books.count > 1 {
             NavigationLink {
                 SeriesDetailView(seriesName: group.name, onOpenBook: onOpenBook)
             } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    StackedSeriesCardView(
-                        group: group,
-                        primaryBookmarkColor: libraryStore.bookmarks(for: rep.id).first?.ribbonColor,
-                        primaryDownloadState: downloadManager.state(for: rep),
-                        showCloudBadge: false
-                    )
-                    HStack(spacing: 4) {
-                        Text(group.name)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(palette.primaryText)
-                            .lineLimit(1)
-                        Spacer(minLength: 2)
-                        Text("\(group.books.count)冊")
-                            .font(.system(size: 10, weight: .bold).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(height: 18, alignment: .top)
-                }
+                SeriesStackCaptionTile(group: group, palette: palette, showCloudBadge: false, captionHeight: 18)
             }
             .buttonStyle(.plain)
         } else if let book = group.books.first {
-            VStack(alignment: .leading, spacing: 6) {
-                BookCoverView(
-                    book: book,
-                    bookmarkColor: libraryStore.bookmarks(for: book.id).first?.ribbonColor,
-                    downloadState: downloadManager.state(for: book),
-                    showCloudBadge: false
-                )
-                .onTapGesture { handleTap(book) }
-                .contextMenu {
-                    Button { detailBook = book } label: {
-                        Label("詳細", systemImage: "info.circle")
-                    }
-                    Button { libraryStore.toggleFavorite(bookId: book.id) } label: {
-                        Label(
-                            book.isFavorite ? String(localized: "お気に入り解除") : String(localized: "お気に入り"),
-                            systemImage: book.isFavorite ? "heart.slash" : "heart"
-                        )
-                    }
-                    if book.source == .jellyfin && !downloadManager.isDownloaded(book) {
-                        Button { libraryStore.downloadBook(book) } label: {
-                            Label("ダウンロード", systemImage: "arrow.down.circle")
-                        }
-                    }
-                }
-                Text(book.displaySeriesName)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(palette.primaryText)
-                    .lineLimit(1)
-                    .frame(height: 18, alignment: .top)
-            }
+            CaptionedBookTile(
+                book: book,
+                caption: book.displaySeriesName,
+                palette: palette,
+                showCloudBadge: false,
+                captionHeight: 18,
+                showsContextMenu: true,
+                onTap: { handleTap(book) },
+                onShowDetail: { detailBook = libraryStore.live(book) }
+            )
         }
     }
 
     private func handleTap(_ book: MangaItem) {
-        if downloadManager.isDownloaded(book) {
-            onOpenBook(book, nil)
-        } else if book.source == .jellyfin {
-            libraryStore.downloadBook(book)
+        let live = libraryStore.live(book)
+        if downloadManager.isDownloaded(live) {
+            onOpenBook(live, nil)
+        } else if live.source == .jellyfin {
+            libraryStore.downloadBook(live)
         } else {
-            detailBook = book
+            detailBook = live
+        }
+    }
+}
+
+/// Destinations of the Discover "すべて見る" links (resolved lazily by `DiscoverSeriesGridView`).
+enum DiscoverSeeAllRoute: Hashable {
+    case recommended
+    case recentlyAdded
+
+    var title: String {
+        switch self {
+        case .recommended: return String(localized: "おすすめ")
+        case .recentlyAdded: return String(localized: "最近追加")
         }
     }
 }
@@ -345,8 +296,8 @@ struct AuthorsDirectoryView: View {
         }
     }
 
-    @EnvironmentObject private var libraryStore: LibraryStore
-    @EnvironmentObject private var downloadManager: DownloadManager
+    @Environment(CatalogStore.self) private var catalog
+    @Environment(SettingsStore.self) private var settingsStore
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var searchText = ""
     @State private var isSearchRevealed = false
@@ -355,7 +306,7 @@ struct AuthorsDirectoryView: View {
     @State private var randomSeed: UInt64 = UInt64(Date().timeIntervalSince1970)
 
     private var appearance: ShelfAppearance {
-        libraryStore.settings.shelfAppearance
+        settingsStore.shelfAppearance
     }
 
     private var palette: ShioriPalette {
@@ -364,8 +315,11 @@ struct AuthorsDirectoryView: View {
 
     private var filteredAuthors: [MangaSeriesGroup] {
         let unknownAuthor = ShioriL10n.text("作者不明")
-        var list = libraryStore.groupBooks(libraryStore.books, by: .author)
+        var list = catalog.allAuthorGroups
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty && sortOrder == .bookCountDescending {
+            return list
+        }
         if !q.isEmpty {
             list = list.filter { $0.name.localizedCaseInsensitiveContains(q) }
         }
@@ -442,12 +396,10 @@ struct AuthorsDirectoryView: View {
     @ViewBuilder
     private func authorLeadingThumbnail(for group: MangaSeriesGroup) -> some View {
         if let coverBook = representativeCoverBook(for: group) {
-            BookCoverView(
-                book: coverBook,
-                bookmarkColor: nil,
-                downloadState: downloadManager.state(for: coverBook),
-                showCloudBadge: false
-            )
+            // No ribbon (as before); the download badge observes only this book's progress inside the leaf.
+            BookStateReader(book: coverBook) { _, download in
+                BookCoverView(book: coverBook, downloadProgress: download, showCloudBadge: false)
+            }
             .frame(width: 40)
         } else {
             let initial = group.name.trimmingCharacters(in: .whitespacesAndNewlines).first.map(String.init) ?? "?"
@@ -490,16 +442,17 @@ struct AuthorsDirectoryView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
 
+                    let authors = filteredAuthors
                     if sizeClass == .regular {
                         let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 2)
                         LazyVGrid(columns: columns, spacing: 12) {
-                            ForEach(filteredAuthors) { authorGroup in
+                            ForEach(authors) { authorGroup in
                                 authorRowCard(authorGroup)
                             }
                         }
                     } else {
                         LazyVStack(spacing: 10) {
-                            ForEach(filteredAuthors) { authorGroup in
+                            ForEach(authors) { authorGroup in
                                 authorRowCard(authorGroup)
                             }
                         }
@@ -605,8 +558,10 @@ struct AuthorsDirectoryView: View {
 struct TitlesDirectoryView: View {
     let onOpenBook: (MangaItem, Int?) -> Void
 
-    @EnvironmentObject private var libraryStore: LibraryStore
-    @EnvironmentObject private var downloadManager: DownloadManager
+    @Environment(LibraryStore.self) private var libraryStore
+    @Environment(CatalogStore.self) private var catalog
+    @Environment(SettingsStore.self) private var settingsStore
+    @Environment(DownloadManager.self) private var downloadManager
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var searchText = ""
     @State private var isSearchRevealed = false
@@ -615,7 +570,7 @@ struct TitlesDirectoryView: View {
     @State private var availableWidth: CGFloat = 0
 
     private var appearance: ShelfAppearance {
-        libraryStore.settings.shelfAppearance
+        settingsStore.shelfAppearance
     }
 
     private var palette: ShioriPalette {
@@ -623,8 +578,7 @@ struct TitlesDirectoryView: View {
     }
 
     private var filteredGroups: [MangaSeriesGroup] {
-        let all = libraryStore.groupIntoSeries(libraryStore.books)
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let all = catalog.discoverTitleGroups
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return all }
         return all.filter { $0.name.localizedCaseInsensitiveContains(q) }
@@ -657,50 +611,20 @@ struct TitlesDirectoryView: View {
                 let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: columnCount)
                 LazyVGrid(columns: columns, spacing: 18) {
                 ForEach(filteredGroups) { group in
-                    if group.books.count > 1, let rep = group.representativeBook {
+                    if group.books.count > 1 {
                         NavigationLink {
                             SeriesDetailView(seriesName: group.name, onOpenBook: onOpenBook)
                         } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                StackedSeriesCardView(
-                                    group: group,
-                                    primaryBookmarkColor: libraryStore.bookmarks(for: rep.id).first?.ribbonColor,
-                                    primaryDownloadState: downloadManager.state(for: rep)
-                                )
-                                HStack(spacing: 4) {
-                                    Text(group.name)
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(palette.primaryText)
-                                        .lineLimit(1)
-                                    Spacer(minLength: 2)
-                                    Text("\(group.books.count)冊")
-                                        .font(.system(size: 10, weight: .bold).monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
+                            SeriesStackCaptionTile(group: group, palette: palette)
                         }
                         .buttonStyle(.plain)
                     } else if let book = group.books.first {
-                        VStack(alignment: .leading, spacing: 6) {
-                            BookCoverView(
-                                book: book,
-                                bookmarkColor: libraryStore.bookmarks(for: book.id).first?.ribbonColor,
-                                downloadState: downloadManager.state(for: book)
-                            )
-                            .onTapGesture {
-                                if downloadManager.isDownloaded(book) {
-                                    onOpenBook(book, nil)
-                                } else if book.source == .jellyfin {
-                                    libraryStore.downloadBook(book)
-                                } else {
-                                    detailBook = book
-                                }
-                            }
-                            Text(book.displayTitle)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(palette.primaryText)
-                                .lineLimit(1)
-                        }
+                        CaptionedBookTile(
+                            book: book,
+                            caption: book.displayTitle,
+                            palette: palette,
+                            onTap: { handleTap(book) }
+                        )
                     }
                 }
                 }
@@ -740,23 +664,35 @@ struct TitlesDirectoryView: View {
             BookDetailSheet(book: book, onRead: onOpenBook)
         }
     }
+
+    private func handleTap(_ book: MangaItem) {
+        let live = libraryStore.live(book)
+        if downloadManager.isDownloaded(live) {
+            onOpenBook(live, nil)
+        } else if live.source == .jellyfin {
+            libraryStore.downloadBook(live)
+        } else {
+            detailBook = live
+        }
+    }
 }
 
 // MARK: - See All Grid for Recommended / Recently Added
 
 struct DiscoverSeriesGridView: View {
-    let title: String
-    let groups: [MangaSeriesGroup]
+    let route: DiscoverSeeAllRoute
     let onOpenBook: (MangaItem, Int?) -> Void
 
-    @EnvironmentObject private var libraryStore: LibraryStore
-    @EnvironmentObject private var downloadManager: DownloadManager
+    @Environment(LibraryStore.self) private var libraryStore
+    @Environment(CatalogStore.self) private var catalog
+    @Environment(SettingsStore.self) private var settingsStore
+    @Environment(DownloadManager.self) private var downloadManager
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var detailBook: MangaItem?
     @State private var availableWidth: CGFloat = 0
 
     private var appearance: ShelfAppearance {
-        libraryStore.settings.shelfAppearance
+        settingsStore.shelfAppearance
     }
 
     private var palette: ShioriPalette {
@@ -767,55 +703,33 @@ struct DiscoverSeriesGridView: View {
         ShioriLayout.columnCount(for: availableWidth, isRegular: sizeClass == .regular)
     }
 
+    /// Resolved only when this destination is shown (O(1) prefix of the pre-computed top-60 list).
+    private var groups: [MangaSeriesGroup] {
+        switch route {
+        case .recommended: return catalog.recommendedSeries(limit: 60)
+        case .recentlyAdded: return catalog.recentlyAddedSeries(limit: 60)
+        }
+    }
+
     var body: some View {
         ScrollView {
             let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: columnCount)
             LazyVGrid(columns: columns, spacing: 18) {
                 ForEach(groups) { group in
-                    if group.books.count > 1, let rep = group.representativeBook {
+                    if group.books.count > 1 {
                         NavigationLink {
                             SeriesDetailView(seriesName: group.name, onOpenBook: onOpenBook)
                         } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                StackedSeriesCardView(
-                                    group: group,
-                                    primaryBookmarkColor: libraryStore.bookmarks(for: rep.id).first?.ribbonColor,
-                                    primaryDownloadState: downloadManager.state(for: rep)
-                                )
-                                HStack(spacing: 4) {
-                                    Text(group.name)
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(palette.primaryText)
-                                        .lineLimit(1)
-                                    Spacer(minLength: 2)
-                                    Text("\(group.books.count)冊")
-                                        .font(.system(size: 10, weight: .bold).monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
+                            SeriesStackCaptionTile(group: group, palette: palette)
                         }
                         .buttonStyle(.plain)
                     } else if let book = group.books.first {
-                        VStack(alignment: .leading, spacing: 6) {
-                            BookCoverView(
-                                book: book,
-                                bookmarkColor: libraryStore.bookmarks(for: book.id).first?.ribbonColor,
-                                downloadState: downloadManager.state(for: book)
-                            )
-                            .onTapGesture {
-                                if downloadManager.isDownloaded(book) {
-                                    onOpenBook(book, nil)
-                                } else if book.source == .jellyfin {
-                                    libraryStore.downloadBook(book)
-                                } else {
-                                    detailBook = book
-                                }
-                            }
-                            Text(book.displayTitle)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(palette.primaryText)
-                                .lineLimit(1)
-                        }
+                        CaptionedBookTile(
+                            book: book,
+                            caption: book.displayTitle,
+                            palette: palette,
+                            onTap: { handleTap(book) }
+                        )
                     }
                 }
             }
@@ -828,11 +742,22 @@ struct DiscoverSeriesGridView: View {
                 availableWidth = newWidth
             }
         }
-        .navigationTitle(title)
+        .navigationTitle(route.title)
         .navigationBarTitleDisplayMode(.inline)
         .shioriScreenStyle(appearance)
         .sheet(item: $detailBook) { book in
             BookDetailSheet(book: book, onRead: onOpenBook)
+        }
+    }
+
+    private func handleTap(_ book: MangaItem) {
+        let live = libraryStore.live(book)
+        if downloadManager.isDownloaded(live) {
+            onOpenBook(live, nil)
+        } else if live.source == .jellyfin {
+            libraryStore.downloadBook(live)
+        } else {
+            detailBook = live
         }
     }
 }

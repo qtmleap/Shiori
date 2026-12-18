@@ -48,6 +48,14 @@ struct ShioriPullToSearchBar: View {
     }
 }
 
+/// Coarse scroll position of the pull-to-search gesture. Only crossings between buckets reach SwiftUI, so
+/// per-frame scroll offset changes never run the action closure.
+private enum PullSearchBucket: Equatable {
+    case pulledDown      // overscrolled past the reveal threshold
+    case neutral         // between the thresholds
+    case scrolledAway    // scrolled past the collapse threshold
+}
+
 private struct ShioriPullToRevealSearchModifier: ViewModifier {
     @Binding var isRevealed: Bool
     let isFocused: Bool
@@ -55,17 +63,19 @@ private struct ShioriPullToRevealSearchModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
-            content.onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top
-            } action: { _, newOffset in
-                if !isRevealed, newOffset < -24 {
-                    withAnimation(.snappy(duration: 0.22)) {
-                        isRevealed = true
-                    }
-                } else if isRevealed, !isFocused, searchText.isEmpty, newOffset > 44 {
-                    withAnimation(.snappy(duration: 0.22)) {
-                        isRevealed = false
-                    }
+            content.onScrollGeometryChange(for: PullSearchBucket.self) { geometry in
+                let offset = geometry.contentOffset.y + geometry.contentInsets.top
+                if offset < -24 { return .pulledDown }
+                if offset > 44 { return .scrolledAway }
+                return .neutral
+            } action: { _, bucket in
+                switch bucket {
+                case .pulledDown where !isRevealed:
+                    withAnimation(.snappy(duration: 0.22)) { isRevealed = true }
+                case .scrolledAway where isRevealed && !isFocused && searchText.isEmpty:
+                    withAnimation(.snappy(duration: 0.22)) { isRevealed = false }
+                default:
+                    break
                 }
             }
         } else {

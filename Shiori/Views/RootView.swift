@@ -2,9 +2,10 @@ import ShioriCore
 import SwiftUI
 
 struct RootView: View {
-    @EnvironmentObject private var jellyfinClient: JellyfinClient
-    @EnvironmentObject private var libraryStore: LibraryStore
-    @EnvironmentObject private var lockManager: AppLockManager
+    @Environment(LibraryStore.self) private var libraryStore
+    @Environment(SettingsStore.self) private var settingsStore
+    @Environment(JellyfinClient.self) private var jellyfinClient
+    @Environment(AppLockManager.self) private var lockManager
     @Environment(\.scenePhase) private var scenePhase
 
     @AppStorage("shiori.hasCompletedOnboarding") private var hasCompletedOnboarding: Bool = false
@@ -13,40 +14,47 @@ struct RootView: View {
     @State private var showingFirstLaunchLogin: Bool = false
     @State private var isAppInactive: Bool = false
 
+    /// Mirrored shelf appearance only — reader-setting changes never invalidate the root.
     private var appearance: ShelfAppearance {
-        libraryStore.settings.shelfAppearance
+        settingsStore.shelfAppearance
     }
 
     var body: some View {
         ZStack {
-            TabView(selection: $selectedTab) {
-                BookshelfView(onOpenBook: openBook)
-                    .tabItem {
-                        Label("本棚", systemImage: "books.vertical.fill")
-                    }
-                    .tag(0)
+            if libraryStore.isLoaded {
+                TabView(selection: $selectedTab) {
+                    BookshelfView(onOpenBook: openBook)
+                        .tabItem {
+                            Label("本棚", systemImage: "books.vertical.fill")
+                        }
+                        .tag(0)
 
-                DiscoverView(onOpenBook: openBook)
-                    .tabItem {
-                        Label("見つける", systemImage: "sparkles")
-                    }
-                    .tag(1)
+                    DiscoverView(onOpenBook: openBook)
+                        .tabItem {
+                            Label("見つける", systemImage: "sparkles")
+                        }
+                        .tag(1)
 
-                BookmarksHistoryView(onOpenBook: openBook)
-                    .tabItem {
-                        Label("しおり・履歴", systemImage: "bookmark.fill")
-                    }
-                    .tag(2)
+                    BookmarksHistoryView(onOpenBook: openBook)
+                        .tabItem {
+                            Label("しおり・履歴", systemImage: "bookmark.fill")
+                        }
+                        .tag(2)
 
-                SettingsView(onOpenBook: openBook)
-                    .tabItem {
-                        Label("設定", systemImage: "gearshape.fill")
-                    }
-                    .tag(3)
-            }
-            .tint(.accentColor)
-            .fullScreenCover(item: $readerLaunch) { request in
-                ReaderView(book: request.book, initialPage: request.initialPage)
+                    SettingsView(onOpenBook: openBook)
+                        .tabItem {
+                            Label("設定", systemImage: "gearshape.fill")
+                        }
+                        .tag(3)
+                }
+                .tint(.accentColor)
+                .fullScreenCover(item: $readerLaunch) { request in
+                    ReaderView(book: request.book, initialPage: request.initialPage)
+                }
+            } else {
+                // Lightweight launch placeholder while the persisted library loads in the background
+                // (never treat a not-yet-loaded library as empty).
+                WoodShelfBackdrop(appearance: appearance)
             }
 
             if isAppInactive && lockManager.isLockEnabled && !lockManager.isLocked && !lockManager.isAuthenticating {
@@ -81,6 +89,10 @@ struct RootView: View {
         }
         .onAppear {
             applyGlobalWindowTint()
+        }
+        .task {
+            // Decide onboarding only once the persisted library has been loaded.
+            await libraryStore.waitUntilLoaded()
             presentFirstLaunchLoginIfNeeded()
         }
         .onChange(of: scenePhase) { _, phase in
@@ -102,7 +114,8 @@ struct RootView: View {
     }
 
     private func openBook(_ book: MangaItem, page: Int?) {
-        readerLaunch = ReaderLaunchRequest(book: book, initialPage: page)
+        // Snapshot/group copies may carry stale progress: always hand the reader the live item.
+        readerLaunch = ReaderLaunchRequest(book: libraryStore.live(book), initialPage: page)
     }
 
     private func presentFirstLaunchLoginIfNeeded() {
@@ -112,7 +125,7 @@ struct RootView: View {
             }
             return
         }
-        guard !hasCompletedOnboarding, libraryStore.books.isEmpty, !lockManager.isLocked else {
+        guard libraryStore.isLoaded, !hasCompletedOnboarding, libraryStore.catalog.isEmpty, !lockManager.isLocked else {
             return
         }
         showingFirstLaunchLogin = true
