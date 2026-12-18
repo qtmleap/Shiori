@@ -322,10 +322,15 @@ struct AuthorsDirectoryView: View {
     let onOpenBook: (MangaItem, Int?) -> Void
 
     @EnvironmentObject private var libraryStore: LibraryStore
+    @EnvironmentObject private var downloadManager: DownloadManager
     @State private var searchText = ""
 
     private var appearance: ShelfAppearance {
         libraryStore.settings.shelfAppearance
+    }
+
+    private var palette: ShioriPalette {
+        ShioriPalette(appearance: appearance)
     }
 
     private var filteredAuthors: [MangaSeriesGroup] {
@@ -335,28 +340,81 @@ struct AuthorsDirectoryView: View {
         return all.filter { $0.name.localizedCaseInsensitiveContains(q) }
     }
 
-    var body: some View {
-        List {
-            ForEach(filteredAuthors) { authorGroup in
-                NavigationLink {
-                    AuthorWorksView(authorName: authorGroup.name, onOpenBook: onOpenBook)
-                } label: {
-                    HStack {
-                        Text(authorGroup.name)
-                            .font(.body)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        Spacer()
-                        Text("\(authorGroup.books.count)冊")
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .shioriCardRow(appearance)
+    private func representativeCoverBook(for group: MangaSeriesGroup) -> MangaItem? {
+        group.books.first(where: { $0.primaryImageTag != nil }) ?? group.books.first
+    }
+
+    private func seriesPreviewText(for group: MangaSeriesGroup) -> String {
+        var seen = Set<String>()
+        var names: [String] = []
+        for book in group.books {
+            let s = book.displaySeriesName
+            if !s.isEmpty && seen.insert(s).inserted {
+                names.append(s)
+                if names.count >= 3 { break }
             }
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle("作者別")
+        return names.joined(separator: "・")
+    }
+
+    var body: some View {
+        ZStack {
+            WoodShelfBackdrop(appearance: appearance)
+
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(filteredAuthors) { authorGroup in
+                        NavigationLink {
+                            AuthorWorksView(authorName: authorGroup.name, onOpenBook: onOpenBook)
+                        } label: {
+                            HStack(spacing: 12) {
+                                if let coverBook = representativeCoverBook(for: authorGroup) {
+                                    BookCoverView(
+                                        book: coverBook,
+                                        bookmarkColor: nil,
+                                        downloadState: downloadManager.state(for: coverBook),
+                                        showCloudBadge: false
+                                    )
+                                    .frame(width: 40)
+                                }
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(authorGroup.name)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(palette.primaryText)
+                                        .lineLimit(1)
+
+                                    let preview = seriesPreviewText(for: authorGroup)
+                                    if !preview.isEmpty {
+                                        Text(preview)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+
+                                Spacer(minLength: 6)
+
+                                Text("\(authorGroup.books.count)冊")
+                                    .font(.caption.weight(.medium).monospacedDigit())
+                                    .foregroundStyle(.secondary)
+
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+        }
+        .navigationTitle("著者")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "検索")
         .shioriScreenStyle(appearance)
