@@ -130,7 +130,7 @@ struct PageCurlContainer: UIViewControllerRepresentable {
 
         let oldIndex = coord.displayedSlotIndex
         coord.displayedSlotIndex = clampedTarget
-        guard let targetVC = coord.viewController(forSlotIndex: clampedTarget) else { return }
+        guard slots.indices.contains(clampedTarget) else { return }
 
         let animated = indexChanged && !structuralChange && abs(clampedTarget - oldIndex) == 1
         let navDirection: UIPageViewController.NavigationDirection
@@ -141,19 +141,47 @@ struct PageCurlContainer: UIViewControllerRepresentable {
             navDirection = (clampedTarget >= oldIndex) ? .forward : .reverse
         }
 
-        if let transitionCoordinator = pvc.transitionCoordinator {
-            // UIKit can silently drop setViewControllers during an active rotation transition; re-apply afterwards.
-            transitionCoordinator.animate(alongsideTransition: nil) { _ in
-                if let refreshed = coord.viewController(forSlotIndex: clampedTarget) {
-                    pvc.setViewControllers([refreshed], direction: navDirection, animated: false)
-                    coord.warmNeighbours(of: clampedTarget)
+        let applyTarget: () -> Void = { [weak pvc, weak coord] in
+            guard let pvc, let coord else { return }
+            let targetIndex = min(max(coord.displayedSlotIndex, 0), max(0, coord.parent.slots.count - 1))
+            guard let refreshed = coord.viewController(forSlotIndex: targetIndex) else { return }
+            pvc.setViewControllers([refreshed], direction: navDirection, animated: animated) { _ in
+                coord.warmNeighbours(of: targetIndex)
+            }
+            if structuralChange {
+                // UIPageViewController (.pageCurl) can silently ignore setViewControllers called during a
+                // SwiftUI rotation layout pass even when transitionCoordinator is nil; verify on the next turn.
+                DispatchQueue.main.async { [weak pvc, weak coord] in
+                    guard let pvc, let coord else { return }
+                    let currentIndex = min(max(coord.displayedSlotIndex, 0), max(0, coord.parent.slots.count - 1))
+                    guard let expected = coord.viewController(forSlotIndex: currentIndex),
+                          pvc.viewControllers?.first !== expected else { return }
+                    pvc.setViewControllers([expected], direction: .forward, animated: false) { _ in
+                        coord.warmNeighbours(of: currentIndex)
+                    }
                 }
             }
-        } else {
-            pvc.setViewControllers([targetVC], direction: navDirection, animated: animated) { _ in
-                coord.warmNeighbours(of: clampedTarget)
-            }
         }
+
+        if let transitionCoordinator = activeTransitionCoordinator(from: pvc) {
+            // UIKit can silently drop setViewControllers during an active rotation transition; re-apply afterwards.
+            transitionCoordinator.animate(alongsideTransition: nil) { _ in
+                applyTarget()
+            }
+        } else {
+            applyTarget()
+        }
+    }
+
+    private func activeTransitionCoordinator(from vc: UIViewController) -> UIViewControllerTransitionCoordinator? {
+        var cursor: UIViewController? = vc
+        while let current = cursor {
+            if let coordinator = current.transitionCoordinator {
+                return coordinator
+            }
+            cursor = current.parent
+        }
+        return vc.view.window?.rootViewController?.transitionCoordinator
     }
 
     static func dismantleUIViewController(_ pvc: UIPageViewController, coordinator: Coordinator) {

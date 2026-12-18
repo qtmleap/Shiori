@@ -36,6 +36,8 @@
 	</dict>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Shiori の本棚を Face ID でロック解除するために使用します。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>ローカルネットワーク上の Jellyfin サーバーに接続し、電子書籍ライブラリを同期するために使用します。</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

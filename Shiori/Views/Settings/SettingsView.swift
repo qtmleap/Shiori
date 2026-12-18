@@ -118,14 +118,14 @@ struct SettingsView: View {
                 Section {
                     Picker("テーマ", selection: $settingsStore.shelfAppearance) {
                         ForEach(ShelfAppearance.allCases) { item in
-                            Label(item.label, systemImage: item.icon).tag(item)
+                            Text(item.label).tag(item)
                         }
                     }
                     .shioriCardRow(appearance)
 
                     Picker("表示形式", selection: $settingsStore.shelfLayout) {
                         ForEach(ShelfLayout.allCases) { item in
-                            Label(item.label, systemImage: item.icon).tag(item)
+                            Text(item.label).tag(item)
                         }
                     }
                     .shioriCardRow(appearance)

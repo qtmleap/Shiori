@@ -34,28 +34,31 @@ struct SeriesDetailView: View {
         let booksInSeries = catalog.seriesBooks(named: seriesName)
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                // Header card aligned cleanly at 16pt with tappable Author, metadata, compact CTA & Favorite button
+                // Full-width header card aligned cleanly with the volume grid at 16pt
                 if !booksInSeries.isEmpty {
                     SeriesHeaderCard(
+                        seriesName: seriesName,
                         books: booksInSeries,
                         isRegularWidth: isRegularWidth,
                         palette: palette,
                         onOpenBook: onOpenBook,
                         onTapBook: handleTap
                     )
-                    .frame(maxWidth: isRegularWidth ? 640 : .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(isRegularWidth ? 18 : 14)
                     .background(palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .padding(.horizontal, 16)
                 }
 
-                // 3-column fixed grid left-aligned with header at 16pt
+                // Volume grid aligned with header at 16pt
                 let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: gridColumnCount)
                 LazyVGrid(columns: columns, spacing: 18) {
-                    ForEach(booksInSeries) { book in
+                    ForEach(Array(booksInSeries.enumerated()), id: \.element.id) { index, book in
                         SeriesVolumeTile(
                             book: book,
                             seriesName: seriesName,
+                            volumeIndex: index,
+                            totalVolumes: booksInSeries.count,
                             palette: palette,
                             onTap: { handleTap(book) },
                             onShowDetail: { detailBook = libraryStore.live(book) }
@@ -88,7 +91,7 @@ struct SeriesDetailView: View {
                             Label("全\(downloadable.count)巻をダウンロード", systemImage: "arrow.down.circle")
                         }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Image(systemName: ShioriToolbarIcons.more)
                             .foregroundStyle(Color.accentColor)
                     }
                     .tint(.primary)
@@ -115,6 +118,7 @@ struct SeriesDetailView: View {
 /// Series header: resume target, author links, counts, CTA and series favorite.
 /// Reads the volumes' live `BookReadingState`s here, so page turns only refresh this card.
 private struct SeriesHeaderCard: View {
+    let seriesName: String
     let books: [MangaItem]
     let isRegularWidth: Bool
     let palette: ShioriPalette
@@ -137,12 +141,19 @@ private struct SeriesHeaderCard: View {
                 BookCoverView(
                     book: primary,
                     readingState: primaryState,
-                    downloadProgress: downloadManager.progress(for: primary)
+                    downloadProgress: downloadManager.progress(for: primary),
+                    showCloudBadge: false
                 )
                 .frame(width: isRegularWidth ? 108 : 82)
                 .shioriReaderZoomSource(id: headerSourceID)
 
                 VStack(alignment: .leading, spacing: 8) {
+                    if isRegularWidth {
+                        Text(seriesName)
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(palette.primaryText)
+                            .lineLimit(2)
+                    }
                     let authors = catalog.derived(forBookId: primary.id)?.authors ?? primary.normalizedAuthors
                     if authors.count == 1, let author = authors.first {
                         NavigationLink {
@@ -155,7 +166,7 @@ private struct SeriesHeaderCard: View {
                                     .lineLimit(1)
                                 Image(systemName: "chevron.right")
                                     .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(palette.secondaryText)
                             }
                         }
                         .buttonStyle(.plain)
@@ -173,7 +184,7 @@ private struct SeriesHeaderCard: View {
                                                 .lineLimit(1)
                                             Image(systemName: "chevron.right")
                                                 .font(.caption2.weight(.semibold))
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(palette.secondaryText)
                                         }
                                     }
                                     .buttonStyle(.plain)
@@ -184,7 +195,7 @@ private struct SeriesHeaderCard: View {
                     let completed = states.filter(\.isCompleted).count
                     Text("全 \(books.count) 巻 • 読了 \(completed) 巻")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.secondaryText)
 
                     Spacer(minLength: 4)
 
@@ -250,6 +261,8 @@ private struct SeriesHeaderCard: View {
 private struct SeriesVolumeTile: View {
     let book: MangaItem
     let seriesName: String
+    let volumeIndex: Int
+    let totalVolumes: Int
     let palette: ShioriPalette
     let onTap: () -> Void
     let onShowDetail: () -> Void
@@ -289,7 +302,7 @@ private struct SeriesVolumeTile: View {
                             .lineLimit(1)
                         BookFavoriteHeart(state: reading, font: .system(size: 9))
                     }
-                    SeriesVolumeStatus(state: reading)
+                    SeriesVolumeStatus(state: reading, secondaryColor: palette.secondaryText)
                 }
                 .frame(maxWidth: .infinity, minHeight: 33, alignment: .topLeading)
             }
@@ -302,6 +315,9 @@ private struct SeriesVolumeTile: View {
             let trimmed = full.dropFirst(seriesName.count)
                 .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "　-–—:：")))
             if !trimmed.isEmpty {
+                if let formattedNum = pureVolumeNumberString(from: trimmed) {
+                    return String(localized: "\(formattedNum)巻")
+                }
                 return trimmed
             }
         }
@@ -309,23 +325,36 @@ private struct SeriesVolumeTile: View {
             let formatted = vol.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(vol))" : "\(vol)"
             return String(localized: "\(formatted)巻")
         }
+        if totalVolumes > 1 && full == seriesName {
+            return String(localized: "\(String(volumeIndex + 1))巻")
+        }
         return full
+    }
+
+    /// Normalizes pure numeric volume suffixes like "2", "02", "(2)", "（２）" into a clean ASCII number string.
+    private func pureVolumeNumberString(from raw: String) -> String? {
+        let unwrapped = raw.trimmingCharacters(in: CharacterSet(charactersIn: "()（）[]【】#＃ "))
+        guard !unwrapped.isEmpty else { return nil }
+        let ascii = unwrapped.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? unwrapped
+        guard let value = Double(ascii), value > 0, value < 10000 else { return nil }
+        return value.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(value))" : ascii
     }
 }
 
 /// Page label + thin progress bar of a volume (live `BookReadingState`).
 private struct SeriesVolumeStatus: View {
     let state: BookReadingState
+    let secondaryColor: Color
 
     var body: some View {
         if state.totalPages > 0 {
             Text(state.isCompleted ? String(localized: "読了") : "P.\(state.currentPage + 1) / \(state.totalPages)")
                 .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(secondaryColor)
         } else {
             Text("未読")
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(secondaryColor)
         }
         GeometryReader { barGeo in
             if state.progress > 0 && !state.isCompleted {

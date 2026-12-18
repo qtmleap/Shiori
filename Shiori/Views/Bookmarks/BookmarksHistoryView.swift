@@ -245,13 +245,14 @@ struct BookmarksHistoryView: View {
                                                 .foregroundStyle(.primary)
                                                 .lineLimit(2)
                                             HStack {
+                                                let secondaryInk = ShioriPalette(appearance: appearance).secondaryText
                                                 Text("P.\(entry.pageIndex + 1) / \(max(entry.totalPages, 1))")
                                                     .font(.caption.monospacedDigit())
-                                                    .foregroundStyle(.secondary)
+                                                    .foregroundStyle(secondaryInk)
                                                 Spacer()
                                                 Text(formattedRelativeDate(entry.readAt))
                                                     .font(.caption2)
-                                                    .foregroundStyle(.secondary)
+                                                    .foregroundStyle(secondaryInk)
                                             }
                                         }
                                     }

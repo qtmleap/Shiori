@@ -11,6 +11,17 @@
           }
         }
       }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used to connect to your Jellyfin server on the local network and sync your book library."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

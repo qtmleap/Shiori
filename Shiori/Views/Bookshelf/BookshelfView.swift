@@ -283,7 +283,7 @@ struct BookshelfView: View {
                             Label("並び替え", systemImage: "arrow.up.arrow.down")
                         }
                     } label: {
-                        Image(systemName: selectedFilter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                        Image(systemName: ShioriToolbarIcons.filter(active: selectedFilter != .all))
                             .foregroundStyle(Color("AccentColor"))
                     }
                     .tint(.primary)
@@ -308,7 +308,7 @@ struct BookshelfView: View {
                             }
                         }
                     } label: {
-                        Image(systemName: "plus.circle")
+                        Image(systemName: ShioriToolbarIcons.add)
                             .foregroundStyle(Color("AccentColor"))
                     }
                     .tint(.primary)

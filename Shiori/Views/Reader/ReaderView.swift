@@ -143,7 +143,7 @@ struct ReaderView: View {
                                 }
                                 .padding(.trailing, 20)
                             }
-                            .padding(.top, showHUD ? (settings.interactionMode == .books ? 104 : 60) : 0)
+                            .padding(.top, showHUD ? (settings.interactionMode == .books ? 68 : 60) : 0)
                             Spacer()
                         }
                         .ignoresSafeArea(edges: showHUD ? [] : .top)
@@ -178,6 +178,7 @@ struct ReaderView: View {
                             .transition(.opacity)
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onAppear {
                     containerSize = geo.size
                 }
@@ -317,8 +318,9 @@ struct ReaderView: View {
                         controllerBox.controller = controller
                     }
                 )
-                // Only a different UIPageViewController transition style needs a fresh container.
-                .id("pvc-\(s.transitionStyle.rawValue)")
+                // Recreate UIPageViewController only when transition style or single/double-page mode changes
+                // (prevents UIKit .pageCurl from retaining a stale 2-page spread across iPad rotation).
+                .id("pvc-\(s.transitionStyle.rawValue)-\(isDoublePageActive)")
                 .ignoresSafeArea()
             }
 
@@ -343,9 +345,10 @@ struct ReaderView: View {
 
     @ViewBuilder
     private func quietReadingFooter(document doc: EPUBDocument) -> some View {
+        let darkBackground = settings.backgroundBrightnessDark
         let label = currentSlot?.label(totalPages: doc.pageCount) ?? "\(currentPage + 1) / \(doc.pageCount)"
         let percent = doc.pageCount > 0 ? Int((Double(currentPage + 1) / Double(doc.pageCount) * 100).rounded()) : 0
-        let fg: Color = settings.backgroundBrightnessDark ? .white.opacity(0.65) : .secondary
+        let fg: Color = darkBackground ? .white.opacity(0.65) : .secondary
 
         switch settings.interactionMode {
         case .kindle:
@@ -376,14 +379,23 @@ struct ReaderView: View {
                 .padding(.bottom, 6)
             }
         case .books:
-            // Apple Books-style centered subtle page number
+            // Apple Books-style centered subtle page number with translucent pill backing so it stays readable over full-bleed manga pages
             VStack {
                 Spacer()
                 Text(label)
-                    .font(.caption2.monospacedDigit().weight(.medium))
-                    .foregroundStyle(fg)
+                    .font(.caption2.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(darkBackground ? Color.white.opacity(0.88) : Color.primary.opacity(0.78))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(
+                        darkBackground
+                            ? Color.black.opacity(0.55)
+                            : Color(uiColor: .systemBackground).opacity(0.82),
+                        in: Capsule()
+                    )
                     .padding(.bottom, 8)
             }
+            .frame(maxWidth: .infinity)
         case .iBunkoS:
             // Classic iBunkoS compact corner pill
             VStack {
@@ -484,6 +496,7 @@ struct ReaderView: View {
                         document: doc,
                         direction: direction,
                         displayedPage: displayedPage,
+                        slotLabel: pageCount > 0 ? liveSlotLabel : nil,
                         isRegularWidth: isRegularWidth,
                         darkBackground: s.backgroundBrightnessDark,
                         bookId: book.id,
@@ -878,23 +891,22 @@ private struct ReaderTopBar<PopoverContent: View>: View {
                 .padding(.horizontal, 4)
                 .shioriGlassCapsule(darkBackground: darkBackground)
             }
-
-            if let slotLabel {
-                Text(slotLabel)
-                    .font(.subheadline.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(darkBackground ? Color.white.opacity(0.78) : Color.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(
-                        darkBackground
-                            ? AnyShapeStyle(Color(white: 0.16).opacity(0.88))
-                            : AnyShapeStyle(.ultraThinMaterial),
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    )
-            }
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
+        .padding(.bottom, 12)
+        .background(alignment: .top) {
+            LinearGradient(
+                colors: [
+                    (darkBackground ? Color.black : Color(uiColor: .systemBackground)).opacity(0.42),
+                    .clear
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea(edges: .top)
+            .allowsHitTesting(false)
+        }
     }
 
     private func glassCapsuleIcon(
@@ -1046,6 +1058,7 @@ private struct BooksThumbnailScrubberPill: View {
     let document: EPUBDocument
     let direction: ReadingDirection
     let displayedPage: Int
+    let slotLabel: String?
     let isRegularWidth: Bool
     let darkBackground: Bool
     let bookId: String
@@ -1072,7 +1085,29 @@ private struct BooksThumbnailScrubberPill: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
+        VStack(spacing: 8) {
+            if let slotLabel {
+                Text(slotLabel)
+                    .font(.caption.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(darkBackground ? Color.white.opacity(0.92) : Color.primary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(
+                        darkBackground
+                            ? AnyShapeStyle(Color.black.opacity(0.68))
+                            : AnyShapeStyle(.regularMaterial),
+                        in: Capsule()
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(
+                                darkBackground ? Color.white.opacity(0.14) : Color.black.opacity(0.08),
+                                lineWidth: 0.5
+                            )
+                    )
+            }
+
+            GeometryReader { geo in
             let stripWidth = max(geo.size.width, 1)
             let ratio = pageCount > 1 ? CGFloat(displayedPage) / CGFloat(pageCount - 1) : 0
             let visualRatio = direction == .rtl ? (1.0 - ratio) : ratio
@@ -1104,13 +1139,14 @@ private struct BooksThumbnailScrubberPill: View {
                     .allowsHitTesting(false)
                 }
 
-                // Current position translucent frame
+                // Current position high-contrast lens frame
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(.white.opacity(isDragging ? 0.30 : 0.18))
+                    .fill(Color.accentColor.opacity(isDragging ? 0.24 : 0.14))
                     .overlay(
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(.white.opacity(0.92), lineWidth: 1.5)
+                            .strokeBorder(Color.accentColor, lineWidth: 2)
                     )
+                    .shadow(color: .black.opacity(0.45), radius: 2.5, y: 1)
                     .frame(width: lensWidth, height: geo.size.height + 4)
                     .position(x: lensX, y: geo.size.height / 2)
                     .allowsHitTesting(false)
@@ -1139,8 +1175,9 @@ private struct BooksThumbnailScrubberPill: View {
         .padding(.vertical, 9)
         .shioriGlassCapsule(darkBackground: darkBackground)
         .frame(maxWidth: isRegularWidth ? 540 : .infinity)
+        }
         .padding(.horizontal, 16)
-        .padding(.bottom, 10)
+        .padding(.bottom, 14)
     }
 
     private func pageIndex(forX x: CGFloat, width: CGFloat) -> Int {

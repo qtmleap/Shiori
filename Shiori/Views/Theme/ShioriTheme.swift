@@ -61,6 +61,15 @@ struct ShioriPalette {
         }
     }
 
+    /// Higher-contrast secondary ink tuned for warm parchment/walnut backgrounds (WCAG AA on Maple).
+    var secondaryText: Color {
+        switch appearance {
+        case .walnut: return Color(red: 0.74, green: 0.68, blue: 0.60)
+        case .maple: return Color(red: 0.38, green: 0.30, blue: 0.22)
+        case .system: return .secondary
+        }
+    }
+
     var backgroundGradient: LinearGradient {
         LinearGradient(
             colors: [backgroundTop, backgroundBottom],
@@ -149,6 +158,27 @@ enum ShioriLayout {
     }
 }
 
+/// Toolbar SF Symbol names adapted to avoid double-circle glyphs inside iOS 26 Liquid Glass circular buttons,
+/// while keeping the classic `.circle` icons on iOS 17–25.
+enum ShioriToolbarIcons {
+    static var add: String {
+        if #available(iOS 26.0, *) { return "plus" }
+        return "plus.circle"
+    }
+
+    static var more: String {
+        if #available(iOS 26.0, *) { return "ellipsis" }
+        return "ellipsis.circle"
+    }
+
+    static func filter(active: Bool) -> String {
+        if #available(iOS 26.0, *) {
+            return active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease"
+        }
+        return active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
+    }
+}
+
 private struct ShioriReadableScrollWidthModifier: ViewModifier {
     @Environment(\.horizontalSizeClass) private var sizeClass
     let maxWidth: CGFloat
@@ -233,10 +263,15 @@ extension View {
     }
 
     /// Floating capsule glass surface matching iOS 26 Liquid Glass (with translucent fallback on iOS 17–25).
+    /// Applies a tinted glass backing on iOS 26+ so white icons stay high-contrast over full-bleed white manga pages.
     @ViewBuilder
     func shioriGlassCapsule(darkBackground: Bool) -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.interactive(), in: .capsule)
+            if darkBackground {
+                self.glassEffect(.regular.tint(Color.black.opacity(0.60)).interactive(), in: .capsule)
+            } else {
+                self.glassEffect(.regular.tint(Color(uiColor: .systemBackground).opacity(0.75)).interactive(), in: .capsule)
+            }
         } else {
             self
                 .background(

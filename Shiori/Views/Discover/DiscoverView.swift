@@ -142,7 +142,7 @@ struct DiscoverView: View {
             }
             .buttonStyle(.plain)
         }
-        .frame(maxWidth: isRegularWidth ? 640 : .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
     }
 
@@ -161,7 +161,7 @@ struct DiscoverView: View {
                     .lineLimit(1)
                 Text(subtitle)
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.secondaryText)
                     .lineLimit(1)
             }
 
@@ -169,7 +169,7 @@ struct DiscoverView: View {
 
             Image(systemName: "chevron.right")
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(palette.secondaryText.opacity(0.75))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -186,7 +186,7 @@ struct DiscoverView: View {
             Image(systemName: "chevron.right")
                 .font(.caption2.weight(.semibold))
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(palette.secondaryText)
     }
 
     private func shelfCarouselSection<Trailing: View>(
