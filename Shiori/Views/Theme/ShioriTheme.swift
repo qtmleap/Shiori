@@ -219,10 +219,14 @@ extension View {
     }
 
     /// Presents the reader with a matched zoom transition from the tapped book cover on iOS 18+.
+    /// Built-in zoom interactive dismiss gestures (including left-edge swipe back) are disabled so
+    /// RTL manga page-turns from the left edge never conflict; downward-only dismiss is handled by `PageCurlContainer`.
     @ViewBuilder
     func shioriReaderZoomDestination(sourceID: String, namespace: Namespace.ID) -> some View {
         if #available(iOS 18.0, *) {
-            self.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
+            self
+                .navigationTransition(.zoom(sourceID: sourceID, in: namespace))
+                .interactiveDismissDisabled(true)
         } else {
             self
         }
