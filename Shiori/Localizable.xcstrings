@@ -2291,6 +2291,17 @@
           }
         }
       }
+    },
+    "ライセンス": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Licenses"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

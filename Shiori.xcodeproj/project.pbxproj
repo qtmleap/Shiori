@@ -11,6 +11,7 @@
 		D00000020000000000000001 /* ShioriCore in Frameworks */ = {isa = PBXBuildFile; productRef = E00000020000000000000001 /* ShioriCore */; };
 		D00000030000000000000001 /* QuantumLeap in Frameworks */ = {isa = PBXBuildFile; productRef = E00000030000000000000001 /* QuantumLeap */; };
 		D00000040000000000000001 /* QuantumLeapUpdates in Frameworks */ = {isa = PBXBuildFile; productRef = E00000040000000000000001 /* QuantumLeapUpdates */; };
+		D00000050000000000000001 /* LicenseList in Frameworks */ = {isa = PBXBuildFile; productRef = E00000050000000000000001 /* LicenseList */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -62,6 +63,7 @@
 				D00000010000000000000001 /* ShioriCore in Frameworks */,
 				D00000030000000000000001 /* QuantumLeap in Frameworks */,
 				D00000040000000000000001 /* QuantumLeapUpdates in Frameworks */,
+				D00000050000000000000001 /* LicenseList in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -117,6 +119,7 @@
 				E00000010000000000000001 /* ShioriCore */,
 				E00000030000000000000001 /* QuantumLeap */,
 				E00000040000000000000001 /* QuantumLeapUpdates */,
+				E00000050000000000000001 /* LicenseList */,
 			);
 			productName = Shiori;
 			productReference = 300000010000000000000001 /* Shiori.app */;
@@ -178,6 +181,7 @@
 			packageReferences = (
 				F00000010000000000000001 /* XCLocalSwiftPackageReference "Packages/ShioriCore" */,
 				F00000020000000000000001 /* XCRemoteSwiftPackageReference "QuantumLeap" */,
+				F00000030000000000000001 /* XCRemoteSwiftPackageReference "LicenseList" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 700000020000000000000001 /* Products */;
@@ -395,6 +399,14 @@
 				minimumVersion = 1.0.1;
 			};
 		};
+		F00000030000000000000001 /* XCRemoteSwiftPackageReference "LicenseList" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/cybozu/LicenseList.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.5.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -417,6 +429,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = F00000020000000000000001 /* XCRemoteSwiftPackageReference "QuantumLeap" */;
 			productName = QuantumLeapUpdates;
+		};
+		E00000050000000000000001 /* LicenseList */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F00000030000000000000001 /* XCRemoteSwiftPackageReference "LicenseList" */;
+			productName = LicenseList;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

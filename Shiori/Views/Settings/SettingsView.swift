@@ -1,3 +1,4 @@
+import LicenseList
 import QuantumLeap
 import ShioriCore
 import SwiftUI
@@ -251,14 +252,16 @@ struct SettingsView: View {
                     Text("ストレージ").textCase(nil)
                 }
 
-                QuantumLeap.Support()
-                    .shioriCardRow(appearance)
-
-                QuantumLeap.Policy()
-                    .shioriCardRow(appearance)
-
-                QuantumLeap.Version()
-                    .shioriCardRow(appearance)
+                QuantumLeap.Version {
+                    NavigationLink {
+                        LicenseListView()
+                            .licenseViewStyle(.withRepositoryAnchorLink)
+                            .navigationTitle("ライセンス")
+                    } label: {
+                        Label("ライセンス", systemImage: "scroll")
+                    }
+                }
+                .shioriCardRow(appearance)
             }
             .navigationTitle("設定")
             .shioriScreenStyle(appearance)
