@@ -15,7 +15,9 @@ struct SettingsView: View {
     @State private var showingPasscodeSetup = false
     @State private var showingSignOutConfirm = false
     @State private var showingClearCacheConfirm = false
-    @State private var cacheClearedNotice = false
+    @State private var toastMessage: String?
+    @State private var toastIsError = false
+    @State private var toastDismissTask: Task<Void, Never>?
 
     private var appearance: ShelfAppearance {
         libraryStore.settings.shelfAppearance
@@ -97,10 +99,6 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("Jellyfin")
-                } footer: {
-                    if jellyfinClient.session != nil, let msg = libraryStore.lastSyncMessage {
-                        Text(msg)
-                    }
                 }
 
                 // 2. Bookshelf Appearance & Layout
@@ -243,15 +241,7 @@ struct SettingsView: View {
                     Button {
                         showingClearCacheConfirm = true
                     } label: {
-                        HStack {
-                            settingsLabel("キャッシュ削除", systemImage: "trash")
-                            Spacer()
-                            if cacheClearedNotice {
-                                Text("削除済み")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                        settingsLabel("キャッシュ削除", systemImage: "trash")
                     }
                     .shioriCardRow(appearance)
                 } header: {
@@ -287,6 +277,31 @@ struct SettingsView: View {
             .onChange(of: libraryStore.settings) { _, _ in
                 libraryStore.saveState()
             }
+            .onChange(of: libraryStore.isSyncingJellyfin) { wasSyncing, isSyncing in
+                if wasSyncing && !isSyncing, let msg = libraryStore.lastSyncMessage {
+                    let isError = msg.contains("エラー") || msg.localizedCaseInsensitiveContains("error")
+                    showToast(msg, isError: isError)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let toastMessage {
+                    HStack(spacing: 8) {
+                        Image(systemName: toastIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                            .foregroundStyle(toastIsError ? Color.orange : Color.green)
+                        Text(toastMessage)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial, in: Capsule())
+                    .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+                    .padding(.bottom, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .allowsHitTesting(false)
+                }
+            }
             .sheet(isPresented: $showingConnectionSheet) {
                 ServerConnectionView()
             }
@@ -306,9 +321,26 @@ struct SettingsView: View {
                     CoverImageCache.shared.clearAll()
                     ImageProcessor.shared.clearCache()
                     EPUBParser.clearDocumentCache()
-                    cacheClearedNotice = true
+                    showToast(String(localized: "キャッシュを削除しました"))
                 }
                 Button("キャンセル", role: .cancel) {}
+            }
+        }
+    }
+
+    private func showToast(_ message: String, isError: Bool = false) {
+        toastDismissTask?.cancel()
+        toastIsError = isError
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+            toastMessage = message
+        }
+        toastDismissTask = Task {
+            try? await Task.sleep(for: .seconds(2.2))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    toastMessage = nil
+                }
             }
         }
     }
