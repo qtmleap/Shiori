@@ -1,168 +1,167 @@
 import ShioriCore
 import SwiftUI
 
-/// Quick Connect-first Jellyfin connection sheet.
+/// Jellyfin connection sheet with segmented Quick Connect / Password tabs and bottom primary CTA outside Form.
 struct ServerConnectionView: View {
     @EnvironmentObject private var jellyfinClient: JellyfinClient
     @EnvironmentObject private var libraryStore: LibraryStore
     @Environment(\.dismiss) private var dismiss
 
+    enum AuthMethod: String, CaseIterable, Identifiable {
+        case quickConnect = "Quick Connect"
+        case password = "パスワード"
+
+        var id: String { rawValue }
+        var title: LocalizedStringKey { LocalizedStringKey(rawValue) }
+    }
+
+    @State private var authMethod: AuthMethod = .quickConnect
     @State private var serverURLInput: String = ""
-    @State private var serverName: String?
     @State private var quickConnectCode: String?
     @State private var isLoading = false
     @State private var isPolling = false
-    @State private var pollingTask: Task<Void, Never>?
     @State private var errorMessage: String?
     @State private var copiedToast = false
 
-    @State private var showPasswordFallback = false
-    @State private var probedURL: String?
-    @State private var probedInfo: JellyfinPublicInfo?
     @State private var username = ""
     @State private var password = ""
+    @State private var pollingTask: Task<Void, Never>?
 
     private var appearance: ShelfAppearance {
         libraryStore.settings.shelfAppearance
     }
 
+    private var hasServerURL: Bool {
+        !serverURLInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var canSubmit: Bool {
+        guard !isLoading && hasServerURL else { return false }
+        switch authMethod {
+        case .quickConnect:
+            return true
+        case .password:
+            return !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    HStack {
-                        Spacer()
-                        JellyfinLogoView(size: 46, showWordmark: true)
-                        Spacer()
-                    }
-                    .padding(.vertical, 6)
-                    .listRowBackground(Color.clear)
-                }
+            VStack(spacing: 0) {
+                VStack(spacing: 14) {
+                    JellyfinLogoView(size: 40, showWordmark: true)
 
-                Section("サーバー URL") {
-                    TextField(
-                        "",
-                        text: $serverURLInput,
-                        prompt: Text(verbatim: "http://192.168.1.10:8096").foregroundStyle(.secondary)
-                    )
+                    Picker("認証方式", selection: $authMethod) {
+                        ForEach(AuthMethod.allCases) { method in
+                            Text(method.title).tag(method)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+
+                Form {
+                    Section("サーバー URL") {
+                        TextField(
+                            "",
+                            text: $serverURLInput,
+                            prompt: Text(verbatim: "http://192.168.1.10:8096").foregroundStyle(.secondary)
+                        )
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .foregroundStyle(.primary)
                         .onSubmit {
-                            Task { await connectWithQuickConnect() }
+                            if authMethod == .quickConnect {
+                                Task { await connectWithQuickConnect() }
+                            }
                         }
                         .shioriCardRow(appearance)
-
-                    Button {
-                        Task { await connectWithQuickConnect() }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            if isLoading {
-                                ProgressView()
-                                    .tint(.white)
-                            } else {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "bolt.shield.fill")
-                                    Text("Quick Connect で接続")
-                                }
-                                .font(.headline)
-                                .foregroundStyle(.white)
-                            }
-                            Spacer()
-                        }
-                        .padding(.vertical, 4)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(isLoading || serverURLInput.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
-                    .shioriCardRow(appearance)
-                }
 
-                if let code = quickConnectCode {
-                    Section(serverName ?? "Quick Connect") {
-                        VStack(spacing: 12) {
-                            Text("Jellyfin でコードを承認")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
+                    if authMethod == .quickConnect {
+                        if let code = quickConnectCode {
+                            Section("Quick Connect") {
+                                VStack(spacing: 10) {
+                                    Text("Jellyfin でコードを承認")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.secondary)
 
-                            Text(formatCode(code))
-                                .font(.system(size: 40, weight: .bold, design: .monospaced))
-                                .tracking(4)
-                                .foregroundStyle(Color.accentColor)
-                                .padding(.vertical, 10)
-                                .frame(maxWidth: .infinity)
-                                .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                                    Text(formatCode(code))
+                                        .font(.system(size: 40, weight: .bold, design: .monospaced))
+                                        .tracking(4)
+                                        .foregroundStyle(Color.accentColor)
+                                        .padding(.vertical, 10)
+                                        .frame(maxWidth: .infinity)
+                                        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
 
-                            HStack(spacing: 12) {
+                                    if isPolling {
+                                        HStack(spacing: 8) {
+                                            ProgressView()
+                                                .controlSize(.small)
+                                            Text("承認待ち…")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                                .padding(.vertical, 6)
+                                .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+                                .shioriCardRow(appearance)
+
                                 Button {
                                     UIPasteboard.general.string = code
                                     copiedToast = true
                                 } label: {
-                                    Label(copiedToast ? String(localized: "コピー済") : String(localized: "コピー"), systemImage: "doc.on.doc")
+                                    Label(
+                                        copiedToast ? String(localized: "コピー済") : String(localized: "コピー"),
+                                        systemImage: copiedToast ? "checkmark" : "doc.on.doc"
+                                    )
                                 }
-                                .buttonStyle(.bordered)
+                                .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+                                .shioriCardRow(appearance)
 
-                                Button("再発行") {
+                                Button {
                                     Task { await connectWithQuickConnect() }
+                                } label: {
+                                    Label("再発行", systemImage: "arrow.clockwise")
                                 }
-                                .buttonStyle(.bordered)
-                            }
-
-                            if isPolling {
-                                HStack(spacing: 8) {
-                                    ProgressView()
-                                        .controlSize(.small)
-                                    Text("承認待ち…")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
+                                .shioriCardRow(appearance)
                             }
                         }
-                        .padding(.vertical, 6)
-                        .shioriCardRow(appearance)
+                    } else {
+                        Section("アカウント") {
+                            TextField("ユーザー名", text: $username)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .shioriCardRow(appearance)
+
+                            SecureField("パスワード", text: $password)
+                                .onSubmit {
+                                    if canSubmit {
+                                        Task { await loginWithPassword() }
+                                    }
+                                }
+                                .shioriCardRow(appearance)
+                        }
+                    }
+
+                    if let errorMessage, authMethod == .quickConnect && quickConnectCode != nil {
+                        Section {
+                            Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.red)
+                                .font(.caption)
+                                .shioriCardRow(appearance)
+                        }
                     }
                 }
-
-                if let errorMessage {
-                    Section {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
-                            .font(.caption)
-                            .shioriCardRow(appearance)
-                    }
-                }
-
-                if showPasswordFallback {
-                    Section("パスワードログイン") {
-                        TextField("ユーザー名", text: $username)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .shioriCardRow(appearance)
-                        SecureField("パスワード", text: $password)
-                            .shioriCardRow(appearance)
-                        Button("ログイン") {
-                            Task { await loginWithPassword() }
-                        }
-                        .fontWeight(.semibold)
-                        .disabled(isLoading || username.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .shioriCardRow(appearance)
-                    }
-                } else {
-                    Section {
-                        Button {
-                            showPasswordFallback = true
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "key")
-                                    .foregroundStyle(.secondary)
-                                Text("パスワードでログイン")
-                                    .foregroundStyle(.primary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .shioriCardRow(appearance)
+                .scrollContentBackground(.hidden)
+                .scrollDismissesKeyboard(.interactively)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if authMethod == .password || quickConnectCode == nil {
+                        primaryActionBar
                     }
                 }
             }
@@ -176,6 +175,17 @@ struct ServerConnectionView: View {
                     }
                 }
             }
+            .onAppear {
+                if serverURLInput.isEmpty, let existing = jellyfinClient.session?.serverURL {
+                    serverURLInput = existing
+                }
+            }
+            .onChange(of: authMethod) { _, newValue in
+                errorMessage = nil
+                if newValue == .password {
+                    stopPolling()
+                }
+            }
             .onDisappear {
                 stopPolling()
             }
@@ -183,12 +193,62 @@ struct ServerConnectionView: View {
         .shioriSheetStyle(appearance)
     }
 
-    private func formatCode(_ code: String) -> String {
-        if code.count == 6 {
-            let mid = code.index(code.startIndex, offsetBy: 3)
-            return "\(code[..<mid]) \(code[mid...])"
+    private var primaryActionBar: some View {
+        let palette = ShioriPalette(appearance: appearance)
+        return VStack(spacing: 8) {
+            if let errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            Button {
+                Task {
+                    switch authMethod {
+                    case .quickConnect:
+                        await connectWithQuickConnect()
+                    case .password:
+                        await loginWithPassword()
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if isLoading {
+                        ProgressView()
+                            .tint(.white)
+                    } else {
+                        Image(systemName: authMethod == .quickConnect ? "bolt.shield.fill" : "person.badge.key.fill")
+                        Text(authMethod == .quickConnect ? String(localized: "Quick Connect で接続") : String(localized: "ログイン"))
+                    }
+                }
+                .font(.headline)
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 50)
+                .background(
+                    canSubmit ? Color.accentColor : Color.secondary.opacity(0.35),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+            }
+            .disabled(!canSubmit)
         }
-        return code
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 12)
+        .background(palette.backgroundBottom)
+    }
+
+    private func formatCode(_ code: String) -> String {
+        let trimmed = code.trimmingCharacters(in: .whitespaces)
+        if trimmed.count == 6 {
+            let idx = trimmed.index(trimmed.startIndex, offsetBy: 3)
+            return "\(trimmed[..<idx]) \(trimmed[idx...])"
+        }
+        return trimmed
     }
 
     private func connectWithQuickConnect() async {
@@ -196,20 +256,16 @@ struct ServerConnectionView: View {
         errorMessage = nil
         copiedToast = false
         isLoading = true
+        defer { isLoading = false }
+
         do {
             let (normalized, info) = try await jellyfinClient.fetchPublicInfo(serverURL: serverURLInput)
-            self.probedURL = normalized
-            self.probedInfo = info
-            self.serverName = info.serverName
-
+            serverURLInput = normalized
             let result = try await jellyfinClient.initiateQuickConnect(serverURL: normalized)
-            self.quickConnectCode = result.code
-            self.isLoading = false
+            quickConnectCode = result.code
             beginPolling(url: normalized, info: info, secret: result.secret)
         } catch {
-            self.isLoading = false
-            self.quickConnectCode = nil
-            self.errorMessage = error.localizedDescription
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -218,8 +274,9 @@ struct ServerConnectionView: View {
         pollingTask = Task {
             for _ in 0..<120 {
                 if Task.isCancelled { return }
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                try? await Task.sleep(for: .seconds(2))
                 if Task.isCancelled { return }
+
                 do {
                     let status = try await jellyfinClient.checkQuickConnect(serverURL: url, secret: secret)
                     if status.authenticated == true {
@@ -253,21 +310,14 @@ struct ServerConnectionView: View {
         errorMessage = nil
         isLoading = true
         defer { isLoading = false }
+
         do {
-            let url: String
-            let info: JellyfinPublicInfo
-            if let probedURL, let probedInfo {
-                url = probedURL
-                info = probedInfo
-            } else {
-                let fetched = try await jellyfinClient.fetchPublicInfo(serverURL: serverURLInput)
-                url = fetched.normalizedURL
-                info = fetched.info
-            }
+            let (normalized, info) = try await jellyfinClient.fetchPublicInfo(serverURL: serverURLInput)
+            serverURLInput = normalized
             _ = try await jellyfinClient.authenticateByName(
-                serverURL: url,
+                serverURL: normalized,
                 serverInfo: info,
-                username: username,
+                username: username.trimmingCharacters(in: .whitespaces),
                 password: password
             )
             await libraryStore.syncBooksFromJellyfin()

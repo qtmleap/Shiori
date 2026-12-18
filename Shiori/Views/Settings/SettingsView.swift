@@ -21,24 +21,32 @@ struct SettingsView: View {
         libraryStore.settings.shelfAppearance
     }
 
+    private var formattedDownloadedSize: String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowsNonnumericFormatting = false
+        return formatter.string(fromByteCount: downloadManager.totalDownloadedBytes())
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 // 1. Jellyfin
                 Section {
-                    if let session = jellyfinClient.session {
-                        HStack(spacing: 12) {
-                            JellyfinLogoView(size: 30)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(session.serverName)
-                                    .font(.subheadline.weight(.semibold))
-                                Text("\(session.username) • \(session.serverURL)")
-                                    .font(.caption)
+                    if jellyfinClient.session != nil {
+                        LabeledContent {
+                            HStack(spacing: 6) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                                Text("接続済み")
                                     .foregroundStyle(.secondary)
                             }
-                            Spacer()
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
+                        } label: {
+                            Label {
+                                Text("ステータス")
+                            } icon: {
+                                JellyfinLogoView(size: 20)
+                            }
                         }
                         .shioriCardRow(appearance)
 
@@ -55,20 +63,6 @@ struct SettingsView: View {
                         }
                         .shioriCardRow(appearance)
 
-                        if let msg = libraryStore.lastSyncMessage {
-                            Text(msg)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .shioriCardRow(appearance)
-                        }
-
-                        Button {
-                            showingConnectionSheet = true
-                        } label: {
-                            Label("サーバー変更", systemImage: "arrow.left.arrow.right")
-                        }
-                        .shioriCardRow(appearance)
-
                         Button(role: .destructive) {
                             showingSignOutConfirm = true
                         } label: {
@@ -77,24 +71,31 @@ struct SettingsView: View {
                         }
                         .shioriCardRow(appearance)
                     } else {
-                        HStack(spacing: 12) {
-                            JellyfinLogoView(size: 28)
-                            Text("ステータス")
-                            Spacer()
+                        LabeledContent {
                             Text("未接続")
                                 .foregroundStyle(.secondary)
+                        } label: {
+                            Label {
+                                Text("ステータス")
+                            } icon: {
+                                JellyfinLogoView(size: 20)
+                            }
                         }
                         .shioriCardRow(appearance)
 
                         Button {
                             showingConnectionSheet = true
                         } label: {
-                            Label("Quick Connect で接続", systemImage: "bolt.shield.fill")
+                            Label("サーバーに接続", systemImage: "link")
                         }
                         .shioriCardRow(appearance)
                     }
                 } header: {
-                    Text("Jellyfin").textCase(nil)
+                    Text("Jellyfin")
+                } footer: {
+                    if jellyfinClient.session != nil, let msg = libraryStore.lastSyncMessage {
+                        Text(msg)
+                    }
                 }
 
                 // 2. Bookshelf Appearance & Layout
@@ -116,7 +117,7 @@ struct SettingsView: View {
                     Toggle("シリーズまとめ", isOn: $libraryStore.settings.stackSeriesOnShelf)
                         .shioriCardRow(appearance)
                 } header: {
-                    Text("本棚").textCase(nil)
+                    Text("本棚")
                 }
 
                 // 3. Default Reader Settings
@@ -171,7 +172,7 @@ struct SettingsView: View {
                     Toggle("タップでページ送り", isOn: $libraryStore.settings.tapZonesEnabled)
                         .shioriCardRow(appearance)
                 } header: {
-                    Text("リーダー").textCase(nil)
+                    Text("リーダー")
                 }
 
                 // 4. Privacy & Passcode Lock
@@ -217,7 +218,7 @@ struct SettingsView: View {
                         .shioriCardRow(appearance)
                     }
                 } header: {
-                    Text("プライバシー").textCase(nil)
+                    Text("プライバシー")
                 }
 
                 // 5. Storage & Cache
@@ -228,7 +229,7 @@ struct SettingsView: View {
                         HStack {
                             Label("ダウンロード済み", systemImage: "internaldrive")
                             Spacer()
-                            Text(ByteCountFormatter.string(fromByteCount: downloadManager.totalDownloadedBytes(), countStyle: .file))
+                            Text(formattedDownloadedSize)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -249,7 +250,7 @@ struct SettingsView: View {
                     }
                     .shioriCardRow(appearance)
                 } header: {
-                    Text("ストレージ").textCase(nil)
+                    Text("ストレージ")
                 }
 
                 QuantumLeap.Version {
@@ -258,7 +259,7 @@ struct SettingsView: View {
                             .licenseViewStyle(.withRepositoryAnchorLink)
                             .navigationTitle("ライセンス")
                     } label: {
-                        Label("ライセンス", systemImage: "scroll")
+                        Text("ライセンス")
                     }
                 }
                 .shioriCardRow(appearance)

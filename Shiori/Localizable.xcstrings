@@ -354,13 +354,13 @@
         }
       }
     },
-    "全 %1$lld 巻 • 読了 %2$lld 巻": {
+    "全 %lld 巻 • 読了 %lld 巻": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld Volumes • %2$lld Read"
+            "value": "%2$lld of %1$lld read"
           }
         }
       }
@@ -696,7 +696,7 @@
         }
       }
     },
-    "%1$@・%2$lld 冊": {
+    "%@・%lld 冊": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1274,7 +1274,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Refresh"
+            "value": "New Code"
           }
         }
       }
@@ -1418,6 +1418,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Not Connected"
+          }
+        }
+      }
+    },
+    "接続済み": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected"
           }
         }
       }
@@ -2204,7 +2215,7 @@
         }
       }
     },
-    "サーバーエラー (%1$lld): %2$@": {
+    "サーバーエラー (%lld): %@": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2299,6 +2310,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Licenses"
+          }
+        }
+      }
+    },
+    "アカウント": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account"
+          }
+        }
+      }
+    },
+    "認証方式": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auth Method"
           }
         }
       }
