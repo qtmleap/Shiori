@@ -74,14 +74,6 @@ struct SettingsView: View {
                             }
                         }
                         .shioriCardRow(appearance)
-
-                        Button(role: .destructive) {
-                            showingSignOutConfirm = true
-                        } label: {
-                            settingsLabel("ログアウト", systemImage: "rectangle.portrait.and.arrow.right")
-                                .foregroundStyle(.red)
-                        }
-                        .shioriCardRow(appearance)
                     } else {
                         LabeledContent {
                             Text("未接続")
@@ -276,6 +268,19 @@ struct SettingsView: View {
                     }
                 }
                 .shioriCardRow(appearance)
+
+                if jellyfinClient.session != nil {
+                    Section {
+                        Button(role: .destructive) {
+                            showingSignOutConfirm = true
+                        } label: {
+                            Text("ログアウト")
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .shioriCardRow(appearance)
+                    }
+                }
             }
             .navigationTitle("設定")
             .shioriScreenStyle(appearance)
