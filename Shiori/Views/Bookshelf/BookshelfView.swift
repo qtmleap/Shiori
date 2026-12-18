@@ -784,9 +784,15 @@ private struct ContinueReadingCard: View {
     let palette: ShioriPalette
     let onTap: () -> Void
 
+    @Environment(\.readerTransition) private var readerTransition
+
     var body: some View {
+        let sourceID = "continue-\(book.id)"
         BookStateReader(book: book) { reading, download in
-            Button(action: onTap) {
+            Button {
+                readerTransition?.markSource(sourceID)
+                onTap()
+            } label: {
                 HStack(spacing: 14) {
                     BookCoverView(
                         book: book,
@@ -794,6 +800,7 @@ private struct ContinueReadingCard: View {
                         downloadProgress: download
                     )
                     .frame(width: isRegularWidth ? 60 : 52)
+                    .shioriReaderZoomSource(id: sourceID)
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text(book.displayTitle)
@@ -841,7 +848,10 @@ private struct ShelfListRow: View {
     let onTap: () -> Void
     let onShowDetail: () -> Void
 
+    @Environment(\.readerTransition) private var readerTransition
+
     var body: some View {
+        let sourceID = "list-\(book.id)"
         BookStateReader(book: book) { reading, download in
             HStack(spacing: 12) {
                 BookCoverView(
@@ -850,6 +860,7 @@ private struct ShelfListRow: View {
                     downloadProgress: download
                 )
                 .frame(width: 52)
+                .shioriReaderZoomSource(id: sourceID)
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 4) {
@@ -876,7 +887,10 @@ private struct ShelfListRow: View {
             }
             .padding(10)
             .background(palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .onTapGesture { onTap() }
+            .onTapGesture {
+                readerTransition?.markSource(sourceID)
+                onTap()
+            }
         }
     }
 }
@@ -908,8 +922,10 @@ private struct ShelfBookTile: View {
     let onShowDetail: () -> Void
 
     @Environment(LibraryStore.self) private var libraryStore
+    @Environment(\.readerTransition) private var readerTransition
 
     var body: some View {
+        let sourceID = "shelf-\(book.id)"
         BookStateReader(book: book) { reading, download in
             VStack(alignment: .leading, spacing: 6) {
                 BookCoverView(
@@ -917,7 +933,11 @@ private struct ShelfBookTile: View {
                     readingState: reading,
                     downloadProgress: download
                 )
-                .onTapGesture { onTap() }
+                .shioriReaderZoomSource(id: sourceID)
+                .onTapGesture {
+                    readerTransition?.markSource(sourceID)
+                    onTap()
+                }
                 .contextMenu {
                     BookContextMenuItems(
                         book: book,
@@ -1047,7 +1067,10 @@ private struct CategoryBookTile: View {
     let palette: ShioriPalette
     let onTap: () -> Void
 
+    @Environment(\.readerTransition) private var readerTransition
+
     var body: some View {
+        let sourceID = "category-\(book.id)"
         BookStateReader(book: book) { reading, download in
             VStack(alignment: .leading, spacing: 6) {
                 BookCoverView(
@@ -1055,7 +1078,11 @@ private struct CategoryBookTile: View {
                     readingState: reading,
                     downloadProgress: download
                 )
-                .onTapGesture { onTap() }
+                .shioriReaderZoomSource(id: sourceID)
+                .onTapGesture {
+                    readerTransition?.markSource(sourceID)
+                    onTap()
+                }
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(book.displayTitle)

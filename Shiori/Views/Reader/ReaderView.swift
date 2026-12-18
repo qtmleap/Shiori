@@ -6,6 +6,13 @@ struct ReaderLaunchRequest: Identifiable, Hashable {
     let id = UUID()
     let book: MangaItem
     let initialPage: Int?
+    let sourceID: String
+
+    init(book: MangaItem, initialPage: Int?, sourceID: String = "") {
+        self.book = book
+        self.initialPage = initialPage
+        self.sourceID = sourceID.isEmpty ? "book-\(book.id)" : sourceID
+    }
 }
 
 /// Holds the live UIKit page controller without participating in SwiftUI invalidation.
@@ -136,7 +143,7 @@ struct ReaderView: View {
                                 }
                                 .padding(.trailing, 20)
                             }
-                            .padding(.top, showHUD ? 60 : 0)
+                            .padding(.top, showHUD ? (settings.interactionMode == .books ? 104 : 60) : 0)
                             Spacer()
                         }
                         .ignoresSafeArea(edges: showHUD ? [] : .top)
@@ -396,14 +403,25 @@ struct ReaderView: View {
         }
     }
 
-    // MARK: - HUD Overlay (44x44pt hit targets; light-weight sub-views receive plain values)
+    // MARK: - HUD Overlay (44x44pt hit targets; mode-matched visual style for Books / Kindle / iBunkoS)
 
     private func hudOverlay(document: EPUBDocument?, bookmark: ShioriBookmark?) -> some View {
         let s = settings
+        let displayedPage = isScrubbing ? scrubPreviewPage : currentPage
+        let pageCount = document?.pageCount ?? 0
+        let liveSlotLabel: String = {
+            if isScrubbing, pageCount > 0 {
+                return "\(scrubPreviewPage + 1) / \(pageCount)"
+            }
+            return currentSlot?.label(totalPages: pageCount) ?? "\(currentPage + 1) / \(max(pageCount, 1))"
+        }()
+
         return VStack(spacing: 0) {
             ReaderTopBar(
                 title: book.displayTitle,
                 chapter: document?.chapterTitle(forPage: currentPage),
+                slotLabel: pageCount > 0 ? liveSlotLabel : nil,
+                interactionMode: s.interactionMode,
                 isRegularWidth: isRegularWidth,
                 darkBackground: s.backgroundBrightnessDark,
                 isDoublePageActive: isDoublePageActive,
@@ -415,6 +433,9 @@ struct ReaderView: View {
                 onBack: {
                     flushProgressSave()
                     dismiss()
+                },
+                onShowThumbnails: {
+                    showingThumbnailsSheet = true
                 },
                 onToggleSpreadShift: {
                     spreadShift.toggle()
@@ -458,23 +479,39 @@ struct ReaderView: View {
             Spacer()
 
             if let doc = document {
-                ReaderBottomBar(
-                    pageCount: doc.pageCount,
-                    direction: direction,
-                    // The slider shows the scrub target while dragging, the real page otherwise (no mirrored @State).
-                    displayedPage: isScrubbing ? scrubPreviewPage : currentPage,
-                    slotLabel: currentSlot?.label(totalPages: doc.pageCount) ?? "\(currentPage + 1) / \(doc.pageCount)",
-                    currentPage: currentPage,
-                    interactionMode: s.interactionMode,
-                    isRegularWidth: isRegularWidth,
-                    darkBackground: s.backgroundBrightnessDark,
-                    marginCropOn: s.marginCropEnabled,
-                    bookId: book.id,
-                    onScrubChanged: { target in scrubChanged(to: target, in: doc) },
-                    onScrubEditing: { editing in scrubEditing(editing, in: doc) },
-                    onShowThumbnails: { showingThumbnailsSheet = true },
-                    onToggleMarginCrop: toggleMarginCrop
-                )
+                if s.interactionMode == .books {
+                    BooksThumbnailScrubberPill(
+                        document: doc,
+                        direction: direction,
+                        displayedPage: displayedPage,
+                        isRegularWidth: isRegularWidth,
+                        darkBackground: s.backgroundBrightnessDark,
+                        bookId: book.id,
+                        onScrubChanged: { target in scrubChanged(to: target, in: doc) },
+                        onScrubEditing: { editing in scrubEditing(editing, in: doc) }
+                    )
+                } else {
+                    ReaderBottomBar(
+                        pageCount: doc.pageCount,
+                        direction: direction,
+                        // The slider shows the scrub target while dragging, the real page otherwise (no mirrored @State).
+                        displayedPage: displayedPage,
+                        slotLabel: liveSlotLabel,
+                        currentPage: currentPage,
+                        interactionMode: s.interactionMode,
+                        isRegularWidth: isRegularWidth,
+                        darkBackground: s.backgroundBrightnessDark,
+                        loupeModeActive: loupeModeActive,
+                        bookId: book.id,
+                        onScrubChanged: { target in scrubChanged(to: target, in: doc) },
+                        onScrubEditing: { editing in scrubEditing(editing, in: doc) },
+                        onShowThumbnails: { showingThumbnailsSheet = true },
+                        onToggleLoupe: {
+                            loupeModeActive.toggle()
+                            if !loupeModeActive { loupe.end() }
+                        }
+                    )
+                }
             }
         }
         .foregroundStyle(.primary)
@@ -759,6 +796,8 @@ private struct HUDIconButton: View {
 private struct ReaderTopBar<PopoverContent: View>: View {
     let title: String
     let chapter: String?
+    let slotLabel: String?
+    let interactionMode: ReaderInteractionMode
     let isRegularWidth: Bool
     let darkBackground: Bool
     let isDoublePageActive: Bool
@@ -768,12 +807,170 @@ private struct ReaderTopBar<PopoverContent: View>: View {
     let hasBookmark: Bool
     @Binding var showingSettings: Bool
     let onBack: () -> Void
+    let onShowThumbnails: () -> Void
     let onToggleSpreadShift: () -> Void
     let onToggleLoupe: () -> Void
     let onBookmark: () -> Void
     @ViewBuilder let popoverContent: () -> PopoverContent
 
     var body: some View {
+        switch interactionMode {
+        case .books:
+            booksFloatingTopBar
+        case .kindle:
+            kindleTopBar
+        case .iBunkoS:
+            iBunkoTopBar
+        }
+    }
+
+    // MARK: Apple Books style — floating Liquid Glass capsule clusters + trailing page badge
+
+    private var booksFloatingTopBar: some View {
+        VStack(alignment: .trailing, spacing: 10) {
+            HStack(spacing: 12) {
+                // Left floating capsule: Back + Pages/TOC
+                HStack(spacing: 2) {
+                    glassCapsuleIcon(systemName: "chevron.left", label: "戻る", action: onBack)
+                    glassCapsuleIcon(systemName: "list.bullet", label: "ページ一覧", action: onShowThumbnails)
+                }
+                .padding(.horizontal, 4)
+                .shioriGlassCapsule(darkBackground: darkBackground)
+
+                Spacer(minLength: 8)
+
+                // Right floating capsule: [Spread Offset] + AA (Settings) + Magnifying Glass (Loupe) + Bookmark
+                HStack(spacing: 2) {
+                    if isDoublePageActive {
+                        glassCapsuleIcon(
+                            systemName: "rectangle.2.swap",
+                            isActive: spreadShift,
+                            label: "見開きズレ補正",
+                            action: onToggleSpreadShift
+                        )
+                        .help("見開きズレ補正")
+                    }
+
+                    glassCapsuleIcon(systemName: "textformat.size", label: "リーダー設定") {
+                        showingSettings = true
+                    }
+                    .popover(isPresented: Binding(
+                        get: { showingSettings && isRegularWidth },
+                        set: { showingSettings = $0 }
+                    ), arrowEdge: .top) {
+                        popoverContent()
+                    }
+
+                    glassCapsuleIcon(
+                        systemName: "magnifyingglass",
+                        isActive: loupeModeActive,
+                        label: "ルーペ",
+                        action: onToggleLoupe
+                    )
+
+                    glassCapsuleIcon(
+                        systemName: hasBookmark ? "bookmark.fill" : "bookmark",
+                        tint: bookmarkColor,
+                        label: "しおり",
+                        action: onBookmark
+                    )
+                }
+                .padding(.horizontal, 4)
+                .shioriGlassCapsule(darkBackground: darkBackground)
+            }
+
+            if let slotLabel {
+                Text(slotLabel)
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(darkBackground ? Color.white.opacity(0.78) : Color.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(
+                        darkBackground
+                            ? AnyShapeStyle(Color(white: 0.16).opacity(0.88))
+                            : AnyShapeStyle(.ultraThinMaterial),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    )
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+    }
+
+    private func glassCapsuleIcon(
+        systemName: String,
+        isActive: Bool = false,
+        tint: Color? = nil,
+        label: LocalizedStringKey,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(isActive ? Color.accentColor : (tint ?? .primary))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+    }
+
+    // MARK: Kindle style — minimal translucent bar with Aa & Bookmark
+
+    private var kindleTopBar: some View {
+        HStack(spacing: 4) {
+            HUDIconButton(systemName: "chevron.left", label: "戻る", action: onBack)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                if let chapter {
+                    Text(chapter)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            if isDoublePageActive {
+                HUDIconButton(
+                    systemName: "rectangle.2.swap",
+                    isActive: spreadShift,
+                    label: "見開きズレ補正",
+                    action: onToggleSpreadShift
+                )
+                .help("見開きズレ補正")
+            }
+
+            HUDIconButton(systemName: "textformat.size", label: "リーダー設定") {
+                showingSettings = true
+            }
+            .popover(isPresented: Binding(
+                get: { showingSettings && isRegularWidth },
+                set: { showingSettings = $0 }
+            ), arrowEdge: .top) {
+                popoverContent()
+            }
+
+            HUDIconButton(
+                systemName: hasBookmark ? "bookmark.fill" : "bookmark",
+                tint: bookmarkColor,
+                label: "しおり",
+                action: onBookmark
+            )
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background {
+            barBackground
+        }
+    }
+
+    // MARK: iBunkoS style — classic full-featured Japanese reader top bar
+
+    private var iBunkoTopBar: some View {
         HStack(spacing: 4) {
             HUDIconButton(systemName: "chevron.left", label: "戻る", action: onBack)
 
@@ -828,15 +1025,160 @@ private struct ReaderTopBar<PopoverContent: View>: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background {
-            if isRegularWidth {
-                (darkBackground ? Color(white: 0.10).opacity(0.95) : Color(uiColor: .systemBackground).opacity(0.96))
-                    .ignoresSafeArea(edges: .top)
-            } else {
-                Rectangle().fill(.ultraThinMaterial)
-            }
+            barBackground
+        }
+    }
+
+    @ViewBuilder
+    private var barBackground: some View {
+        if isRegularWidth {
+            (darkBackground ? Color(white: 0.10).opacity(0.95) : Color(uiColor: .systemBackground).opacity(0.96))
+                .ignoresSafeArea(edges: .top)
+        } else {
+            Rectangle().fill(.ultraThinMaterial)
         }
     }
 }
+
+// MARK: - Apple Books Floating Thumbnail Filmstrip Scrubber Pill
+
+private struct BooksThumbnailScrubberPill: View {
+    let document: EPUBDocument
+    let direction: ReadingDirection
+    let displayedPage: Int
+    let isRegularWidth: Bool
+    let darkBackground: Bool
+    let bookId: String
+    let onScrubChanged: (Int) -> Void
+    let onScrubEditing: (Bool) -> Void
+
+    @Environment(LibraryStore.self) private var libraryStore
+    @State private var isDragging = false
+
+    private var pageCount: Int { max(document.pageCount, 1) }
+
+    private var sampleCount: Int {
+        min(pageCount, isRegularWidth ? 14 : 9)
+    }
+
+    /// Evenly-spaced sample page indices in visual left-to-right order (RTL places page 0 on the right).
+    private var samplePages: [Int] {
+        let count = sampleCount
+        guard count > 1 else { return [0] }
+        let ascending = (0..<count).map { slot in
+            Int((Double(slot) / Double(count - 1) * Double(pageCount - 1)).rounded())
+        }
+        return direction == .rtl ? ascending.reversed() : ascending
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let stripWidth = max(geo.size.width, 1)
+            let ratio = pageCount > 1 ? CGFloat(displayedPage) / CGFloat(pageCount - 1) : 0
+            let visualRatio = direction == .rtl ? (1.0 - ratio) : ratio
+            let lensWidth = max(22, min(36, stripWidth / CGFloat(max(sampleCount, 1))))
+            let usableTravel = max(0, stripWidth - lensWidth)
+            let lensX = visualRatio * usableTravel + lensWidth / 2
+
+            ZStack(alignment: .leading) {
+                // Miniature page filmstrip
+                HStack(spacing: 2) {
+                    ForEach(Array(samplePages.enumerated()), id: \.offset) { _, pageIndex in
+                        BooksFilmstripThumb(document: document, pageIndex: pageIndex, darkBackground: darkBackground)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+
+                // Bookmark markers along top edge of filmstrip
+                let marks = libraryStore.readingState.bookmarks(forBookId: bookId)
+                if !marks.isEmpty && pageCount > 1 {
+                    ForEach(marks) { mark in
+                        let markRatio = CGFloat(mark.pageIndex) / CGFloat(pageCount - 1)
+                        let markVisual = direction == .rtl ? (1.0 - markRatio) : markRatio
+                        Circle()
+                            .fill(mark.ribbonColor.color)
+                            .frame(width: 6, height: 6)
+                            .overlay(Circle().stroke(.white.opacity(0.9), lineWidth: 1))
+                            .position(x: markVisual * stripWidth, y: 2)
+                    }
+                    .allowsHitTesting(false)
+                }
+
+                // Current position translucent frame
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(.white.opacity(isDragging ? 0.30 : 0.18))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(.white.opacity(0.92), lineWidth: 1.5)
+                    )
+                    .frame(width: lensWidth, height: geo.size.height + 4)
+                    .position(x: lensX, y: geo.size.height / 2)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let target = pageIndex(forX: value.location.x, width: stripWidth)
+                        if !isDragging {
+                            isDragging = true
+                            onScrubEditing(true)
+                        }
+                        onScrubChanged(target)
+                    }
+                    .onEnded { value in
+                        let target = pageIndex(forX: value.location.x, width: stripWidth)
+                        onScrubChanged(target)
+                        isDragging = false
+                        onScrubEditing(false)
+                    }
+            )
+        }
+        .frame(height: 36)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 9)
+        .shioriGlassCapsule(darkBackground: darkBackground)
+        .frame(maxWidth: isRegularWidth ? 540 : .infinity)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 10)
+    }
+
+    private func pageIndex(forX x: CGFloat, width: CGFloat) -> Int {
+        guard pageCount > 1 else { return 0 }
+        let clamped = min(max(x / max(width, 1), 0), 1)
+        let logical = direction == .rtl ? (1.0 - clamped) : clamped
+        return min(max(Int((logical * CGFloat(pageCount - 1)).rounded()), 0), pageCount - 1)
+    }
+}
+
+private struct BooksFilmstripThumb: View {
+    let document: EPUBDocument
+    let pageIndex: Int
+    let darkBackground: Bool
+
+    @State private var thumb: UIImage?
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(darkBackground ? Color.white.opacity(0.10) : Color.black.opacity(0.08))
+            if let thumb {
+                Image(uiImage: thumb)
+                    .resizable()
+                    .scaledToFill()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .task(id: pageIndex) {
+            let loaded = await document.loadThumbnail(at: pageIndex, maxDimension: 96)
+            guard !Task.isCancelled else { return }
+            thumb = loaded
+        }
+    }
+}
+
+// MARK: - Kindle & iBunkoS Bottom Bar (no redundant Trim Margins button)
 
 private struct ReaderBottomBar: View {
     let pageCount: Int
@@ -847,94 +1189,95 @@ private struct ReaderBottomBar: View {
     let interactionMode: ReaderInteractionMode
     let isRegularWidth: Bool
     let darkBackground: Bool
-    let marginCropOn: Bool
+    let loupeModeActive: Bool
     let bookId: String
     let onScrubChanged: (Int) -> Void
     let onScrubEditing: (Bool) -> Void
     let onShowThumbnails: () -> Void
-    let onToggleMarginCrop: () -> Void
+    let onToggleLoupe: () -> Void
 
     @Environment(LibraryStore.self) private var libraryStore
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                Text(direction == .rtl ? "\(pageCount)" : "1")
-                    .font(.caption.monospacedDigit().weight(.medium))
-                    .foregroundStyle(.secondary)
+        VStack(spacing: 8) {
+            if interactionMode == .kindle {
+                HStack(spacing: 8) {
+                    HUDIconButton(systemName: "list.bullet", label: "ページ一覧", action: onShowThumbnails)
 
-                ZStack {
-                    bookmarkDots
-                    Slider(
-                        value: Binding(
-                            get: { Double(displayedPage) },
-                            set: { onScrubChanged(Int($0.rounded())) }
-                        ),
-                        in: 0...Double(max(pageCount - 1, 1)),
-                        step: 1,
-                        onEditingChanged: onScrubEditing
+                    sliderRow
+
+                    HUDIconButton(
+                        systemName: "plus.magnifyingglass",
+                        isActive: loupeModeActive,
+                        label: "ルーペ",
+                        action: onToggleLoupe
                     )
-                    .tint(Color.accentColor)
-                    .environment(\.layoutDirection, direction == .rtl ? .rightToLeft : .leftToRight)
                 }
-                .frame(height: 36)
-
-                Text(direction == .rtl ? "1" : "\(pageCount)")
-                    .font(.caption.monospacedDigit().weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack {
-                Button(action: onShowThumbnails) {
-                    Label("ページ一覧", systemImage: "square.grid.3x3")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(.regularMaterial, in: Capsule())
-                }
-                .foregroundStyle(.primary)
-
-                Spacer()
 
                 let pct = pageCount > 0 ? Int((Double(currentPage + 1) / Double(pageCount) * 100).rounded()) : 0
-                Text(interactionMode == .kindle ? "\(slotLabel)  •  \(pct)%" : slotLabel)
-                    .font(.caption.monospacedDigit().weight(.bold))
+                Text("P.\(slotLabel)  •  \(pct)%")
+                    .font(.caption.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(.secondary)
+            } else {
+                sliderRow
 
-                Spacer()
+                ZStack {
+                    HStack {
+                        Button(action: onShowThumbnails) {
+                            Label("ページ一覧", systemImage: "square.grid.3x3")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(.regularMaterial, in: Capsule())
+                        }
+                        .foregroundStyle(.primary)
 
-                Button(action: onToggleMarginCrop) {
-                    Label("余白カット", systemImage: "crop")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(
-                            marginCropOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.regularMaterial),
-                            in: Capsule()
-                        )
+                        Spacer()
+                    }
+
+                    Text(slotLabel)
+                        .font(.caption.monospacedDigit().weight(.bold))
                 }
-                .foregroundStyle(marginCropOn ? .white : .primary)
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background {
             if isRegularWidth {
-                RoundedRectangle(
-                    cornerRadius: interactionMode == .books ? 22 : 0,
-                    style: .continuous
-                )
-                .fill(darkBackground ? Color(white: 0.10).opacity(0.95) : Color(uiColor: .systemBackground).opacity(0.96))
-                .ignoresSafeArea(edges: interactionMode == .books ? [] : .bottom)
+                (darkBackground ? Color(white: 0.10).opacity(0.95) : Color(uiColor: .systemBackground).opacity(0.96))
+                    .ignoresSafeArea(edges: .bottom)
             } else {
-                RoundedRectangle(
-                    cornerRadius: interactionMode == .books ? 22 : 0,
-                    style: .continuous
-                )
-                .fill(.ultraThinMaterial)
+                Rectangle().fill(.ultraThinMaterial)
             }
         }
-        .padding(.horizontal, interactionMode == .books ? 12 : 0)
-        .padding(.bottom, interactionMode == .books ? 6 : 0)
+    }
+
+    private var sliderRow: some View {
+        HStack(spacing: 10) {
+            Text(direction == .rtl ? "\(pageCount)" : "1")
+                .font(.caption.monospacedDigit().weight(.medium))
+                .foregroundStyle(.secondary)
+
+            ZStack {
+                bookmarkDots
+                Slider(
+                    value: Binding(
+                        get: { Double(displayedPage) },
+                        set: { onScrubChanged(Int($0.rounded())) }
+                    ),
+                    in: 0...Double(max(pageCount - 1, 1)),
+                    step: 1,
+                    onEditingChanged: onScrubEditing
+                )
+                .tint(Color.accentColor)
+                .environment(\.layoutDirection, direction == .rtl ? .rightToLeft : .leftToRight)
+            }
+            .frame(height: 36)
+
+            Text(direction == .rtl ? "1" : "\(pageCount)")
+                .font(.caption.monospacedDigit().weight(.medium))
+                .foregroundStyle(.secondary)
+        }
     }
 
     /// Bookmark position dots aligned to the actual UISlider thumb travel range (inset 14pt).

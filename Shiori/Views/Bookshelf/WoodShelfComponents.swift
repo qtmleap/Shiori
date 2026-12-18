@@ -382,12 +382,15 @@ struct CaptionedBookTile: View {
     var showCloudBadge: Bool = true
     var captionHeight: CGFloat? = nil
     var showsContextMenu: Bool = false
+    var zoomSourcePrefix: String = "tile"
     let onTap: () -> Void
     var onShowDetail: () -> Void = {}
 
     @Environment(LibraryStore.self) private var libraryStore
+    @Environment(\.readerTransition) private var readerTransition
 
     var body: some View {
+        let sourceID = "\(zoomSourcePrefix)-\(book.id)"
         BookStateReader(book: book) { reading, download in
             VStack(alignment: .leading, spacing: 6) {
                 let cover = BookCoverView(
@@ -396,7 +399,11 @@ struct CaptionedBookTile: View {
                     downloadProgress: download,
                     showCloudBadge: showCloudBadge
                 )
-                .onTapGesture { onTap() }
+                .shioriReaderZoomSource(id: sourceID)
+                .onTapGesture {
+                    readerTransition?.markSource(sourceID)
+                    onTap()
+                }
 
                 if showsContextMenu {
                     cover.contextMenu {

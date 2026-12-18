@@ -242,6 +242,7 @@ struct DiscoverView: View {
                 showCloudBadge: false,
                 captionHeight: 18,
                 showsContextMenu: true,
+                zoomSourcePrefix: "discover",
                 onTap: { handleTap(book) },
                 onShowDetail: { detailBook = libraryStore.live(book) }
             )
@@ -623,6 +624,7 @@ struct TitlesDirectoryView: View {
                             book: book,
                             caption: book.displayTitle,
                             palette: palette,
+                            zoomSourcePrefix: "titles",
                             onTap: { handleTap(book) }
                         )
                     }
@@ -728,6 +730,7 @@ struct DiscoverSeriesGridView: View {
                             book: book,
                             caption: book.displayTitle,
                             palette: palette,
+                            zoomSourcePrefix: "discovergrid",
                             onTap: { handleTap(book) }
                         )
                     }

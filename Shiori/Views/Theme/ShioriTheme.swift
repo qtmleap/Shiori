@@ -171,3 +171,100 @@ private struct ShioriReadableScrollWidthModifier: ViewModifier {
         }
     }
 }
+
+// MARK: - Apple Books-style Cover Zoom Transition & Floating Glass Capsules
+
+/// Holds the most recently tapped cover's transition source ID without triggering SwiftUI invalidation.
+@MainActor
+final class ReaderTransitionSourceBox {
+    var pendingSourceID: String?
+
+    func markSource(_ id: String) {
+        pendingSourceID = id
+    }
+
+    func consumeSourceID() -> String? {
+        defer { pendingSourceID = nil }
+        return pendingSourceID
+    }
+}
+
+/// Non-observable environment value threading the reader zoom namespace and pending source ID to cover tiles.
+struct ReaderTransitionContext {
+    let namespace: Namespace.ID
+    let box: ReaderTransitionSourceBox
+
+    @MainActor
+    func markSource(_ id: String) {
+        box.markSource(id)
+    }
+}
+
+private struct ReaderTransitionContextKey: EnvironmentKey {
+    static let defaultValue: ReaderTransitionContext? = nil
+}
+
+extension EnvironmentValues {
+    var readerTransition: ReaderTransitionContext? {
+        get { self[ReaderTransitionContextKey.self] }
+        set { self[ReaderTransitionContextKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Marks a book cover as a matched zoom transition source on iOS 18+ (Apple Books-style float-up open).
+    @ViewBuilder
+    func shioriReaderZoomSource(id: String, cornerRadius: CGFloat = 6) -> some View {
+        modifier(ShioriReaderZoomSourceModifier(id: id, cornerRadius: cornerRadius))
+    }
+
+    /// Presents the reader with a matched zoom transition from the tapped book cover on iOS 18+.
+    @ViewBuilder
+    func shioriReaderZoomDestination(sourceID: String, namespace: Namespace.ID) -> some View {
+        if #available(iOS 18.0, *) {
+            self.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
+        } else {
+            self
+        }
+    }
+
+    /// Floating capsule glass surface matching iOS 26 Liquid Glass (with translucent fallback on iOS 17–25).
+    @ViewBuilder
+    func shioriGlassCapsule(darkBackground: Bool) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+            self
+                .background(
+                    darkBackground
+                        ? AnyShapeStyle(Color(white: 0.14).opacity(0.86))
+                        : AnyShapeStyle(.ultraThinMaterial),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule()
+                        .strokeBorder(
+                            darkBackground ? Color.white.opacity(0.16) : Color.black.opacity(0.08),
+                            lineWidth: 0.6
+                        )
+                )
+        }
+    }
+}
+
+private struct ShioriReaderZoomSourceModifier: ViewModifier {
+    @Environment(\.readerTransition) private var transition
+    let id: String
+    let cornerRadius: CGFloat
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *), let namespace = transition?.namespace {
+            content.matchedTransitionSource(id: id, in: namespace) { config in
+                config.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            }
+        } else {
+            content
+        }
+    }
+}

@@ -125,12 +125,14 @@ private struct SeriesHeaderCard: View {
     @Environment(CatalogStore.self) private var catalog
     @Environment(ReadingStateStore.self) private var readingStore
     @Environment(DownloadManager.self) private var downloadManager
+    @Environment(\.readerTransition) private var readerTransition
 
     var body: some View {
         let states = books.map { readingStore.state(for: $0) }
         if let primaryIndex = resumeIndex(states: states) {
             let primary = books[primaryIndex]
             let primaryState = states[primaryIndex]
+            let headerSourceID = "series-header-\(primary.id)"
             HStack(alignment: .top, spacing: isRegularWidth ? 18 : 14) {
                 BookCoverView(
                     book: primary,
@@ -138,6 +140,7 @@ private struct SeriesHeaderCard: View {
                     downloadProgress: downloadManager.progress(for: primary)
                 )
                 .frame(width: isRegularWidth ? 108 : 82)
+                .shioriReaderZoomSource(id: headerSourceID)
 
                 VStack(alignment: .leading, spacing: 8) {
                     let authors = catalog.derived(forBookId: primary.id)?.authors ?? primary.normalizedAuthors
@@ -187,6 +190,7 @@ private struct SeriesHeaderCard: View {
 
                     HStack(spacing: 10) {
                         Button {
+                            readerTransition?.markSource(headerSourceID)
                             onTapBook(primary)
                         } label: {
                             Label(
@@ -251,8 +255,10 @@ private struct SeriesVolumeTile: View {
     let onShowDetail: () -> Void
 
     @Environment(LibraryStore.self) private var libraryStore
+    @Environment(\.readerTransition) private var readerTransition
 
     var body: some View {
+        let sourceID = "series-vol-\(book.id)"
         BookStateReader(book: book) { reading, download in
             VStack(alignment: .leading, spacing: 6) {
                 BookCoverView(
@@ -260,7 +266,11 @@ private struct SeriesVolumeTile: View {
                     readingState: reading,
                     downloadProgress: download
                 )
-                .onTapGesture { onTap() }
+                .shioriReaderZoomSource(id: sourceID)
+                .onTapGesture {
+                    readerTransition?.markSource(sourceID)
+                    onTap()
+                }
                 .contextMenu {
                     BookContextMenuItems(
                         book: book,

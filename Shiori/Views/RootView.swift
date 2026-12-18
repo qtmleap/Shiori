@@ -9,6 +9,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @AppStorage("shiori.hasCompletedOnboarding") private var hasCompletedOnboarding: Bool = false
+    @Namespace private var readerZoomNamespace
+    @State private var transitionBox = ReaderTransitionSourceBox()
     @State private var selectedTab: Int = 0
     @State private var readerLaunch: ReaderLaunchRequest? = nil
     @State private var showingFirstLaunchLogin: Bool = false
@@ -48,8 +50,10 @@ struct RootView: View {
                         .tag(3)
                 }
                 .tint(.accentColor)
+                .environment(\.readerTransition, ReaderTransitionContext(namespace: readerZoomNamespace, box: transitionBox))
                 .fullScreenCover(item: $readerLaunch) { request in
                     ReaderView(book: request.book, initialPage: request.initialPage)
+                        .shioriReaderZoomDestination(sourceID: request.sourceID, namespace: readerZoomNamespace)
                 }
             } else {
                 // Lightweight launch placeholder while the persisted library loads in the background
@@ -115,7 +119,8 @@ struct RootView: View {
 
     private func openBook(_ book: MangaItem, page: Int?) {
         // Snapshot/group copies may carry stale progress: always hand the reader the live item.
-        readerLaunch = ReaderLaunchRequest(book: libraryStore.live(book), initialPage: page)
+        let sourceID = transitionBox.consumeSourceID() ?? "book-\(book.id)"
+        readerLaunch = ReaderLaunchRequest(book: libraryStore.live(book), initialPage: page, sourceID: sourceID)
     }
 
     private func presentFirstLaunchLoginIfNeeded() {

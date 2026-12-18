@@ -9,6 +9,7 @@ struct BookmarksHistoryView: View {
     @Environment(ReadingStateStore.self) private var readingStore
     @Environment(SettingsStore.self) private var settingsStore
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.readerTransition) private var readerTransition
 
     private var isRegularWidth: Bool {
         sizeClass == .regular
@@ -129,8 +130,10 @@ struct BookmarksHistoryView: View {
             } else {
                 List {
                     ForEach(filteredBookmarks) { mark in
+                        let sourceID = "bookmark-\(mark.id)"
                         Button {
                             if let book = libraryStore.book(id: mark.bookId) {
+                                readerTransition?.markSource(sourceID)
                                 onOpenBook(book, mark.pageIndex)
                             }
                         } label: {
@@ -141,6 +144,7 @@ struct BookmarksHistoryView: View {
                                     pageIndex: mark.pageIndex
                                 )
                                 .frame(width: isRegularWidth ? 52 : 40, height: isRegularWidth ? 74 : 56)
+                                .shioriReaderZoomSource(id: sourceID)
 
                                 // Center: Book title (.primary) + note / page / chapter (.secondary)
                                 VStack(alignment: .leading, spacing: 4) {
@@ -216,8 +220,10 @@ struct BookmarksHistoryView: View {
                     ForEach(groupedHistory, id: \.0) { sectionTitle, entries in
                         Section(sectionTitle) {
                             ForEach(entries) { entry in
+                                let sourceID = "history-\(entry.id)"
                                 Button {
                                     if let book = libraryStore.book(id: entry.bookId) {
+                                        readerTransition?.markSource(sourceID)
                                         onOpenBook(book, entry.pageIndex)
                                     }
                                 } label: {
@@ -231,6 +237,7 @@ struct BookmarksHistoryView: View {
                                                 )
                                             }
                                             .frame(width: isRegularWidth ? 52 : 40)
+                                            .shioriReaderZoomSource(id: sourceID)
                                         }
                                         VStack(alignment: .leading, spacing: 4) {
                                             Text(MangaItem.stripPublisherSuffixes(from: entry.bookTitle))
