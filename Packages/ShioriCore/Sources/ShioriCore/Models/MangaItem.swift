@@ -172,7 +172,7 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
 
     public var displaySeriesName: String {
         if let series = seriesName?.trimmingCharacters(in: .whitespacesAndNewlines), !series.isEmpty {
-            return Self.stripPublisherSuffixes(from: series)
+            return Self.inferSeriesName(from: series)
         }
         return Self.inferSeriesName(from: title)
     }
@@ -340,6 +340,10 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
                 }
             }
         }
+        // Collapse full-width spaces and repeated spaces into a single half-width space for clean UI display
+        s = s.replacingOccurrences(of: "\u{3000}", with: " ")
+            .split(whereSeparator: { $0 == " " })
+            .joined(separator: " ")
         return s
     }
 
@@ -349,8 +353,24 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
 
     public static func inferSeriesName(from title: String) -> String {
         var cleaned = stripPublisherSuffixes(from: title)
+        // Strip leading volume prefix like "2集 優し異世界へようこそ" or "10集 優し異世界へようこそ"
+        let normLeading = normalizeDigits(cleaned)
+        if let regex = try? NSRegularExpression(pattern: #"^(?:第\s*)?\d+\s*[集巻話]\s+"#),
+           let match = regex.firstMatch(in: normLeading, options: [], range: NSRange(normLeading.startIndex..., in: normLeading)),
+           let swiftRange = Range(match.range, in: normLeading) {
+            let prefixLen = normLeading.distance(from: normLeading.startIndex, to: swiftRange.upperBound)
+            if prefixLen > 0, prefixLen < cleaned.count {
+                let cutIndex = cleaned.index(cleaned.startIndex, offsetBy: prefixLen)
+                let remainder = String(cleaned[cutIndex...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !remainder.isEmpty {
+                    cleaned = remainder
+                }
+            }
+        }
+
         let normalized = normalizeDigits(cleaned)
         let patterns = [
+            #"\s*[:：]\s*\d{1,3}$"#,
             #"\s*(第\s*\d+\s*[巻話集]|\d+\s*[巻話集])$"#,
             #"\s*(Vol\.?\s*\d+|v\d+|#\d+)$"#,
             #"\s*[\(（\[]\s*\d+(?:\.\d+)?\s*[\)）\]]$"#,

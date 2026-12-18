@@ -87,6 +87,10 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(MangaItem.inferVolumeNumber(from: "あいうら(6) (角川コミックス・エース・エクストラ)"), 6)
         XCTAssertEqual(MangaItem.inferSeriesName(from: "１Ｆの騎士　１巻 (ＦＵＺコミックス)"), "１Ｆの騎士")
         XCTAssertEqual(MangaItem.inferVolumeNumber(from: "１Ｆの騎士　２巻 (ＦＵＺコミックス)"), 2)
+        XCTAssertEqual(MangaItem.inferSeriesName(from: "女の解体新書 2"), "女の解体新書")
+        XCTAssertEqual(MangaItem.inferSeriesName(from: "中学性日記 ： 4"), "中学性日記")
+        XCTAssertEqual(MangaItem.inferSeriesName(from: "2集 優し異世界へようこそ"), "優し異世界へようこそ")
+        XCTAssertEqual(MangaItem.stripPublisherSuffixes(from: "FX戦士くるみちゃん　1 (MFコミックス)"), "FX戦士くるみちゃん 1")
     }
 
     func testReaderInteractionModesTapZones() {

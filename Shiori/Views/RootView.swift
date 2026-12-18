@@ -23,17 +23,23 @@ struct RootView: View {
                     }
                     .tag(0)
 
+                DiscoverView(onOpenBook: openBook)
+                    .tabItem {
+                        Label("見つける", systemImage: "sparkles")
+                    }
+                    .tag(1)
+
                 BookmarksHistoryView(onOpenBook: openBook)
                     .tabItem {
                         Label("しおり・履歴", systemImage: "bookmark.fill")
                     }
-                    .tag(1)
+                    .tag(2)
 
                 SettingsView(onOpenBook: openBook)
                     .tabItem {
                         Label("設定", systemImage: "gearshape.fill")
                     }
-                    .tag(2)
+                    .tag(3)
             }
             .tint(.accentColor)
             .fullScreenCover(item: $readerLaunch) { request in

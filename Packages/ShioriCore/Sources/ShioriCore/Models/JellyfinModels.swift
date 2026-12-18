@@ -191,6 +191,16 @@ public struct JellyfinBaseItem: Codable, Identifiable, Hashable, Sendable {
         return nil
     }
 
+    public var parsedDateCreated: Date? {
+        guard let dateCreated, !dateCreated.isEmpty else { return nil }
+        let withFrac = ISO8601DateFormatter()
+        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = withFrac.date(from: dateCreated) { return d }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: dateCreated)
+    }
+
     public var primaryAuthor: String? {
         guard let people, !people.isEmpty else { return nil }
         let authorRoles: Set<String> = ["author", "writer", "artist", "illustrator"]

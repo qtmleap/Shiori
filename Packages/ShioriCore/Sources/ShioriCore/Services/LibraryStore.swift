@@ -314,6 +314,7 @@ public final class LibraryStore: ObservableObject {
             books[idx].isFavorite = remoteFavorite
             if let genres = jfItem.genres, !genres.isEmpty { books[idx].genres = genres }
             if let year = jfItem.resolvedYear { books[idx].publicationYear = year }
+            if let created = jfItem.parsedDateCreated { books[idx].dateAdded = created }
             if remoteCompleted && !books[idx].isCompleted {
                 books[idx].isCompleted = true
             } else if books[idx].totalPages > 0 && remoteProgress > 0 && books[idx].currentPage == 0 {
@@ -340,6 +341,7 @@ public final class LibraryStore: ObservableObject {
                 totalPages: 0,
                 isCompleted: remoteCompleted,
                 isFavorite: remoteFavorite,
+                dateAdded: jfItem.parsedDateCreated ?? Date(),
                 tags: jfItem.tags ?? [],
                 genres: jfItem.genres ?? [],
                 publicationYear: jfItem.resolvedYear
@@ -440,6 +442,7 @@ public final class LibraryStore: ObservableObject {
                     updatedBooks[idx].isFavorite = remoteFavorite
                     if let genres = jfItem.genres, !genres.isEmpty { updatedBooks[idx].genres = genres }
                     if let year = jfItem.resolvedYear { updatedBooks[idx].publicationYear = year }
+                    if let created = jfItem.parsedDateCreated { updatedBooks[idx].dateAdded = created }
                     if remoteCompleted { updatedBooks[idx].isCompleted = true }
                 } else {
                     let newBook = MangaItem(
@@ -460,6 +463,7 @@ public final class LibraryStore: ObservableObject {
                         totalPages: 0,
                         isCompleted: remoteCompleted,
                         isFavorite: remoteFavorite,
+                        dateAdded: jfItem.parsedDateCreated ?? Date(),
                         tags: jfItem.tags ?? [],
                         genres: jfItem.genres ?? [],
                         publicationYear: jfItem.resolvedYear
@@ -821,6 +825,114 @@ public final class LibraryStore: ObservableObject {
         case .none:
             return items.map { MangaSeriesGroup(id: $0.id, name: $0.displayTitle, books: [$0]) }
         }
+    }
+
+    /// Recently added series ordered by newest `dateAdded` (Jellyfin `DateCreated` or local import time).
+    public func recentlyAddedSeries(limit: Int = 12) -> [MangaSeriesGroup] {
+        let groups = groupIntoSeries(books)
+        return groups
+            .sorted { lhs, rhs in
+                let lDate = lhs.books.map(\.dateAdded).max() ?? .distantPast
+                let rDate = rhs.books.map(\.dateAdded).max() ?? .distantPast
+                if lDate != rDate { return lDate > rDate }
+                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            }
+            .prefix(limit)
+            .map { $0 }
+    }
+
+    /// Personalized unread/unstarted series recommendations based on favorited & read authors/genres/imprints,
+    /// diversified across authors with a stable daily tie-breaker.
+    public func recommendedSeries(limit: Int = 12) -> [MangaSeriesGroup] {
+        let allGroups = groupIntoSeries(books)
+        guard !allGroups.isEmpty else { return [] }
+
+        let engagedBooks = books.filter { $0.isFavorite || $0.lastReadDate != nil || $0.isCompleted }
+        let likedAuthors = Set(engagedBooks.flatMap { $0.normalizedAuthors.map(MangaItem.authorGroupingKey(for:)) })
+        let likedGenres = Set(engagedBooks.flatMap { $0.genres.map { $0.lowercased() } })
+        let likedImprints = Set(engagedBooks.compactMap { $0.inferredImprint?.lowercased() })
+
+        // Prefer unstarted/unread series; fall back to all series if everything is started
+        let unreadGroups = allGroups.filter { group in
+            group.books.allSatisfy { $0.isUnread }
+        }
+        let candidates = unreadGroups.isEmpty ? allGroups : unreadGroups
+
+        let daySeed = UInt64(Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 1)
+
+        func stableScore(_ group: MangaSeriesGroup) -> (Int, UInt64) {
+            var score = 0
+            let groupAuthors = Set(group.books.flatMap { $0.normalizedAuthors.map(MangaItem.authorGroupingKey(for:)) })
+            if !groupAuthors.isDisjoint(with: likedAuthors) { score += 50 }
+            let groupGenres = Set(group.books.flatMap { $0.genres.map { $0.lowercased() } })
+            if !groupGenres.isDisjoint(with: likedGenres) { score += 25 }
+            let groupImprints = Set(group.books.compactMap { $0.inferredImprint?.lowercased() })
+            if !groupImprints.isDisjoint(with: likedImprints) { score += 15 }
+            if group.books.count >= 2 { score += 10 }
+            if group.representativeBook?.primaryImageTag != nil { score += 5 }
+
+            var h: UInt64 = 14695981039346656037 ^ daySeed
+            for byte in group.id.utf8 {
+                h ^= UInt64(byte)
+                h = h &* 1099511628211
+            }
+            return (score, h)
+        }
+
+        let ranked = candidates
+            .map { (group: $0, key: stableScore($0)) }
+            .sorted { lhs, rhs in
+                if lhs.key.0 != rhs.key.0 { return lhs.key.0 > rhs.key.0 }
+                return lhs.key.1 < rhs.key.1
+            }
+
+        var selected: [MangaSeriesGroup] = []
+        var authorCounts: [String: Int] = [:]
+        var imprintCounts: [String: Int] = [:]
+        var genreCounts: [String: Int] = [:]
+        for entry in ranked {
+            if selected.count >= limit { break }
+            let rep = entry.group.representativeBook
+            let primaryAuthorKey = rep?.normalizedAuthors.first.map(MangaItem.authorGroupingKey(for:))
+            let primaryImprintKey = rep?.inferredImprint?.lowercased()
+            let primaryGenreKey = rep?.genres.first?.lowercased()
+
+            if let key = primaryAuthorKey, authorCounts[key, default: 0] >= 2 {
+                continue
+            }
+            if let key = primaryImprintKey, imprintCounts[key, default: 0] >= 3 {
+                continue
+            }
+            if let key = primaryGenreKey, genreCounts[key, default: 0] >= 3 {
+                continue
+            }
+            selected.append(entry.group)
+            if let key = primaryAuthorKey { authorCounts[key, default: 0] += 1 }
+            if let key = primaryImprintKey { imprintCounts[key, default: 0] += 1 }
+            if let key = primaryGenreKey { genreCounts[key, default: 0] += 1 }
+        }
+        return selected
+    }
+
+    /// Deterministic random selection of series driven by `seed` so SwiftUI views stay stable until shuffled.
+    public func randomSeries(seed: UInt64, limit: Int = 12) -> [MangaSeriesGroup] {
+        var groups = groupIntoSeries(books)
+        guard groups.count > 1 else { return groups }
+        var state = seed == 0 ? 0x9E3779B97F4A7C15 : seed
+        func nextRandom() -> UInt64 {
+            state &+= 0x9E3779B97F4A7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+            return z ^ (z >> 31)
+        }
+        for i in stride(from: groups.count - 1, through: 1, by: -1) {
+            let j = Int(nextRandom() % UInt64(i + 1))
+            if i != j {
+                groups.swapAt(i, j)
+            }
+        }
+        return Array(groups.prefix(limit))
     }
 
     public func groupIntoSeries(_ items: [MangaItem]) -> [MangaSeriesGroup] {

@@ -8,6 +8,7 @@ struct BookCoverView: View {
     let bookmarkColor: BookmarkRibbonColor?
     let downloadState: DownloadState
     var aspectRatio: CGFloat = 0.70
+    var showCloudBadge: Bool = true
 
     @EnvironmentObject private var jellyfinClient: JellyfinClient
     @EnvironmentObject private var downloadManager: DownloadManager
@@ -90,7 +91,7 @@ struct BookCoverView: View {
                     .padding(3)
             }
             .frame(width: 22, height: 22)
-        case .notDownloaded where book.source == .jellyfin:
+        case .notDownloaded where showCloudBadge && book.source == .jellyfin:
             Image(systemName: "icloud.and.arrow.down")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.white)
@@ -151,6 +152,7 @@ struct StackedSeriesCardView: View {
     let group: MangaSeriesGroup
     let primaryBookmarkColor: BookmarkRibbonColor?
     let primaryDownloadState: DownloadState
+    var showCloudBadge: Bool = true
 
     var body: some View {
         ZStack {
@@ -174,7 +176,8 @@ struct StackedSeriesCardView: View {
                 BookCoverView(
                     book: rep,
                     bookmarkColor: primaryBookmarkColor,
-                    downloadState: primaryDownloadState
+                    downloadState: primaryDownloadState,
+                    showCloudBadge: showCloudBadge
                 )
             }
         }
