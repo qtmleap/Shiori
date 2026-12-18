@@ -395,11 +395,15 @@ struct BookshelfView: View {
             ForEach(groups) { group in
                 VStack(alignment: .leading, spacing: 8) {
                     NavigationLink {
-                        CategoryBooksGridView(
-                            title: group.name,
-                            books: group.books,
-                            onOpenBook: onOpenBook
-                        )
+                        if selectedGrouping == .author {
+                            AuthorWorksView(authorName: group.name, onOpenBook: onOpenBook)
+                        } else {
+                            CategoryBooksGridView(
+                                title: group.name,
+                                books: group.books,
+                                onOpenBook: onOpenBook
+                            )
+                        }
                     } label: {
                         HStack {
                             Text(group.name)
@@ -421,9 +425,17 @@ struct BookshelfView: View {
                     VStack(spacing: 0) {
                         ScrollView(.horizontal, showsIndicators: false) {
                             LazyHStack(alignment: .bottom, spacing: 14) {
-                                ForEach(group.books.prefix(20)) { book in
-                                    singleBookTile(book: book)
-                                        .frame(width: 102)
+                                if selectedGrouping == .author {
+                                    let seriesGroups = libraryStore.groupIntoSeries(group.books)
+                                    ForEach(seriesGroups.prefix(20)) { seriesGroup in
+                                        seriesOrBookTile(group: seriesGroup)
+                                            .frame(width: 102)
+                                    }
+                                } else {
+                                    ForEach(group.books.prefix(20)) { book in
+                                        singleBookTile(book: book)
+                                            .frame(width: 102)
+                                    }
                                 }
                             }
                             .scrollTargetLayout()

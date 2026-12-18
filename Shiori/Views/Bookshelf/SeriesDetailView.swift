@@ -56,7 +56,8 @@ struct SeriesDetailView: View {
                         .frame(width: 82)
 
                         VStack(alignment: .leading, spacing: 8) {
-                            if let author = primary.author?.trimmingCharacters(in: .whitespacesAndNewlines), !author.isEmpty {
+                            let authors = primary.normalizedAuthors
+                            if authors.count == 1, let author = authors.first {
                                 NavigationLink {
                                     AuthorWorksView(authorName: author, onOpenBook: onOpenBook)
                                 } label: {
@@ -71,6 +72,27 @@ struct SeriesDetailView: View {
                                     }
                                 }
                                 .buttonStyle(.plain)
+                            } else if authors.count > 1 {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 10) {
+                                        ForEach(authors, id: \.self) { author in
+                                            NavigationLink {
+                                                AuthorWorksView(authorName: author, onOpenBook: onOpenBook)
+                                            } label: {
+                                                HStack(spacing: 3) {
+                                                    Text(author)
+                                                        .font(.subheadline.weight(.medium))
+                                                        .foregroundStyle(palette.primaryText)
+                                                        .lineLimit(1)
+                                                    Image(systemName: "chevron.right")
+                                                        .font(.caption2.weight(.semibold))
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                }
                             }
                             let completed = booksInSeries.filter(\.isCompleted).count
                             Text("全 \(booksInSeries.count) 巻 • 読了 \(completed) 巻")
@@ -260,8 +282,13 @@ struct AuthorWorksView: View {
     }
 
     private var authorBooks: [MangaItem] {
-        libraryStore.books.filter {
-            $0.author?.trimmingCharacters(in: .whitespacesAndNewlines) == authorName
+        let unknownAuthor = ShioriL10n.text("作者不明")
+        if authorName == unknownAuthor {
+            return libraryStore.books.filter { $0.normalizedAuthors.isEmpty }
+        }
+        let targetKey = MangaItem.authorGroupingKey(for: authorName)
+        return libraryStore.books.filter { book in
+            book.normalizedAuthors.contains { MangaItem.authorGroupingKey(for: $0) == targetKey }
         }
     }
 

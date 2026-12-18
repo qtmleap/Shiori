@@ -192,8 +192,16 @@ public struct JellyfinBaseItem: Codable, Identifiable, Hashable, Sendable {
     }
 
     public var primaryAuthor: String? {
-        people?.first(where: { ($0.type ?? "").lowercased() == "author" })?.name
-            ?? people?.first?.name
+        guard let people, !people.isEmpty else { return nil }
+        let authorRoles: Set<String> = ["author", "writer", "artist", "illustrator"]
+        let roleMatches = people
+            .filter { authorRoles.contains(($0.type ?? "").lowercased()) }
+            .compactMap(\.name)
+        let candidates = roleMatches.isEmpty ? people.compactMap(\.name) : roleMatches
+        let cleaned = candidates
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return cleaned.isEmpty ? nil : cleaned.joined(separator: ", ")
     }
 }
 

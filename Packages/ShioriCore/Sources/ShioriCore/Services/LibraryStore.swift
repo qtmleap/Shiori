@@ -136,9 +136,8 @@ public final class LibraryStore: ObservableObject {
         if let s = copy.seriesName, Self.isIgnoredFolderName(s) {
             copy.seriesName = MangaItem.inferSeriesName(from: copy.title)
         }
-        if let a = copy.author, Self.isIgnoredFolderName(a) {
-            copy.author = nil
-        }
+        let cleanedAuthors = MangaItem.parseAuthors(from: copy.author, bookTitle: copy.title)
+        copy.author = cleanedAuthors.isEmpty ? nil : cleanedAuthors.joined(separator: ", ")
         return copy
     }
 
@@ -293,12 +292,14 @@ public final class LibraryStore: ObservableObject {
     @discardableResult
     public func upsertJellyfinBook(_ jfItem: JellyfinBaseItem, folderSeriesName: String? = nil, saveImmediately: Bool = true) -> MangaItem {
         let bookId = "jf-\(jfItem.id)"
-        let pathHints = Self.inferPathHints(from: jfItem.path)
+        let pathHints = Self.inferPathHints(from: jfItem.path, title: jfItem.name)
         let validJFSeries = Self.cleanMetadataValue(jfItem.seriesName)
         let validFolderSeries = Self.cleanMetadataValue(folderSeriesName)
         let inferredSeries = validJFSeries ?? validFolderSeries ?? pathHints.series ?? MangaItem.inferSeriesName(from: jfItem.name)
         let inferredVolume = jfItem.indexNumber.map(Double.init) ?? MangaItem.inferVolumeNumber(from: jfItem.name)
-        let inferredAuthor = Self.cleanMetadataValue(jfItem.primaryAuthor) ?? pathHints.author
+        let rawAuthor = Self.cleanMetadataValue(jfItem.primaryAuthor) ?? pathHints.author
+        let parsedAuthors = MangaItem.parseAuthors(from: rawAuthor, bookTitle: jfItem.name)
+        let inferredAuthor = parsedAuthors.isEmpty ? nil : parsedAuthors.joined(separator: ", ")
         let remoteProgress = JellyfinClient.progressRatio(from: jfItem.userData)
         let remoteCompleted = jfItem.userData?.played ?? false
         let remoteFavorite = jfItem.userData?.isFavorite ?? false
@@ -378,15 +379,26 @@ public final class LibraryStore: ObservableObject {
         return isIgnoredFolderName(trimmed) ? nil : trimmed
     }
 
-    private static func inferPathHints(from path: String?) -> (author: String?, series: String?) {
+    private static func inferPathHints(from path: String?, title: String) -> (author: String?, series: String?) {
         guard let path, !path.isEmpty else { return (nil, nil) }
         let parts = path.split(separator: "/").map(String.init)
         // Drop filename and inspect directory segments, filtering generic buckets & ASIN folders
         let dirs = parts.dropLast().filter { !isIgnoredFolderName($0) }
         if dirs.count >= 2 {
-            return (author: dirs[dirs.count - 2], series: dirs[dirs.count - 1])
+            let authorCandidate = dirs[dirs.count - 2]
+            let seriesCandidate = dirs[dirs.count - 1]
+            let parsedAuthors = MangaItem.parseAuthors(from: authorCandidate, bookTitle: title)
+            let validAuthor = parsedAuthors.isEmpty ? nil : parsedAuthors.joined(separator: ", ")
+            return (author: validAuthor, series: seriesCandidate)
         } else if dirs.count == 1 {
-            return (author: dirs[0], series: nil)
+            // A single parent directory may be either an author folder or a series/book folder;
+            // reject it as author if it looks like the book's own title or a magazine/issue folder.
+            let candidate = dirs[0]
+            let parsedAuthors = MangaItem.parseAuthors(from: candidate, bookTitle: title)
+            if !parsedAuthors.isEmpty {
+                return (author: parsedAuthors.joined(separator: ", "), series: nil)
+            }
+            return (author: nil, series: candidate)
         }
         return (nil, nil)
     }
@@ -409,11 +421,13 @@ public final class LibraryStore: ObservableObject {
             var updatedBooks = books
             for jfItem in remoteItems {
                 let bookId = "jf-\(jfItem.id)"
-                let pathHints = Self.inferPathHints(from: jfItem.path)
+                let pathHints = Self.inferPathHints(from: jfItem.path, title: jfItem.name)
                 let validJFSeries = Self.cleanMetadataValue(jfItem.seriesName)
                 let inferredSeries = validJFSeries ?? pathHints.series ?? MangaItem.inferSeriesName(from: jfItem.name)
                 let inferredVolume = jfItem.indexNumber.map(Double.init) ?? MangaItem.inferVolumeNumber(from: jfItem.name)
-                let inferredAuthor = Self.cleanMetadataValue(jfItem.primaryAuthor) ?? pathHints.author
+                let rawAuthor = Self.cleanMetadataValue(jfItem.primaryAuthor) ?? pathHints.author
+                let parsedAuthors = MangaItem.parseAuthors(from: rawAuthor, bookTitle: jfItem.name)
+                let inferredAuthor = parsedAuthors.isEmpty ? nil : parsedAuthors.joined(separator: ", ")
                 let remoteCompleted = jfItem.userData?.played ?? false
                 let remoteFavorite = jfItem.userData?.isFavorite ?? false
 
@@ -421,7 +435,7 @@ public final class LibraryStore: ObservableObject {
                     updatedBooks[idx].title = jfItem.name
                     updatedBooks[idx].seriesName = inferredSeries
                     updatedBooks[idx].volumeNumber = inferredVolume
-                    updatedBooks[idx].author = inferredAuthor ?? updatedBooks[idx].author
+                    updatedBooks[idx].author = inferredAuthor
                     updatedBooks[idx].primaryImageTag = jfItem.primaryImageTag ?? updatedBooks[idx].primaryImageTag
                     updatedBooks[idx].isFavorite = remoteFavorite
                     if let genres = jfItem.genres, !genres.isEmpty { updatedBooks[idx].genres = genres }
@@ -710,7 +724,7 @@ public final class LibraryStore: ObservableObject {
         case .dateAddedNewest:
             result.sort { $0.dateAdded > $1.dateAdded }
         case .authorAscending:
-            result.sort { ($0.author ?? "ん").localizedStandardCompare($1.author ?? "ん") == .orderedAscending }
+            result.sort { ($0.displayAuthor ?? "ん").localizedStandardCompare($1.displayAuthor ?? "ん") == .orderedAscending }
         case .yearNewest:
             result.sort { ($0.publicationYear ?? 0) > ($1.publicationYear ?? 0) }
         case .yearOldest:
@@ -727,13 +741,35 @@ public final class LibraryStore: ObservableObject {
             return groupIntoSeries(items)
         case .author:
             let unknownAuthor = ShioriL10n.text("作者不明")
-            let grouped = Dictionary(grouping: items) { book -> String in
-                let trimmed = book.author?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                return (trimmed.isEmpty || Self.isIgnoredFolderName(trimmed)) ? unknownAuthor : trimmed
+            var bucket: [String: [MangaItem]] = [:]
+            var spellingCounts: [String: [String: Int]] = [:]
+
+            for book in items {
+                let authors = book.normalizedAuthors
+                if authors.isEmpty {
+                    bucket[unknownAuthor, default: []].append(book)
+                } else {
+                    for author in authors {
+                        let key = MangaItem.authorGroupingKey(for: author)
+                        bucket[key, default: []].append(book)
+                        spellingCounts[key, default: [:]][author, default: 0] += 1
+                    }
+                }
             }
-            return grouped.map { name, books in
+
+            return bucket.map { key, books in
+                let displayName: String
+                if key == unknownAuthor {
+                    displayName = unknownAuthor
+                } else {
+                    // Pick the most frequent spelling across books (preferring spaced variant on tie)
+                    displayName = spellingCounts[key]?.max { lhs, rhs in
+                        if lhs.value != rhs.value { return lhs.value < rhs.value }
+                        return lhs.key.count < rhs.key.count
+                    }?.key ?? key
+                }
                 let sorted = books.sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
-                return MangaSeriesGroup(id: "author-\(name)", name: name, books: sorted)
+                return MangaSeriesGroup(id: "author-\(key)", name: displayName, books: sorted)
             }.sorted { lhs, rhs in
                 if lhs.name == unknownAuthor { return false }
                 if rhs.name == unknownAuthor { return true }

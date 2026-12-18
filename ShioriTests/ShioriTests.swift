@@ -144,4 +144,40 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(cachedFolders.count, 1)
         XCTAssertEqual(cachedFolders.first?.name, "Books")
     }
+
+    @MainActor
+    func testAuthorNormalizationSplittingAndGrouping() {
+        // Space & full-width & NFD variants share the same canonical grouping key
+        XCTAssertEqual(MangaItem.authorGroupingKey(for: "土橋 真二郎"), MangaItem.authorGroupingKey(for: "土橋真二郎"))
+        XCTAssertEqual(MangaItem.authorGroupingKey(for: "て\u{3099}らうえあ"), MangaItem.authorGroupingKey(for: "でらうえあ"))
+        XCTAssertEqual(MangaItem.authorGroupingKey(for: "あｆろ"), MangaItem.authorGroupingKey(for: "あfろ"))
+
+        // Co-author splitting preserves Western middle dots ("・")
+        XCTAssertEqual(MangaItem.parseAuthors(from: "倉田英之, スタジオオルフェ"), ["倉田英之", "スタジオオルフェ"])
+        XCTAssertEqual(MangaItem.parseAuthors(from: "きづきあきら＋サトウナンキ"), ["きづきあきら", "サトウナンキ"])
+        XCTAssertEqual(MangaItem.parseAuthors(from: "ヒロ 前田, テッド 寺倉, ロス・タロック"), ["ヒロ 前田", "テッド 寺倉", "ロス・タロック"])
+        XCTAssertEqual(MangaItem.parseAuthors(from: "Ｇ・Ｋ・チェスタトン"), ["G・K・チェスタトン"])
+
+        // Trailing parenthetical publisher notes stripped
+        XCTAssertEqual(MangaItem.parseAuthors(from: "三秋縋（メディアワークス文庫「三日間の幸福」）"), ["三秋縋"])
+
+        // Book titles and magazine issues rejected as authors
+        XCTAssertEqual(MangaItem.parseAuthors(from: "COMIC BAVEL (コミックバベル) 2022年1月号【Kindle Special Version】 [雑誌]"), [])
+        XCTAssertEqual(MangaItem.parseAuthors(from: "かくれんぼ", bookTitle: "かくれんぼ"), [])
+        XCTAssertEqual(MangaItem.parseAuthors(from: "らぶりー 第2話 無口な彼女【フルカラー】", bookTitle: "らぶりー 第2話 無口な彼女【フルカラー】"), [])
+
+        // Grouping merges space variants into one group and duplicates co-authored books under both authors
+        let store = LibraryStore(jellyfinClient: JellyfinClient(), downloadManager: DownloadManager())
+        let books = [
+            MangaItem(id: "1", title: "本A", author: "土橋 真二郎"),
+            MangaItem(id: "2", title: "本B", author: "土橋 真二郎"),
+            MangaItem(id: "3", title: "本C", author: "土橋真二郎"),
+            MangaItem(id: "4", title: "本D", author: "倉田英之, スタジオオルフェ")
+        ]
+        let groups = store.groupBooks(books, by: .author)
+        let dobashi = groups.first { $0.name == "土橋 真二郎" }
+        XCTAssertEqual(dobashi?.books.count, 3)
+        XCTAssertEqual(groups.first { $0.name == "倉田英之" }?.books.count, 1)
+        XCTAssertEqual(groups.first { $0.name == "スタジオオルフェ" }?.books.count, 1)
+    }
 }

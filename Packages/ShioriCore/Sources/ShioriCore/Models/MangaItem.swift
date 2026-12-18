@@ -177,6 +177,128 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         return Self.inferSeriesName(from: title)
     }
 
+    /// Clean list of individual author names (splits co-authors, strips parenthetical notes,
+    /// normalizes NFD/full-width Latin, and rejects polluted book/magazine titles).
+    public var normalizedAuthors: [String] {
+        Self.parseAuthors(from: author, bookTitle: title)
+    }
+
+    /// Comma-joined cleaned author string for display, or `nil` when no valid author exists.
+    public var displayAuthor: String? {
+        let authors = normalizedAuthors
+        return authors.isEmpty ? nil : authors.joined(separator: ", ")
+    }
+
+    /// Converts full-width ASCII (`Ａ-Ｚ`, `ａ-ｚ`, `０-９`, full-width punctuation/space) to half-width
+    /// while preserving Japanese kana/kanji untouched (unlike `.fullwidthToHalfwidth` which mangles katakana).
+    private static func normalizeFullwidthASCII(_ input: String) -> String {
+        var result = String()
+        result.reserveCapacity(input.count)
+        for scalar in input.precomposedStringWithCanonicalMapping.unicodeScalars {
+            let v = scalar.value
+            if v == 0x3000 {
+                result.append(" ")
+            } else if v >= 0xFF01 && v <= 0xFF5E, let ascii = UnicodeScalar(v - 0xFEE0) {
+                result.unicodeScalars.append(ascii)
+            } else {
+                result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
+    }
+
+    /// Canonical key for comparing/merging author names across whitespace, NFD/NFC, case, and full-width ASCII variants.
+    /// e.g. "土橋 真二郎" and "土橋真二郎" -> "土橋真二郎"; "て\u{3099}らうえあ" -> "でらうえあ".
+    public static func authorGroupingKey(for raw: String) -> String {
+        let normalized = normalizeFullwidthASCII(raw)
+        let stripped = normalized.components(separatedBy: .whitespacesAndNewlines).joined()
+        return stripped.lowercased()
+    }
+
+    /// Returns true if a string is obviously a generic folder, magazine issue, or non-author token.
+    public static func isInvalidAuthorToken(_ raw: String) -> Bool {
+        let normalized = normalizeFullwidthASCII(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        if normalized.isEmpty { return true }
+        let lower = normalized.lowercased()
+        let ignored: Set<String> = [
+            "books", "book", "manga", "comics", "comic", "media",
+            "data", "library", "calibre", "kindle", "ebooks", "ebook", "novels",
+            "kfx", "epub", "cbz", "cbr", "pdf", "zip", "mobi", "azw3",
+            "著者不明", "作者不明", "unknown", "various", "anthology"
+        ]
+        if ignored.contains(lower) || lower.hasPrefix("ku_") || lower.hasPrefix("_") {
+            return true
+        }
+        // Amazon ASIN folder names like "B08F1R4VWJ"
+        if normalized.count == 10, normalized.hasPrefix("B0"),
+           normalized.allSatisfy({ $0.isASCII && ($0.isUppercase || $0.isNumber) }) {
+            return true
+        }
+        // Magazine / issue / edition markers that belong to book titles, not authors
+        let titleMarkers = ["月号", "[雑誌]", "【", "】", "complete版", "e-color", "vol.", "フルカラー"]
+        if titleMarkers.contains(where: { lower.contains($0) }) {
+            return true
+        }
+        if normalized.range(of: #"第\s*\d+\s*[話巻]"#, options: .regularExpression) != nil {
+            return true
+        }
+        return false
+    }
+
+    /// Parses and cleans raw author metadata into individual normalized author names.
+    public static func parseAuthors(from raw: String?, bookTitle: String? = nil) -> [String] {
+        guard let raw else { return [] }
+        let nfc = raw.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !nfc.isEmpty else { return [] }
+        if isInvalidAuthorToken(nfc) { return [] }
+
+        // Reject values that are actually the book's own title or series folder name
+        if let bookTitle, !bookTitle.isEmpty {
+            let rawKey = authorGroupingKey(for: stripPublisherSuffixes(from: nfc))
+            let titleKey = authorGroupingKey(for: stripPublisherSuffixes(from: bookTitle))
+            let seriesKey = authorGroupingKey(for: inferSeriesName(from: bookTitle))
+            if !rawKey.isEmpty {
+                if rawKey == titleKey || rawKey == seriesKey {
+                    return []
+                }
+                if rawKey.count >= 8 && (titleKey.hasPrefix(rawKey) || rawKey.hasPrefix(titleKey)) {
+                    return []
+                }
+            }
+        }
+
+        // Split co-authors on comma, Japanese comma, plus, or slash (preserving "・" used in Western names)
+        let separators = CharacterSet(charactersIn: ",、，+＋/／")
+        let parts = nfc.components(separatedBy: separators)
+
+        var seenKeys = Set<String>()
+        var results: [String] = []
+        for part in parts {
+            var cleaned = normalizeFullwidthASCII(part)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            // Strip trailing parenthetical publisher/role notes e.g. "三秋縋（メディアワークス文庫「三日間の幸福」）"
+            if let regex = try? NSRegularExpression(pattern: #"\s*[\(（][^)）]*[\)）]\s*$"#) {
+                let range = NSRange(cleaned.startIndex..., in: cleaned)
+                let stripped = regex.stringByReplacingMatches(in: cleaned, options: [], range: range, withTemplate: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !stripped.isEmpty {
+                    cleaned = stripped
+                }
+            }
+            // Collapse internal consecutive spaces to a single space
+            cleaned = cleaned.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+
+            guard !cleaned.isEmpty, cleaned.count <= 28, !isInvalidAuthorToken(cleaned) else {
+                continue
+            }
+            let key = authorGroupingKey(for: cleaned)
+            if !key.isEmpty && seenKeys.insert(key).inserted {
+                results.append(cleaned)
+            }
+        }
+        return results
+    }
+
     /// Extracts publisher/imprint label from trailing parentheses when Jellyfin genres are absent
     /// e.g. "ゆるキャン△ １巻 (まんがタイムKRコミックス)" -> "まんがタイムKRコミックス"
     public var inferredImprint: String? {
