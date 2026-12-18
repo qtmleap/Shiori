@@ -48,6 +48,8 @@ public final class DownloadManager: NSObject {
 
     @ObservationIgnored private var progressById: [String: BookDownloadProgress] = [:]
     @ObservationIgnored private var activeTasks: [String: URLSessionDownloadTask] = [:]
+    @ObservationIgnored private var activeCompressionTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var downloadQualityById: [String: DownloadQuality] = [:]
     @ObservationIgnored private var taskToBookId: [Int: String] = [:]
     @ObservationIgnored private var completionHandlers: [String: (Result<URL, Error>) -> Void] = [:]
     /// In-memory set of file names inside `booksDirectory` so `isDownloaded(_:)` never `stat()`s on scroll/render.
@@ -101,7 +103,7 @@ public final class DownloadManager: NSObject {
             self.applyFileNames(scan.names)
             if self.downloadedBytes != scan.totalBytes { self.downloadedBytes = scan.totalBytes }
             self.localFilesRevision &+= 1
-            for (bookId, progress) in self.progressById where self.activeTasks[bookId] == nil {
+            for (bookId, progress) in self.progressById where self.activeTasks[bookId] == nil && self.activeCompressionTasks[bookId] == nil {
                 if case .failed = progress.state { continue }
                 let onDisk = self.expectedFileNameById[bookId].map(self.cachedFileNames.contains) ?? self.cachedFileStems.contains(bookId)
                 progress.set(onDisk ? .downloaded : .notDownloaded)
@@ -190,7 +192,7 @@ public final class DownloadManager: NSObject {
         if let existing = progressById[item.id] {
             if let fileName = item.localFileName, expectedFileNameById[item.id] != fileName {
                 expectedFileNameById[item.id] = fileName
-                if activeTasks[item.id] == nil, cachedFileNames.contains(fileName) { existing.set(.downloaded) }
+                if activeTasks[item.id] == nil, activeCompressionTasks[item.id] == nil, cachedFileNames.contains(fileName) { existing.set(.downloaded) }
             }
             return existing
         }
@@ -236,9 +238,15 @@ public final class DownloadManager: NSObject {
 
     // MARK: - Download Lifecycle
 
+    private func refreshActiveDownloadCount() {
+        let count = activeTasks.count + activeCompressionTasks.count
+        if activeDownloadCount != count { activeDownloadCount = count }
+    }
+
     public func startDownload(
         item: MangaItem,
         jellyfinClient: JellyfinClient,
+        quality: DownloadQuality = .original,
         onComplete: @escaping (Result<URL, Error>) -> Void
     ) {
         let progress = progress(for: item)
@@ -246,14 +254,15 @@ public final class DownloadManager: NSObject {
             onComplete(.failure(JellyfinError.invalidURL))
             return
         }
-        if activeTasks[item.id] != nil {
+        if activeTasks[item.id] != nil || activeCompressionTasks[item.id] != nil {
             return
         }
         do {
             let request = try jellyfinClient.downloadURLRequest(for: jfItemId)
             let task = downloadSession.downloadTask(with: request)
             activeTasks[item.id] = task
-            activeDownloadCount = activeTasks.count
+            downloadQualityById[item.id] = quality
+            refreshActiveDownloadCount()
             taskToBookId[task.taskIdentifier] = item.id
             completionHandlers[item.id] = onComplete
             progress.set(.downloading(progress: 0.0))
@@ -269,8 +278,12 @@ public final class DownloadManager: NSObject {
             taskToBookId.removeValue(forKey: task.taskIdentifier)
             progressThrottle.clear(taskId: task.taskIdentifier)
             task.cancel()
-            activeDownloadCount = activeTasks.count
         }
+        if let compressTask = activeCompressionTasks.removeValue(forKey: bookId) {
+            compressTask.cancel()
+        }
+        downloadQualityById.removeValue(forKey: bookId)
+        refreshActiveDownloadCount()
         completionHandlers.removeValue(forKey: bookId)
         progressById[bookId]?.set(.notDownloaded)
     }
@@ -305,7 +318,9 @@ public final class DownloadManager: NSObject {
 
     fileprivate func handleProgress(taskId: Int, fraction: Double) {
         guard let bookId = taskToBookId[taskId] else { return }
-        progressById[bookId]?.set(.downloading(progress: fraction))
+        let quality = downloadQualityById[bookId] ?? .original
+        let displayFraction = quality == .original ? fraction : fraction * 0.85
+        progressById[bookId]?.set(.downloading(progress: displayFraction))
     }
 
     fileprivate func handleFinished(taskId: Int, staged: Result<(url: URL, size: Int64), Error>) {
@@ -315,32 +330,121 @@ public final class DownloadManager: NSObject {
             return
         }
         activeTasks.removeValue(forKey: bookId)
-        activeDownloadCount = activeTasks.count
+        let quality = downloadQualityById.removeValue(forKey: bookId) ?? .original
         let handler = completionHandlers.removeValue(forKey: bookId)
         let progress = progressById[bookId]
 
         switch staged {
         case .success(let file):
-            let dest = booksDirectory.appendingPathComponent("\(bookId).epub")
-            do {
-                if FileManager.default.fileExists(atPath: dest.path) {
-                    try FileManager.default.removeItem(at: dest)
-                }
-                try FileManager.default.moveItem(at: file.url, to: dest)
-                if cachedFileNames.insert(dest.lastPathComponent).inserted {
-                    downloadedBytes += file.size
-                }
-                cachedFileStems.insert(bookId)
-                expectedFileNameById[bookId] = dest.lastPathComponent
-                localFilesRevision &+= 1
-                progress?.set(.downloaded)
-                handler?(.success(dest))
-            } catch {
-                try? FileManager.default.removeItem(at: file.url)
-                progress?.set(.failed(error.localizedDescription))
-                handler?(.failure(error))
+            if quality == .original {
+                refreshActiveDownloadCount()
+                commitDownloadedFile(bookId: bookId, sourceURL: file.url, size: file.size, progress: progress, handler: handler)
+                return
             }
+
+            // Re-encode EPUB images off the main thread using Apple's ImageIO media engine.
+            progress?.set(.downloading(progress: 0.85))
+            let throttleKey = -abs(taskId + 1)
+            let compressTask = Task { [weak self] in
+                let compressedURL = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("\(UUID().uuidString)-opt.epub")
+                let outcome: Result<(url: URL, size: Int64), Error> = await Task.detached(priority: .utility) {
+                    do {
+                        let result = try EPUBCompressor.compress(
+                            inputURL: file.url,
+                            outputURL: compressedURL,
+                            quality: quality,
+                            onProgress: { [weak self] p in
+                                guard let self else { return }
+                                let mapped = 0.85 + min(max(p, 0.0), 1.0) * 0.15
+                                guard self.progressThrottle.shouldEmit(taskId: throttleKey, progress: mapped) else { return }
+                                Task { @MainActor [weak self] in
+                                    self?.progressById[bookId]?.set(.downloading(progress: mapped))
+                                }
+                            }
+                        )
+                        // Only keep the compressed file if it is actually smaller than the original.
+                        if result.compressedBytes > 0 && result.compressedBytes < file.size {
+                            try? FileManager.default.removeItem(at: file.url)
+                            return .success((compressedURL, result.compressedBytes))
+                        } else {
+                            try? FileManager.default.removeItem(at: compressedURL)
+                            return .success((file.url, file.size))
+                        }
+                    } catch is CancellationError {
+                        try? FileManager.default.removeItem(at: compressedURL)
+                        try? FileManager.default.removeItem(at: file.url)
+                        return .failure(CancellationError())
+                    } catch {
+                        // Fall back cleanly to the original downloaded EPUB so downloads never fail on odd archives.
+                        try? FileManager.default.removeItem(at: compressedURL)
+                        return .success((file.url, file.size))
+                    }
+                }.value
+
+                guard let self else {
+                    if case .success(let out) = outcome { try? FileManager.default.removeItem(at: out.url) }
+                    return
+                }
+                self.progressThrottle.clear(taskId: throttleKey)
+                self.activeCompressionTasks.removeValue(forKey: bookId)
+                self.refreshActiveDownloadCount()
+
+                switch outcome {
+                case .success(let finalFile):
+                    self.commitDownloadedFile(
+                        bookId: bookId,
+                        sourceURL: finalFile.url,
+                        size: finalFile.size,
+                        progress: progress,
+                        handler: handler
+                    )
+                case .failure(let error):
+                    if error is CancellationError {
+                        progress?.set(.notDownloaded)
+                    } else {
+                        progress?.set(.failed(error.localizedDescription))
+                        handler?(.failure(error))
+                    }
+                }
+            }
+            activeCompressionTasks[bookId] = compressTask
+            refreshActiveDownloadCount()
         case .failure(let error):
+            refreshActiveDownloadCount()
+            progress?.set(.failed(error.localizedDescription))
+            handler?(.failure(error))
+        }
+    }
+
+    private func commitDownloadedFile(
+        bookId: String,
+        sourceURL: URL,
+        size: Int64,
+        progress: BookDownloadProgress?,
+        handler: ((Result<URL, Error>) -> Void)?
+    ) {
+        let dest = booksDirectory.appendingPathComponent("\(bookId).epub")
+        do {
+            var replacedBytes: Int64 = 0
+            if FileManager.default.fileExists(atPath: dest.path) {
+                replacedBytes = Int64((try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                try FileManager.default.removeItem(at: dest)
+            }
+            try FileManager.default.moveItem(at: sourceURL, to: dest)
+            let inserted = cachedFileNames.insert(dest.lastPathComponent).inserted
+            if inserted {
+                downloadedBytes += size
+            } else {
+                downloadedBytes = max(0, downloadedBytes - replacedBytes + size)
+            }
+            cachedFileStems.insert(bookId)
+            expectedFileNameById[bookId] = dest.lastPathComponent
+            localFilesRevision &+= 1
+            progress?.set(.downloaded)
+            handler?(.success(dest))
+        } catch {
+            try? FileManager.default.removeItem(at: sourceURL)
             progress?.set(.failed(error.localizedDescription))
             handler?(.failure(error))
         }
@@ -350,7 +454,8 @@ public final class DownloadManager: NSObject {
         progressThrottle.clear(taskId: taskId)
         guard let bookId = taskToBookId.removeValue(forKey: taskId) else { return }
         activeTasks.removeValue(forKey: bookId)
-        activeDownloadCount = activeTasks.count
+        downloadQualityById.removeValue(forKey: bookId)
+        refreshActiveDownloadCount()
         let handler = completionHandlers.removeValue(forKey: bookId)
         if (error as NSError).code == NSURLErrorCancelled {
             progressById[bookId]?.set(.notDownloaded)

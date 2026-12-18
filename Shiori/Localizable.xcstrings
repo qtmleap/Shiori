@@ -2612,6 +2612,86 @@
           }
         }
       }
+    },
+    "ダウンロード画質": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download Quality"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロード画質"
+          }
+        }
+      }
+    },
+    "オリジナル": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オリジナル"
+          }
+        }
+      }
+    },
+    "高画質（省容量）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High (Compact)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高画質（省容量）"
+          }
+        }
+      }
+    },
+    "軽量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compact"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "軽量"
+          }
+        }
+      }
+    },
+    "「高画質（省容量）」または「軽量」を選ぶと、ダウンロード時に画像を最適化（HEIC）して保存容量を大幅に節約します。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choosing High (Compact) or Compact optimizes images to HEIC on download to save significant storage."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「高画質（省容量）」または「軽量」を選ぶと、ダウンロード時に画像を最適化（HEIC）して保存容量を大幅に節約します。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

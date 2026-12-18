@@ -603,7 +603,11 @@ public final class LibraryStore {
     // MARK: - Downloads
 
     public func downloadBook(_ item: MangaItem) {
-        downloadManager.startDownload(item: item, jellyfinClient: jellyfinClient) { [weak self] result in
+        downloadManager.startDownload(
+            item: item,
+            jellyfinClient: jellyfinClient,
+            quality: settingsStore.settings.downloadQuality
+        ) { [weak self] result in
             guard let self else { return }
             if case .success(let localURL) = result {
                 Task { @MainActor in

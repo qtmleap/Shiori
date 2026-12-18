@@ -267,6 +267,50 @@ public enum ReaderInteractionMode: String, Codable, CaseIterable, Identifiable, 
     }
 }
 
+/// Download image optimization preset applied on-device after fetching an EPUB from Jellyfin.
+public enum DownloadQuality: String, Codable, CaseIterable, Identifiable, Sendable {
+    case original
+    case high
+    case compact
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .original: return ShioriL10n.text("オリジナル")
+        case .high: return ShioriL10n.text("高画質（省容量）")
+        case .compact: return ShioriL10n.text("軽量")
+        }
+    }
+
+    /// Maximum pixel dimension along the longest edge (0 means untouched original).
+    public var maxPixelDimension: Int {
+        switch self {
+        case .original: return 0
+        case .high: return 2048
+        case .compact: return 1600
+        }
+    }
+
+    /// HEIC lossy compression quality (`0.0...1.0`) for Apple Media Engine encoding.
+    public var heicCompressionQuality: Double {
+        switch self {
+        case .original: return 1.0
+        case .high: return 0.80
+        case .compact: return 0.72
+        }
+    }
+
+    /// JPEG fallback quality (`0.0...1.0`) when HEIC encoding is unavailable.
+    public var jpegCompressionQuality: Double {
+        switch self {
+        case .original: return 1.0
+        case .high: return 0.84
+        case .compact: return 0.78
+        }
+    }
+}
+
 public struct ReaderSettings: Codable, Equatable, Sendable {
     public var interactionMode: ReaderInteractionMode
     public var readingDirection: ReadingDirection
@@ -285,6 +329,7 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
     public var shelfLayout: ShelfLayout
     public var stackSeriesOnShelf: Bool
     public var backgroundBrightnessDark: Bool
+    public var downloadQuality: DownloadQuality
 
     public init(
         interactionMode: ReaderInteractionMode = .iBunkoS,
@@ -303,7 +348,8 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
         shelfAppearance: ShelfAppearance = .maple,
         shelfLayout: ShelfLayout = .shelf,
         stackSeriesOnShelf: Bool = true,
-        backgroundBrightnessDark: Bool = true
+        backgroundBrightnessDark: Bool = true,
+        downloadQuality: DownloadQuality = .original
     ) {
         self.interactionMode = interactionMode
         self.readingDirection = readingDirection
@@ -322,6 +368,7 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
         self.shelfLayout = shelfLayout
         self.stackSeriesOnShelf = stackSeriesOnShelf
         self.backgroundBrightnessDark = backgroundBrightnessDark
+        self.downloadQuality = downloadQuality
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -329,7 +376,7 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
         case singleCoverPage, spreadShift, marginCropEnabled, loupeMagnification
         case tapZonesEnabled, keepScreenAwake, showPageNumberOverlay, colorAdjustment
         case shelfAppearance, shelfLayout, shelfTheme
-        case stackSeriesOnShelf, backgroundBrightnessDark
+        case stackSeriesOnShelf, backgroundBrightnessDark, downloadQuality
     }
 
     public init(from decoder: Decoder) throws {
@@ -349,6 +396,7 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
         colorAdjustment = try c.decodeIfPresent(ColorAdjustment.self, forKey: .colorAdjustment) ?? .init()
         stackSeriesOnShelf = try c.decodeIfPresent(Bool.self, forKey: .stackSeriesOnShelf) ?? true
         backgroundBrightnessDark = try c.decodeIfPresent(Bool.self, forKey: .backgroundBrightnessDark) ?? true
+        downloadQuality = try c.decodeIfPresent(DownloadQuality.self, forKey: .downloadQuality) ?? .original
 
         if let app = try c.decodeIfPresent(ShelfAppearance.self, forKey: .shelfAppearance),
            let lay = try c.decodeIfPresent(ShelfLayout.self, forKey: .shelfLayout) {
@@ -394,5 +442,6 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
         try c.encode(shelfLayout, forKey: .shelfLayout)
         try c.encode(stackSeriesOnShelf, forKey: .stackSeriesOnShelf)
         try c.encode(backgroundBrightnessDark, forKey: .backgroundBrightnessDark)
+        try c.encode(downloadQuality, forKey: .downloadQuality)
     }
 }

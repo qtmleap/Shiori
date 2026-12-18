@@ -321,4 +321,48 @@ final class ShioriTests: XCTestCase {
 
         document.clearImageCaches()
     }
+
+    func testEPUBCompressorReducesSizeAndRemainsReadable() async throws {
+        let fm = FileManager.default
+        let sourceURL = fm.temporaryDirectory.appendingPathComponent("test_compress_src_\(UUID().uuidString).epub")
+        let compactURL = fm.temporaryDirectory.appendingPathComponent("test_compress_out_\(UUID().uuidString).epub")
+        let origURL = fm.temporaryDirectory.appendingPathComponent("test_compress_orig_\(UUID().uuidString).epub")
+        defer {
+            try? fm.removeItem(at: sourceURL)
+            try? fm.removeItem(at: compactURL)
+            try? fm.removeItem(at: origURL)
+        }
+
+        let spec = SampleEPUBGenerator.defaultSamples[0]
+        try SampleEPUBGenerator.generateEPUB(spec: spec, at: sourceURL)
+
+        let compactResult = try EPUBCompressor.compress(
+            inputURL: sourceURL,
+            outputURL: compactURL,
+            quality: .compact
+        )
+        XCTAssertGreaterThan(compactResult.processedImageCount, 0)
+        XCTAssertGreaterThan(compactResult.compressedBytes, 0)
+        XCTAssertLessThan(compactResult.compressedBytes, compactResult.originalBytes)
+
+        // Optimized EPUB must open cleanly and decode pages via ImageIO regardless of HEIC/JPEG container.
+        let doc = try EPUBParser.open(url: compactURL)
+        XCTAssertEqual(doc.pageCount, spec.pageCount)
+        let firstPage = await doc.loadPageImage(at: 0, maxPixelDimension: 1200, isForeground: true)
+        XCTAssertNotNil(firstPage)
+
+        // `.original` passes through untouched.
+        let origResult = try EPUBCompressor.compress(
+            inputURL: sourceURL,
+            outputURL: origURL,
+            quality: .original
+        )
+        XCTAssertEqual(origResult.compressedBytes, origResult.originalBytes)
+        XCTAssertEqual(origResult.reencodedImageCount, 0)
+
+        // Backward-compatible decoding of legacy ReaderSettings JSON without `downloadQuality`.
+        let legacyJSON = Data("{\"readingDirection\":\"rtl\"}".utf8)
+        let decoded = try JSONDecoder().decode(ReaderSettings.self, from: legacyJSON)
+        XCTAssertEqual(decoded.downloadQuality, .original)
+    }
 }

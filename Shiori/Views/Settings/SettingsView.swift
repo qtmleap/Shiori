@@ -221,6 +221,13 @@ struct SettingsView: View {
 
                 // 5. Storage & Cache
                 Section {
+                    Picker("ダウンロード画質", selection: $settingsStore.settings.downloadQuality) {
+                        ForEach(DownloadQuality.allCases) { quality in
+                            Text(quality.label).tag(quality)
+                        }
+                    }
+                    .shioriCardRow(appearance)
+
                     NavigationLink {
                         DownloadsView(onOpenBook: onOpenBook)
                     } label: {
@@ -242,6 +249,8 @@ struct SettingsView: View {
                     .shioriCardRow(appearance)
                 } header: {
                     Text("ストレージ")
+                } footer: {
+                    Text("「高画質（省容量）」または「軽量」を選ぶと、ダウンロード時に画像を最適化（HEIC）して保存容量を大幅に節約します。")
                 }
 
                 if jellyfinClient.session != nil {
