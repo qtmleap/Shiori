@@ -169,13 +169,16 @@ enum SpreadImageComposer {
     static func compose(
         left: UIImage?,
         right: UIImage?,
-        darkBackground: Bool
+        darkBackground: Bool,
+        expectedDoublePage: Bool = false
     ) -> UIImage? {
         switch (left, right) {
         case (let l?, nil):
-            return l
+            guard expectedDoublePage else { return l }
+            return renderHalfSpread(image: l, isLeftSide: true, darkBackground: darkBackground)
         case (nil, let r?):
-            return r
+            guard expectedDoublePage else { return r }
+            return renderHalfSpread(image: r, isLeftSide: false, darkBackground: darkBackground)
         case (nil, nil):
             return nil
         case (let l?, let r?):
@@ -212,6 +215,22 @@ enum SpreadImageComposer {
                     )
                 }
             }
+        }
+    }
+
+    private static func renderHalfSpread(image: UIImage, isLeftSide: Bool, darkBackground: Bool) -> UIImage {
+        let pageW = max(image.size.width, 1)
+        let pageH = max(image.size.height, 1)
+        let totalSize = CGSize(width: pageW * 2, height: pageH)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        let renderer = UIGraphicsImageRenderer(size: totalSize, format: format)
+        return renderer.image { ctx in
+            let cg = ctx.cgContext
+            (darkBackground ? UIColor.black : UIColor.white).setFill()
+            cg.fill(CGRect(origin: .zero, size: totalSize))
+            let drawX: CGFloat = isLeftSide ? 0 : pageW
+            image.draw(in: CGRect(x: drawX, y: 0, width: pageW, height: pageH))
         }
     }
 }

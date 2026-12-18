@@ -2502,6 +2502,116 @@
           }
         }
       }
+    },
+    "クリア": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        }
+      }
+    },
+    "Jellyfin サーバーに接続": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect to Jellyfin Server"
+          }
+        }
+      }
+    },
+    "蔵書や漫画を同期して、すぐに読み始められます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync your books and manga to start reading right away."
+          }
+        }
+      }
+    },
+    "あとで": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Later"
+          }
+        }
+      }
+    },
+    "Jellyfin に接続": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect to Jellyfin"
+          }
+        }
+      }
+    },
+    "このデバイスでは生体認証またはパスコードを利用できません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Biometrics or device passcode is not available on this device."
+          }
+        }
+      }
+    },
+    "Shiori のアプリロックを有効にします": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Shiori app lock"
+          }
+        }
+      }
+    },
+    "Shiori のアプリロックを解除します": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disable Shiori app lock"
+          }
+        }
+      }
+    },
+    "バックグラウンド移行時にアプリをロックし、再開時に%@で認証します。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Locks the app when entering the background and requires %@ to unlock."
+          }
+        }
+      }
+    },
+    "本がありません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Books"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

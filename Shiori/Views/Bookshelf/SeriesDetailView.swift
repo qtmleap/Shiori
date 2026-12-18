@@ -9,6 +9,11 @@ struct SeriesDetailView: View {
     @EnvironmentObject private var downloadManager: DownloadManager
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var detailBook: MangaItem?
+    @State private var availableWidth: CGFloat = 0
+
+    private var isRegularWidth: Bool {
+        sizeClass == .regular
+    }
 
     private var appearance: ShelfAppearance {
         libraryStore.settings.shelfAppearance
@@ -39,7 +44,7 @@ struct SeriesDetailView: View {
     }
 
     private var gridColumnCount: Int {
-        sizeClass == .regular ? 5 : 3
+        ShioriLayout.columnCount(for: availableWidth, isRegular: isRegularWidth)
     }
 
     var body: some View {
@@ -47,13 +52,13 @@ struct SeriesDetailView: View {
             VStack(alignment: .leading, spacing: 20) {
                 // Header card aligned cleanly at 16pt with tappable Author, metadata, compact CTA & Favorite button
                 if let primary = resumeBook ?? booksInSeries.first {
-                    HStack(alignment: .top, spacing: 14) {
+                    HStack(alignment: .top, spacing: isRegularWidth ? 18 : 14) {
                         BookCoverView(
                             book: primary,
                             bookmarkColor: libraryStore.bookmarks(for: primary.id).first?.ribbonColor,
                             downloadState: downloadManager.state(for: primary)
                         )
-                        .frame(width: 82)
+                        .frame(width: isRegularWidth ? 108 : 82)
 
                         VStack(alignment: .leading, spacing: 8) {
                             let authors = primary.normalizedAuthors
@@ -106,7 +111,9 @@ struct SeriesDetailView: View {
                                     handleTap(primary)
                                 } label: {
                                     Label(
-                                        primary.currentPage > 0 ? String(localized: "続きから読む") : String(localized: "1巻から読む"),
+                                        (primary.currentPage > 0 || primary.lastReadDate != nil)
+                                            ? String(localized: "続きから読む")
+                                            : String(localized: "1巻から読む"),
                                         systemImage: "book.fill"
                                     )
                                     .font(.subheadline.weight(.semibold))
@@ -132,8 +139,8 @@ struct SeriesDetailView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
+                    .frame(maxWidth: isRegularWidth ? 640 : .infinity, alignment: .leading)
+                    .padding(isRegularWidth ? 18 : 14)
                     .background(palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .padding(.horizontal, 16)
                 }
@@ -202,6 +209,13 @@ struct SeriesDetailView: View {
                 .padding(.horizontal, 16)
             }
             .padding(.vertical, 14)
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { newWidth in
+            if abs(newWidth - availableWidth) > 1 {
+                availableWidth = newWidth
+            }
         }
         .navigationTitle(seriesName)
         .navigationBarTitleDisplayMode(.inline)
@@ -272,6 +286,11 @@ struct AuthorWorksView: View {
     @EnvironmentObject private var downloadManager: DownloadManager
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var detailBook: MangaItem?
+    @State private var availableWidth: CGFloat = 0
+
+    private var isRegularWidth: Bool {
+        sizeClass == .regular
+    }
 
     private var appearance: ShelfAppearance {
         libraryStore.settings.shelfAppearance
@@ -297,7 +316,7 @@ struct AuthorWorksView: View {
     }
 
     private var gridColumnCount: Int {
-        sizeClass == .regular ? 5 : 3
+        ShioriLayout.columnCount(for: availableWidth, isRegular: sizeClass == .regular)
     }
 
     var body: some View {
@@ -359,6 +378,13 @@ struct AuthorWorksView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { newWidth in
+            if abs(newWidth - availableWidth) > 1 {
+                availableWidth = newWidth
+            }
         }
         .navigationTitle(authorName)
         .navigationBarTitleDisplayMode(.inline)

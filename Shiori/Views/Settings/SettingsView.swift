@@ -12,7 +12,6 @@ struct SettingsView: View {
     @EnvironmentObject private var lockManager: AppLockManager
 
     @State private var showingConnectionSheet = false
-    @State private var showingPasscodeSetup = false
     @State private var showingSignOutConfirm = false
     @State private var showingClearCacheConfirm = false
     @State private var toastMessage: String?
@@ -65,7 +64,12 @@ struct SettingsView: View {
                         .shioriCardRow(appearance)
 
                         Button {
-                            Task { await libraryStore.syncBooksFromJellyfin() }
+                            Task {
+                                await libraryStore.syncBooksFromJellyfin()
+                                if let msg = libraryStore.lastSyncMessage {
+                                    showToast(msg, isError: libraryStore.lastSyncFailed)
+                                }
+                            }
                         } label: {
                             HStack {
                                 settingsLabel("今すぐ同期", systemImage: "arrow.triangle.2.circlepath")
@@ -75,6 +79,7 @@ struct SettingsView: View {
                                 }
                             }
                         }
+                        .disabled(libraryStore.isSyncingJellyfin)
                         .shioriCardRow(appearance)
                     } else {
                         LabeledContent {
@@ -178,50 +183,32 @@ struct SettingsView: View {
                     Text("リーダー")
                 }
 
-                // 4. Privacy & Passcode Lock
+                // 4. Privacy & Biometric App Lock
                 Section {
-                    if lockManager.isLockEnabled {
-                        HStack {
-                            settingsLabel("パスコードロック", systemImage: "lock.fill")
-                            Spacer()
-                            Text("有効")
-                                .foregroundStyle(Color.accentColor)
-                        }
-                        .shioriCardRow(appearance)
-
-                        if lockManager.canUseBiometrics {
-                            Toggle("\(lockManager.biometricTypeName) でロック解除", isOn: $lockManager.useBiometrics)
-                                .shioriCardRow(appearance)
-                        }
-                        Button {
-                            showingPasscodeSetup = true
-                        } label: {
-                            settingsLabel("パスコードを変更", systemImage: "key")
-                        }
-                        .shioriCardRow(appearance)
-                        Button {
-                            lockManager.lockIfNeeded()
-                        } label: {
-                            settingsLabel("今すぐロック", systemImage: "lock")
-                        }
-                        .shioriCardRow(appearance)
-                        Button(role: .destructive) {
-                            lockManager.disableLock()
-                        } label: {
-                            settingsLabel("ロックを解除", systemImage: "lock.open")
-                                .foregroundStyle(.red)
-                        }
-                        .shioriCardRow(appearance)
-                    } else {
-                        Button {
-                            showingPasscodeSetup = true
-                        } label: {
-                            settingsLabel("ロックを設定", systemImage: "lock.shield")
-                        }
-                        .shioriCardRow(appearance)
+                    Toggle(
+                        isOn: Binding(
+                            get: { lockManager.isLockEnabled },
+                            set: { newValue in
+                                Task {
+                                    let succeeded = await lockManager.setLockEnabled(newValue)
+                                    if !succeeded, let error = lockManager.lastAuthError {
+                                        showToast(error, isError: true)
+                                    }
+                                }
+                            }
+                        )
+                    ) {
+                        settingsLabel(
+                            "\(lockManager.biometricTypeName) でロック解除",
+                            systemImage: lockManager.biometricIconName
+                        )
                     }
+                    .disabled(lockManager.isAuthenticating)
+                    .shioriCardRow(appearance)
                 } header: {
                     Text("プライバシー")
+                } footer: {
+                    Text("バックグラウンド移行時にアプリをロックし、再開時に\(lockManager.biometricTypeName)で認証します。")
                 }
 
                 // 5. Storage & Cache
@@ -238,26 +225,16 @@ struct SettingsView: View {
                     }
                     .shioriCardRow(appearance)
 
-                    Button {
+                    Button(role: .destructive) {
                         showingClearCacheConfirm = true
                     } label: {
                         settingsLabel("キャッシュ削除", systemImage: "trash")
+                            .foregroundStyle(.red)
                     }
                     .shioriCardRow(appearance)
                 } header: {
                     Text("ストレージ")
                 }
-
-                QuantumLeap.Version {
-                    NavigationLink {
-                        LicenseListView()
-                            .licenseViewStyle(.withRepositoryAnchorLink)
-                            .navigationTitle("ライセンス")
-                    } label: {
-                        Text("ライセンス")
-                    }
-                }
-                .shioriCardRow(appearance)
 
                 if jellyfinClient.session != nil {
                     Section {
@@ -271,17 +248,23 @@ struct SettingsView: View {
                         .shioriCardRow(appearance)
                     }
                 }
+
+                QuantumLeap.Version {
+                    NavigationLink {
+                        LicenseListView()
+                            .licenseViewStyle(.withRepositoryAnchorLink)
+                            .navigationTitle("ライセンス")
+                    } label: {
+                        Text("ライセンス")
+                    }
+                }
+                .shioriCardRow(appearance)
             }
+            .shioriReadableScrollWidth(maxWidth: ShioriLayout.readableMaxWidth)
             .navigationTitle("設定")
             .shioriScreenStyle(appearance)
             .onChange(of: libraryStore.settings) { _, _ in
                 libraryStore.saveState()
-            }
-            .onChange(of: libraryStore.isSyncingJellyfin) { wasSyncing, isSyncing in
-                if wasSyncing && !isSyncing, let msg = libraryStore.lastSyncMessage {
-                    let isError = msg.contains("エラー") || msg.localizedCaseInsensitiveContains("error")
-                    showToast(msg, isError: isError)
-                }
             }
             .overlay(alignment: .bottom) {
                 if let toastMessage {
@@ -291,12 +274,14 @@ struct SettingsView: View {
                         Text(toastMessage)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.primary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                     .background(.regularMaterial, in: Capsule())
                     .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+                    .padding(.horizontal, 20)
                     .padding(.bottom, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .allowsHitTesting(false)
@@ -304,11 +289,6 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showingConnectionSheet) {
                 ServerConnectionView()
-            }
-            .sheet(isPresented: $showingPasscodeSetup) {
-                PasscodeLockView(mode: .setup { code in
-                    lockManager.setPasscode(code)
-                })
             }
             .confirmationDialog("ログアウトしますか？", isPresented: $showingSignOutConfirm, titleVisibility: .visible) {
                 Button("ログアウト", role: .destructive) {
@@ -334,8 +314,9 @@ struct SettingsView: View {
         withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
             toastMessage = message
         }
+        let duration: Double = isError ? 3.5 : 2.2
         toastDismissTask = Task {
-            try? await Task.sleep(for: .seconds(2.2))
+            try? await Task.sleep(for: .seconds(duration))
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 withAnimation(.easeOut(duration: 0.25)) {

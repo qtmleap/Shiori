@@ -77,7 +77,17 @@ struct PageCurlContainer: UIViewControllerRepresentable {
             navDirection = (clampedTarget >= oldIndex) ? .forward : .reverse
         }
 
-        pvc.setViewControllers([targetVC], direction: navDirection, animated: animated)
+        if let transitionCoordinator = pvc.transitionCoordinator {
+            // UIKit's .pageCurl UIPageViewController can silently drop setViewControllers during
+            // an active rotation transition; apply after the transition completes so iPad spreads render reliably.
+            transitionCoordinator.animate(alongsideTransition: nil) { _ in
+                if let refreshedVC = coord.viewController(forSlotIndex: clampedTarget) {
+                    pvc.setViewControllers([refreshedVC], direction: navDirection, animated: false)
+                }
+            }
+        } else {
+            pvc.setViewControllers([targetVC], direction: navDirection, animated: animated)
+        }
     }
 
     final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
@@ -96,6 +106,7 @@ struct PageCurlContainer: UIViewControllerRepresentable {
             let slot = parent.slots[index]
             let rootView = parent.contentProvider(slot)
             let vc = SlotHostingController(slotIndex: index, rootView: rootView)
+            vc.safeAreaRegions = []
             vc.view.backgroundColor = parent.darkBackground ? .black : .systemBackground
             return vc
         }

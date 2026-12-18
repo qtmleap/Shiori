@@ -1,6 +1,5 @@
 import ShioriCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct BookshelfView: View {
     let onOpenBook: (MangaItem, Int?) -> Void
@@ -15,11 +14,17 @@ struct BookshelfView: View {
     @State private var selectedGrouping: ShelfGrouping = .series
     @State private var sortOrder: ShelfSortOrder = .recentlyRead
     @State private var searchText: String = ""
-    @State private var showingImporter = false
+    @State private var isSearchRevealed = false
+    @FocusState private var isSearchFocused: Bool
+    @State private var showingConnectionSheet = false
     @State private var showingNewShelfAlert = false
     @State private var newShelfName = ""
     @State private var detailBook: MangaItem?
-    @State private var importError: String?
+    @State private var availableWidth: CGFloat = 0
+
+    private var isRegularWidth: Bool {
+        sizeClass == .regular
+    }
 
     private var activeAppearance: ShelfAppearance {
         if let sid = selectedShelfId,
@@ -48,7 +53,7 @@ struct BookshelfView: View {
     }
 
     private var shelfColumns: Int {
-        sizeClass == .regular ? 5 : 3
+        ShioriLayout.columnCount(for: availableWidth, isRegular: isRegularWidth)
     }
 
     var body: some View {
@@ -58,6 +63,24 @@ struct BookshelfView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
+                        if isSearchRevealed || !searchText.isEmpty {
+                            ShioriPullToSearchBar(
+                                prompt: "検索",
+                                palette: palette,
+                                text: $searchText,
+                                isFocused: $isSearchFocused,
+                                onCancel: {
+                                    searchText = ""
+                                    isSearchFocused = false
+                                    withAnimation(.snappy(duration: 0.22)) {
+                                        isSearchRevealed = false
+                                    }
+                                }
+                            )
+                            .padding(.horizontal, 16)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                        }
+
                         // 1. Single-row Custom Shelves bar (status filters live in the top-right filter menu)
                         customShelvesBar
 
@@ -102,11 +125,33 @@ struct BookshelfView: View {
                 .refreshable {
                     await libraryStore.syncBooksFromJellyfin()
                 }
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.width
+                } action: { newWidth in
+                    if abs(newWidth - availableWidth) > 1 {
+                        availableWidth = newWidth
+                    }
+                }
+                .shioriPullToRevealSearch(
+                    isRevealed: $isSearchRevealed,
+                    isFocused: isSearchFocused,
+                    searchText: searchText
+                )
             }
             .navigationTitle("本棚")
-            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "検索")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            isSearchRevealed = true
+                        }
+                        isSearchFocused = true
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(Color("AccentColor"))
+                    }
+                    .accessibilityLabel("検索")
+
                     Menu {
                         Section("絞り込み") {
                             Picker("絞り込み", selection: $selectedFilter) {
@@ -180,11 +225,6 @@ struct BookshelfView: View {
 
                     Menu {
                         Button {
-                            showingImporter = true
-                        } label: {
-                            Label("ファイルを追加", systemImage: "doc.badge.plus")
-                        }
-                        Button {
                             showingNewShelfAlert = true
                         } label: {
                             Label("本棚を作成", systemImage: "folder.badge.plus")
@@ -195,34 +235,18 @@ struct BookshelfView: View {
                             } label: {
                                 Label("Jellyfin と同期", systemImage: "arrow.triangle.2.circlepath")
                             }
+                        } else {
+                            Button {
+                                showingConnectionSheet = true
+                            } label: {
+                                Label("Jellyfin に接続", systemImage: "server.rack")
+                            }
                         }
                     } label: {
                         Image(systemName: "plus.circle")
                             .foregroundStyle(Color("AccentColor"))
                     }
                     .tint(.primary)
-                }
-            }
-            .fileImporter(
-                isPresented: $showingImporter,
-                allowedContentTypes: [
-                    UTType(filenameExtension: "epub") ?? .data,
-                    UTType(filenameExtension: "cbz") ?? .zip,
-                    .zip
-                ],
-                allowsMultipleSelection: true
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    for url in urls {
-                        do {
-                            _ = try libraryStore.importLocalEPUB(from: url)
-                        } catch {
-                            importError = error.localizedDescription
-                        }
-                    }
-                case .failure(let error):
-                    importError = error.localizedDescription
                 }
             }
             .alert("本棚を作成", isPresented: $showingNewShelfAlert) {
@@ -235,13 +259,11 @@ struct BookshelfView: View {
                     newShelfName = ""
                 }
             }
-            .alert("読み込みエラー", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(importError ?? "")
-            }
             .sheet(item: $detailBook) { book in
                 BookDetailSheet(book: book, onRead: onOpenBook)
+            }
+            .sheet(isPresented: $showingConnectionSheet) {
+                ServerConnectionView()
             }
         }
         .shioriScreenStyle(activeAppearance)
@@ -327,7 +349,28 @@ struct BookshelfView: View {
                 .foregroundStyle(palette.primaryText)
                 .padding(.horizontal, 16)
 
-            if items.count == 1, let onlyBook = items.first {
+            if isRegularWidth {
+                if items.count == 1, let onlyBook = items.first {
+                    HStack {
+                        continueReadingCard(book: onlyBook)
+                            .frame(maxWidth: 420)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 16)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 14) {
+                            ForEach(items) { book in
+                                continueReadingCard(book: book)
+                                    .frame(width: 340)
+                            }
+                        }
+                        .scrollTargetLayout()
+                        .padding(.horizontal, 16)
+                    }
+                    .scrollTargetBehavior(.viewAligned)
+                }
+            } else if items.count == 1, let onlyBook = items.first {
                 continueReadingCard(book: onlyBook)
                     .padding(.horizontal, 16)
             } else {
@@ -356,7 +399,7 @@ struct BookshelfView: View {
                     bookmarkColor: libraryStore.bookmarks(for: book.id).first?.ribbonColor,
                     downloadState: downloadManager.state(for: book)
                 )
-                .frame(width: 52)
+                .frame(width: isRegularWidth ? 60 : 52)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(book.displayTitle)
@@ -429,12 +472,12 @@ struct BookshelfView: View {
                                     let seriesGroups = libraryStore.groupIntoSeries(group.books)
                                     ForEach(seriesGroups.prefix(20)) { seriesGroup in
                                         seriesOrBookTile(group: seriesGroup)
-                                            .frame(width: 102)
+                                            .frame(width: ShioriLayout.carouselCoverWidth(isRegular: isRegularWidth, compactWidth: 102))
                                     }
                                 } else {
                                     ForEach(group.books.prefix(20)) { book in
                                         singleBookTile(book: book)
-                                            .frame(width: 102)
+                                            .frame(width: ShioriLayout.carouselCoverWidth(isRegular: isRegularWidth, compactWidth: 102))
                                     }
                                 }
                             }
@@ -679,22 +722,21 @@ struct BookshelfView: View {
             Text("書籍なし")
                 .font(.headline)
                 .foregroundStyle(palette.primaryText)
-            HStack(spacing: 12) {
+
+            if !jellyfinClient.isConnected {
                 Button {
-                    showingImporter = true
+                    showingConnectionSheet = true
                 } label: {
-                    Label("ファイルを追加", systemImage: "doc.badge.plus")
+                    Label("Jellyfin に接続", systemImage: "server.rack")
                 }
                 .buttonStyle(.borderedProminent)
-
-                #if DEBUG
+            } else if libraryStore.books.isEmpty {
                 Button {
-                    libraryStore.seedSampleEPUBs()
+                    Task { await libraryStore.syncBooksFromJellyfin() }
                 } label: {
-                    Label("サンプル", systemImage: "sparkles")
+                    Label("Jellyfin と同期", systemImage: "arrow.triangle.2.circlepath")
                 }
-                .buttonStyle(.bordered)
-                #endif
+                .buttonStyle(.borderedProminent)
             }
         }
         .frame(maxWidth: .infinity)
@@ -720,10 +762,13 @@ private struct CategoryBooksGridView: View {
     @EnvironmentObject private var libraryStore: LibraryStore
     @EnvironmentObject private var downloadManager: DownloadManager
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var availableWidth: CGFloat = 0
 
     private var appearance: ShelfAppearance { libraryStore.settings.shelfAppearance }
     private var palette: ShioriPalette { ShioriPalette(appearance: appearance) }
-    private var columnCount: Int { sizeClass == .regular ? 5 : 3 }
+    private var columnCount: Int {
+        ShioriLayout.columnCount(for: availableWidth, isRegular: sizeClass == .regular)
+    }
 
     var body: some View {
         ScrollView {
@@ -762,6 +807,13 @@ private struct CategoryBooksGridView: View {
                 }
             }
             .padding(16)
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { newWidth in
+            if abs(newWidth - availableWidth) > 1 {
+                availableWidth = newWidth
+            }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)

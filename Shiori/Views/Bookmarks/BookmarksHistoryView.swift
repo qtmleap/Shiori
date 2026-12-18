@@ -7,6 +7,11 @@ struct BookmarksHistoryView: View {
 
     @EnvironmentObject private var libraryStore: LibraryStore
     @EnvironmentObject private var downloadManager: DownloadManager
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    private var isRegularWidth: Bool {
+        sizeClass == .regular
+    }
 
     enum Segment: String, CaseIterable, Identifiable {
         case bookmarks = "しおり"
@@ -50,6 +55,7 @@ struct BookmarksHistoryView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .frame(maxWidth: isRegularWidth ? 380 : .infinity)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
 
@@ -126,12 +132,12 @@ struct BookmarksHistoryView: View {
                             }
                         } label: {
                             HStack(spacing: 12) {
-                                // Left: 40x56 page thumbnail (or cover fallback)
+                                // Left: page thumbnail (or cover fallback) — larger on iPad for readability
                                 BookmarkPageThumbView(
                                     book: libraryStore.books.first(where: { $0.id == mark.bookId }),
                                     pageIndex: mark.pageIndex
                                 )
-                                .frame(width: 40, height: 56)
+                                .frame(width: isRegularWidth ? 52 : 40, height: isRegularWidth ? 74 : 56)
 
                                 // Center: Book title (.primary) + note / page / chapter (.secondary)
                                 VStack(alignment: .leading, spacing: 4) {
@@ -152,7 +158,7 @@ struct BookmarksHistoryView: View {
                                             .font(.caption.monospacedDigit())
                                             .foregroundStyle(.secondary)
                                         if let chapter = mark.chapterTitle, !chapter.isEmpty {
-                                            Text("・")
+                                            Text(verbatim: "·")
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
                                             Text(chapter)
@@ -191,6 +197,7 @@ struct BookmarksHistoryView: View {
                 }
                 .listStyle(.insetGrouped)
                 .contentMargins(.top, 4, for: .scrollContent)
+                .shioriReadableScrollWidth(maxWidth: ShioriLayout.readableMaxWidth)
             }
         }
     }
@@ -218,7 +225,7 @@ struct BookmarksHistoryView: View {
                                                 bookmarkColor: libraryStore.bookmarks(for: book.id).first?.ribbonColor,
                                                 downloadState: downloadManager.state(for: book)
                                             )
-                                            .frame(width: 40)
+                                            .frame(width: isRegularWidth ? 52 : 40)
                                         }
                                         VStack(alignment: .leading, spacing: 4) {
                                             Text(MangaItem.stripPublisherSuffixes(from: entry.bookTitle))
@@ -247,6 +254,7 @@ struct BookmarksHistoryView: View {
                 }
                 .listStyle(.insetGrouped)
                 .contentMargins(.top, 4, for: .scrollContent)
+                .shioriReadableScrollWidth(maxWidth: ShioriLayout.readableMaxWidth)
             }
         }
     }

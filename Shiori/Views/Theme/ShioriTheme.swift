@@ -117,4 +117,55 @@ extension View {
         let palette = ShioriPalette(appearance: appearance)
         return self.listRowBackground(palette.isCustomWarmTheme ? palette.surface : nil)
     }
+
+    /// Applies a centered readable horizontal content margin for Form/List on iPad (regular width) only.
+    /// Completely untouched (no-op) on iPhone (compact width).
+    func shioriReadableScrollWidth(maxWidth: CGFloat = ShioriLayout.readableMaxWidth) -> some View {
+        modifier(ShioriReadableScrollWidthModifier(maxWidth: maxWidth))
+    }
+}
+
+/// Shared responsive layout tokens for iPad portrait & landscape while leaving iPhone layout 100% untouched.
+enum ShioriLayout {
+    static let readableMaxWidth: CGFloat = 700
+    static let onboardingMaxWidth: CGFloat = 500
+    static let iPadTargetCoverWidth: CGFloat = 144
+    static let gridSpacing: CGFloat = 14
+    static let horizontalPadding: CGFloat = 16
+
+    /// Adaptive grid/shelf column count on iPad (~5 cols in Portrait, ~7 cols in Landscape),
+    /// always fixed at 3 on iPhone (compact) so iPhone layout never changes.
+    static func columnCount(for availableWidth: CGFloat, isRegular: Bool) -> Int {
+        guard isRegular else { return 3 }
+        let width = availableWidth > 100 ? availableWidth : 820
+        let usable = max(width - horizontalPadding * 2, iPadTargetCoverWidth)
+        let raw = Int(floor((usable + gridSpacing) / (iPadTargetCoverWidth + gridSpacing)))
+        return max(4, min(raw, 8))
+    }
+
+    /// Horizontal shelf carousel cover width: 136pt on iPad, unchanged 104pt on iPhone.
+    static func carouselCoverWidth(isRegular: Bool, compactWidth: CGFloat = 104) -> CGFloat {
+        isRegular ? 136 : compactWidth
+    }
+}
+
+private struct ShioriReadableScrollWidthModifier: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    let maxWidth: CGFloat
+    @State private var containerWidth: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        if sizeClass == .regular {
+            let margin = containerWidth > maxWidth + 32 ? (containerWidth - maxWidth) / 2 : 16
+            content
+                .contentMargins(.horizontal, margin, for: .scrollContent)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.width
+                } action: { newWidth in
+                    containerWidth = newWidth
+                }
+        } else {
+            content
+        }
+    }
 }

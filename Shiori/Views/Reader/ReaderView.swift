@@ -15,6 +15,11 @@ struct ReaderView: View {
     @EnvironmentObject private var libraryStore: LibraryStore
     @EnvironmentObject private var downloadManager: DownloadManager
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    private var isRegularWidth: Bool {
+        sizeClass == .regular
+    }
 
     @State private var document: EPUBDocument?
     @State private var loadError: String?
@@ -71,85 +76,91 @@ struct ReaderView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                (settings.backgroundBrightnessDark ? Color.black : Color(uiColor: .systemBackground))
+        ZStack {
+            (settings.backgroundBrightnessDark ? Color.black : Color(uiColor: .systemBackground))
+                .ignoresSafeArea()
+
+            // Full-bleed manga canvas outside safe-area GeometryReader so toggling the HUD/status bar never shifts the page frame.
+            if let document {
+                readerCanvas(document: document, size: containerSize)
                     .ignoresSafeArea()
+            }
 
-                // Full-bleed manga canvas (zero extra black bands; HUD overlays on top)
-                if let document {
-                    readerCanvas(document: document, size: geo.size)
-                        .ignoresSafeArea()
-                } else if let loadError {
-                    errorView(message: loadError)
-                } else {
-                    ProgressView()
-                        .tint(settings.backgroundBrightnessDark ? .white : .gray)
-                }
-
-                // Hanging Silk Bookmark Ribbon (しおり紐) — always top-right (consistent with Bookshelf & Thumbnails),
-                // positioned cleanly below the top HUD when HUD is visible, or flush at top edge when HUD is hidden.
-                if let mark = activeBookmark, document != nil {
-                    VStack {
-                        HStack {
-                            Spacer()
-                            Button {
-                                showingBookmarkSheet = true
-                            } label: {
-                                ShioriRibbonShape()
-                                    .fill(mark.ribbonColor.color)
-                                    .frame(width: 20, height: 42)
-                                    .shadow(color: .black.opacity(0.42), radius: 4, y: 2)
-                            }
-                            .padding(.trailing, 20)
+            GeometryReader { geo in
+                ZStack {
+                    if document == nil {
+                        if let loadError {
+                            errorView(message: loadError)
+                        } else {
+                            ProgressView()
+                                .tint(settings.backgroundBrightnessDark ? .white : .gray)
                         }
-                        .padding(.top, showHUD ? 60 : 0)
-                        Spacer()
                     }
-                    .ignoresSafeArea(edges: showHUD ? [] : .top)
-                    .zIndex(20)
-                }
 
-                // Magnifying Loupe overlay
-                if let touchPoint = loupeTouchPoint, let loupeImage {
-                    LoupeOverlayView(
-                        image: loupeImage,
-                        touchPoint: touchPoint,
-                        containerSize: geo.size,
-                        magnification: settings.loupeMagnification
-                    )
-                }
-
-                // Floating slider scrub preview (page thumbnail + page number + chapter)
-                if isScrubbing, let doc = document {
-                    VStack {
-                        Spacer()
-                        scrubPreviewCard(document: doc)
-                            .padding(.bottom, 136)
+                    // Hanging Silk Bookmark Ribbon (しおり紐) — always top-right (consistent with Bookshelf & Thumbnails),
+                    // positioned cleanly below the top HUD when HUD is visible, or flush at top edge when HUD is hidden.
+                    if let mark = activeBookmark, document != nil {
+                        VStack {
+                            HStack {
+                                Spacer()
+                                Button {
+                                    showingBookmarkSheet = true
+                                } label: {
+                                    ShioriRibbonShape()
+                                        .fill(mark.ribbonColor.color)
+                                        .frame(width: 20, height: 42)
+                                        .shadow(color: .black.opacity(0.42), radius: 4, y: 2)
+                                }
+                                .padding(.trailing, 20)
+                            }
+                            .padding(.top, showHUD ? 60 : 0)
+                            Spacer()
+                        }
+                        .ignoresSafeArea(edges: showHUD ? [] : .top)
+                        .zIndex(20)
                     }
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                    .allowsHitTesting(false)
-                }
 
-                // Subtle page indicator when HUD is hidden (mode-specific styling)
-                if !showHUD && settings.showPageNumberOverlay, let doc = document {
-                    quietReadingFooter(document: doc)
+                    // Magnifying Loupe overlay
+                    if let touchPoint = loupeTouchPoint, let loupeImage {
+                        LoupeOverlayView(
+                            image: loupeImage,
+                            touchPoint: touchPoint,
+                            containerSize: geo.size,
+                            magnification: settings.loupeMagnification
+                        )
+                    }
+
+                    // Floating slider scrub preview (page thumbnail + page number + chapter)
+                    if isScrubbing, let doc = document {
+                        VStack {
+                            Spacer()
+                            scrubPreviewCard(document: doc)
+                                .padding(.bottom, 136)
+                        }
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
                         .allowsHitTesting(false)
-                }
+                    }
 
-                // Translucent HUD overlaid cleanly on top of full-bleed page
-                if showHUD {
-                    hudOverlay(document: document)
-                        .transition(.opacity)
+                    // Subtle page indicator when HUD is hidden (mode-specific styling)
+                    if !showHUD && settings.showPageNumberOverlay, let doc = document {
+                        quietReadingFooter(document: doc)
+                            .allowsHitTesting(false)
+                    }
+
+                    // Translucent HUD overlaid cleanly on top of full-bleed page
+                    if showHUD {
+                        hudOverlay(document: document)
+                            .transition(.opacity)
+                    }
                 }
-            }
-            .onAppear {
-                containerSize = geo.size
-            }
-            .onChange(of: geo.size) { _, newSize in
-                if abs(newSize.width - containerSize.width) > 20 || abs(newSize.height - containerSize.height) > 20 {
-                    containerSize = newSize
-                    rebuildSlots(preservingPage: currentPage)
+                .onAppear {
+                    containerSize = geo.size
+                }
+                .onChange(of: geo.size) { _, newSize in
+                    if abs(newSize.width - containerSize.width) > 20 || abs(newSize.height - containerSize.height) > 20 {
+                        containerSize = newSize
+                        rebuildSlots(preservingPage: currentPage)
+                    }
                 }
             }
         }
@@ -186,26 +197,13 @@ struct ReaderView: View {
             document?.prefetchPages(around: newPage, radius: 2)
             refreshLoupeImageIfNeeded()
         }
-        .sheet(isPresented: $showingSettingsSheet) {
-            ReaderSettingsSheet(
-                settings: $libraryStore.settings,
-                bookDirection: $direction,
-                singleCover: $singleCover,
-                spreadShift: $spreadShift
-            ) {
-                libraryStore.saveState()
-                libraryStore.updatePerBookReaderOptions(
-                    bookId: book.id,
-                    direction: direction,
-                    singleCover: singleCover,
-                    spreadShift: spreadShift
-                )
-                UIApplication.shared.isIdleTimerDisabled = libraryStore.settings.keepScreenAwake
-                renderRevision += 1
-                rebuildSlots(preservingPage: currentPage)
-            }
-            .presentationDetents([.medium, .large])
-            .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        .sheet(isPresented: Binding(
+            get: { showingSettingsSheet && !isRegularWidth },
+            set: { showingSettingsSheet = $0 }
+        )) {
+            readerSettingsContent
+                .presentationDetents([.medium, .large])
+                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
         .sheet(isPresented: $showingBookmarkSheet) {
             BookmarkEditorSheet(
@@ -266,7 +264,7 @@ struct ReaderView: View {
                 ) { slot in
                     AnyView(slotContentView(slot: slot, document: document))
                 }
-                .id("pvc-\(settings.transitionStyle.rawValue)-\(direction.rawValue)")
+                .id("pvc-\(settings.transitionStyle.rawValue)-\(direction.rawValue)-\(isDoublePageActive)-\(singleCover)-\(spreadShift)")
                 .ignoresSafeArea()
             }
 
@@ -418,7 +416,7 @@ struct ReaderView: View {
 
                 if isDoublePageActive {
                     hudIconButton(
-                        systemName: spreadShift ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
+                        systemName: "rectangle.2.swap",
                         isActive: spreadShift,
                         label: "見開きズレ補正"
                     ) {
@@ -431,6 +429,7 @@ struct ReaderView: View {
                         )
                         rebuildSlots(preservingPage: currentPage)
                     }
+                    .help("見開きズレ補正")
                 }
 
                 hudIconButton(
@@ -457,10 +456,24 @@ struct ReaderView: View {
                 hudIconButton(systemName: "slider.horizontal.3", label: "リーダー設定") {
                     showingSettingsSheet = true
                 }
+                .popover(isPresented: Binding(
+                    get: { showingSettingsSheet && isRegularWidth },
+                    set: { showingSettingsSheet = $0 }
+                ), arrowEdge: .top) {
+                    readerSettingsContent
+                        .frame(width: 390, height: 510)
+                }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(.ultraThinMaterial)
+            .background {
+                if isRegularWidth {
+                    (settings.backgroundBrightnessDark ? Color(white: 0.10).opacity(0.95) : Color(uiColor: .systemBackground).opacity(0.96))
+                        .ignoresSafeArea(edges: .top)
+                } else {
+                    Rectangle().fill(.ultraThinMaterial)
+                }
+            }
 
             if loupeModeActive {
                 HStack(spacing: 8) {
@@ -585,20 +598,47 @@ struct ReaderView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .background(
-                    settings.interactionMode == .books
-                        ? AnyShapeStyle(.ultraThinMaterial)
-                        : AnyShapeStyle(.ultraThinMaterial),
-                    in: RoundedRectangle(
-                        cornerRadius: settings.interactionMode == .books ? 22 : 0,
-                        style: .continuous
-                    )
-                )
+                .background {
+                    if isRegularWidth {
+                        RoundedRectangle(
+                            cornerRadius: settings.interactionMode == .books ? 22 : 0,
+                            style: .continuous
+                        )
+                        .fill(settings.backgroundBrightnessDark ? Color(white: 0.10).opacity(0.95) : Color(uiColor: .systemBackground).opacity(0.96))
+                        .ignoresSafeArea(edges: settings.interactionMode == .books ? [] : .bottom)
+                    } else {
+                        RoundedRectangle(
+                            cornerRadius: settings.interactionMode == .books ? 22 : 0,
+                            style: .continuous
+                        )
+                        .fill(.ultraThinMaterial)
+                    }
+                }
                 .padding(.horizontal, settings.interactionMode == .books ? 12 : 0)
                 .padding(.bottom, settings.interactionMode == .books ? 6 : 0)
             }
         }
         .foregroundStyle(.primary)
+    }
+
+    private var readerSettingsContent: some View {
+        ReaderSettingsSheet(
+            settings: $libraryStore.settings,
+            bookDirection: $direction,
+            singleCover: $singleCover,
+            spreadShift: $spreadShift
+        ) {
+            libraryStore.saveState()
+            libraryStore.updatePerBookReaderOptions(
+                bookId: book.id,
+                direction: direction,
+                singleCover: singleCover,
+                spreadShift: spreadShift
+            )
+            UIApplication.shared.isIdleTimerDisabled = libraryStore.settings.keepScreenAwake
+            renderRevision += 1
+            rebuildSlots(preservingPage: currentPage)
+        }
     }
 
     private func scrubPreviewCard(document: EPUBDocument) -> some View {
@@ -803,7 +843,8 @@ struct ReaderView: View {
             return SpreadImageComposer.compose(
                 left: process(pair.left),
                 right: process(pair.right),
-                darkBackground: darkBackground
+                darkBackground: darkBackground,
+                expectedDoublePage: true
             )
         } else {
             return process(slot.primaryPageIndex)

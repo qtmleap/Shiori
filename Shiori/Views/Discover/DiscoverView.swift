@@ -7,9 +7,14 @@ struct DiscoverView: View {
 
     @EnvironmentObject private var libraryStore: LibraryStore
     @EnvironmentObject private var downloadManager: DownloadManager
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var randomSeed: UInt64 = UInt64(Date().timeIntervalSince1970)
     @State private var detailBook: MangaItem?
+
+    private var isRegularWidth: Bool {
+        sizeClass == .regular
+    }
 
     private var appearance: ShelfAppearance {
         libraryStore.settings.shelfAppearance
@@ -162,6 +167,7 @@ struct DiscoverView: View {
             }
             .buttonStyle(.plain)
         }
+        .frame(maxWidth: isRegularWidth ? 640 : .infinity, alignment: .leading)
         .padding(.horizontal, 16)
     }
 
@@ -228,7 +234,7 @@ struct DiscoverView: View {
                     LazyHStack(alignment: .bottom, spacing: 14) {
                         ForEach(groups) { group in
                             seriesOrBookTile(group: group)
-                                .frame(width: 104)
+                                .frame(width: ShioriLayout.carouselCoverWidth(isRegular: isRegularWidth))
                         }
                     }
                     .scrollTargetLayout()
@@ -341,7 +347,10 @@ struct AuthorsDirectoryView: View {
 
     @EnvironmentObject private var libraryStore: LibraryStore
     @EnvironmentObject private var downloadManager: DownloadManager
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var searchText = ""
+    @State private var isSearchRevealed = false
+    @FocusState private var isSearchFocused: Bool
     @State private var sortOrder: AuthorSortOrder = .bookCountDescending
     @State private var randomSeed: UInt64 = UInt64(Date().timeIntervalSince1970)
 
@@ -405,14 +414,22 @@ struct AuthorsDirectoryView: View {
         return copy
     }
 
+    private func isMagazineIssue(_ book: MangaItem) -> Bool {
+        book.title.contains("[雑誌]") || book.title.contains("月号")
+    }
+
     private func representativeCoverBook(for group: MangaSeriesGroup) -> MangaItem? {
-        group.books.first(where: { $0.primaryImageTag != nil }) ?? group.books.first
+        // Prefer a real non-magazine cover image so anthology contributors show their own works
+        group.books.first(where: { $0.primaryImageTag != nil && !isMagazineIssue($0) })
+            ?? group.books.first(where: { $0.primaryImageTag != nil })
     }
 
     private func seriesPreviewText(for group: MangaSeriesGroup) -> String {
+        let nonMagazine = group.books.filter { !isMagazineIssue($0) }
+        let source = nonMagazine.isEmpty ? group.books : nonMagazine
         var seen = Set<String>()
         var names: [String] = []
-        for book in group.books {
+        for book in source {
             let s = book.displaySeriesName
             if !s.isEmpty && seen.insert(s).inserted {
                 names.append(s)
@@ -422,68 +439,96 @@ struct AuthorsDirectoryView: View {
         return names.joined(separator: "・")
     }
 
+    @ViewBuilder
+    private func authorLeadingThumbnail(for group: MangaSeriesGroup) -> some View {
+        if let coverBook = representativeCoverBook(for: group) {
+            BookCoverView(
+                book: coverBook,
+                bookmarkColor: nil,
+                downloadState: downloadManager.state(for: coverBook),
+                showCloudBadge: false
+            )
+            .frame(width: 40)
+        } else {
+            let initial = group.name.trimmingCharacters(in: .whitespacesAndNewlines).first.map(String.init) ?? "?"
+            ZStack {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.12))
+                Text(initial)
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(Color.accentColor)
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(Color.accentColor.opacity(0.22), lineWidth: 0.75)
+            )
+            .frame(width: 40, height: 57)
+        }
+    }
+
     var body: some View {
         ZStack {
             WoodShelfBackdrop(appearance: appearance)
 
             ScrollView {
-                LazyVStack(spacing: 10) {
-                    ForEach(filteredAuthors) { authorGroup in
-                        NavigationLink {
-                            AuthorWorksView(authorName: authorGroup.name, onOpenBook: onOpenBook)
-                        } label: {
-                            HStack(spacing: 12) {
-                                if let coverBook = representativeCoverBook(for: authorGroup) {
-                                    BookCoverView(
-                                        book: coverBook,
-                                        bookmarkColor: nil,
-                                        downloadState: downloadManager.state(for: coverBook),
-                                        showCloudBadge: false
-                                    )
-                                    .frame(width: 40)
+                VStack(spacing: 10) {
+                    if isSearchRevealed || !searchText.isEmpty {
+                        ShioriPullToSearchBar(
+                            prompt: "検索",
+                            palette: palette,
+                            text: $searchText,
+                            isFocused: $isSearchFocused,
+                            onCancel: {
+                                searchText = ""
+                                isSearchFocused = false
+                                withAnimation(.snappy(duration: 0.22)) {
+                                    isSearchRevealed = false
                                 }
-
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(authorGroup.name)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(palette.primaryText)
-                                        .lineLimit(1)
-
-                                    let preview = seriesPreviewText(for: authorGroup)
-                                    if !preview.isEmpty {
-                                        Text(preview)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                }
-
-                                Spacer(minLength: 6)
-
-                                Text("\(authorGroup.books.count)冊")
-                                    .font(.caption.weight(.medium).monospacedDigit())
-                                    .foregroundStyle(.secondary)
-
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
-                            .background(palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        )
+                        .padding(.bottom, 4)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+
+                    if sizeClass == .regular {
+                        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 2)
+                        LazyVGrid(columns: columns, spacing: 12) {
+                            ForEach(filteredAuthors) { authorGroup in
+                                authorRowCard(authorGroup)
+                            }
                         }
-                        .buttonStyle(.plain)
+                    } else {
+                        LazyVStack(spacing: 10) {
+                            ForEach(filteredAuthors) { authorGroup in
+                                authorRowCard(authorGroup)
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
+            .shioriPullToRevealSearch(
+                isRevealed: $isSearchRevealed,
+                isFocused: isSearchFocused,
+                searchText: searchText
+            )
         }
         .navigationTitle("著者")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "検索")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        isSearchRevealed = true
+                    }
+                    isSearchFocused = true
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(Color("AccentColor"))
+                }
+                .accessibilityLabel("検索")
+
                 Menu {
                     Picker("並び替え", selection: $sortOrder) {
                         ForEach(AuthorSortOrder.allCases) { order in
@@ -514,6 +559,45 @@ struct AuthorsDirectoryView: View {
         }
         .shioriScreenStyle(appearance)
     }
+
+    private func authorRowCard(_ authorGroup: MangaSeriesGroup) -> some View {
+        NavigationLink {
+            AuthorWorksView(authorName: authorGroup.name, onOpenBook: onOpenBook)
+        } label: {
+            HStack(spacing: 12) {
+                authorLeadingThumbnail(for: authorGroup)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(authorGroup.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.primaryText)
+                        .lineLimit(1)
+
+                    let preview = seriesPreviewText(for: authorGroup)
+                    if !preview.isEmpty {
+                        Text(preview)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 6)
+
+                Text("\(authorGroup.books.count)冊")
+                    .font(.caption.weight(.medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
 }
 
 // MARK: - Titles Directory
@@ -525,7 +609,10 @@ struct TitlesDirectoryView: View {
     @EnvironmentObject private var downloadManager: DownloadManager
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var searchText = ""
+    @State private var isSearchRevealed = false
+    @FocusState private var isSearchFocused: Bool
     @State private var detailBook: MangaItem?
+    @State private var availableWidth: CGFloat = 0
 
     private var appearance: ShelfAppearance {
         libraryStore.settings.shelfAppearance
@@ -544,13 +631,31 @@ struct TitlesDirectoryView: View {
     }
 
     private var columnCount: Int {
-        sizeClass == .regular ? 5 : 3
+        ShioriLayout.columnCount(for: availableWidth, isRegular: sizeClass == .regular)
     }
 
     var body: some View {
         ScrollView {
-            let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: columnCount)
-            LazyVGrid(columns: columns, spacing: 18) {
+            VStack(spacing: 14) {
+                if isSearchRevealed || !searchText.isEmpty {
+                    ShioriPullToSearchBar(
+                        prompt: "検索",
+                        palette: palette,
+                        text: $searchText,
+                        isFocused: $isSearchFocused,
+                        onCancel: {
+                            searchText = ""
+                            isSearchFocused = false
+                            withAnimation(.snappy(duration: 0.22)) {
+                                isSearchRevealed = false
+                            }
+                        }
+                    )
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+
+                let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: columnCount)
+                LazyVGrid(columns: columns, spacing: 18) {
                 ForEach(filteredGroups) { group in
                     if group.books.count > 1, let rep = group.representativeBook {
                         NavigationLink {
@@ -598,12 +703,38 @@ struct TitlesDirectoryView: View {
                         }
                     }
                 }
+                }
             }
             .padding(16)
         }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { newWidth in
+            if abs(newWidth - availableWidth) > 1 {
+                availableWidth = newWidth
+            }
+        }
+        .shioriPullToRevealSearch(
+            isRevealed: $isSearchRevealed,
+            isFocused: isSearchFocused,
+            searchText: searchText
+        )
         .navigationTitle("タイトル別")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "検索")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        isSearchRevealed = true
+                    }
+                    isSearchFocused = true
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(Color("AccentColor"))
+                }
+                .accessibilityLabel("検索")
+            }
+        }
         .shioriScreenStyle(appearance)
         .sheet(item: $detailBook) { book in
             BookDetailSheet(book: book, onRead: onOpenBook)
@@ -622,6 +753,7 @@ struct DiscoverSeriesGridView: View {
     @EnvironmentObject private var downloadManager: DownloadManager
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var detailBook: MangaItem?
+    @State private var availableWidth: CGFloat = 0
 
     private var appearance: ShelfAppearance {
         libraryStore.settings.shelfAppearance
@@ -632,7 +764,7 @@ struct DiscoverSeriesGridView: View {
     }
 
     private var columnCount: Int {
-        sizeClass == .regular ? 5 : 3
+        ShioriLayout.columnCount(for: availableWidth, isRegular: sizeClass == .regular)
     }
 
     var body: some View {
@@ -688,6 +820,13 @@ struct DiscoverSeriesGridView: View {
                 }
             }
             .padding(16)
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { newWidth in
+            if abs(newWidth - availableWidth) > 1 {
+                availableWidth = newWidth
+            }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)

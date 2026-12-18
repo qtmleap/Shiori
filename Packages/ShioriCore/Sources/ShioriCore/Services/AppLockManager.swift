@@ -1,43 +1,39 @@
 import Foundation
 import LocalAuthentication
 
+/// Biometric app lock manager backed by `LocalAuthentication` (`Face ID` / `Touch ID` / device passcode fallback).
 @MainActor
 public final class AppLockManager: ObservableObject {
     private static let enabledKey = "shiori.lock.enabled"
-    private static let biometricsKey = "shiori.lock.biometrics"
-    private static let passcodeKeychainKey = "shiori.lock.passcode"
+    private static let legacyBiometricsKey = "shiori.lock.biometrics"
+    private static let legacyPasscodeKeychainKey = "shiori.lock.passcode"
 
-    @Published public var isLockEnabled: Bool {
+    @Published public private(set) var isLockEnabled: Bool {
         didSet { UserDefaults.standard.set(isLockEnabled, forKey: Self.enabledKey) }
     }
-    @Published public var useBiometrics: Bool {
-        didSet { UserDefaults.standard.set(useBiometrics, forKey: Self.biometricsKey) }
-    }
-    @Published public var isLocked: Bool = false
+    @Published public private(set) var isLocked: Bool = false
+    @Published public private(set) var isAuthenticating: Bool = false
     @Published public var lastAuthError: String?
 
     public init() {
+        // Clean up legacy custom 4-digit passcode storage if present
+        KeychainStore.delete(forKey: Self.legacyPasscodeKeychainKey)
+        UserDefaults.standard.removeObject(forKey: Self.legacyBiometricsKey)
+
         let enabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
-        let bio = UserDefaults.standard.object(forKey: Self.biometricsKey) as? Bool ?? true
         self.isLockEnabled = enabled
-        self.useBiometrics = bio
-        self.isLocked = enabled && Self.hasStoredPasscode()
+        self.isLocked = enabled
     }
 
-    public static func hasStoredPasscode() -> Bool {
-        if let code = KeychainStore.load(forKey: passcodeKeychainKey), code.count == 4 {
-            return true
-        }
-        return false
+    public var biometryType: LABiometryType {
+        let context = LAContext()
+        var error: NSError?
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+        return context.biometryType
     }
 
     public var biometricTypeName: String {
-        let context = LAContext()
-        var error: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
-            return ShioriL10n.text("生体認証")
-        }
-        switch context.biometryType {
+        switch biometryType {
         case .faceID: return "Face ID"
         case .touchID: return "Touch ID"
         case .opticID: return "Optic ID"
@@ -45,62 +41,91 @@ public final class AppLockManager: ObservableObject {
         }
     }
 
-    public var canUseBiometrics: Bool {
+    public var biometricIconName: String {
+        switch biometryType {
+        case .faceID: return "faceid"
+        case .touchID: return "touchid"
+        case .opticID: return "opticid"
+        default: return "lock.shield"
+        }
+    }
+
+    public var canAuthenticate: Bool {
         let context = LAContext()
         var error: NSError?
-        return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+        return context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
     }
 
-    public func setPasscode(_ code: String) {
-        guard code.count == 4 else { return }
-        KeychainStore.save(code, forKey: Self.passcodeKeychainKey)
-        isLockEnabled = true
-        isLocked = false
-    }
+    public func setLockEnabled(_ enabled: Bool) async -> Bool {
+        guard enabled != isLockEnabled else { return true }
+        guard !isAuthenticating else { return false }
 
-    public func disableLock() {
-        KeychainStore.delete(forKey: Self.passcodeKeychainKey)
-        isLockEnabled = false
-        isLocked = false
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            lastAuthError = error?.localizedDescription
+                ?? ShioriL10n.text("このデバイスでは生体認証またはパスコードを利用できません。")
+            return false
+        }
+
+        isAuthenticating = true
         lastAuthError = nil
-    }
+        defer { isAuthenticating = false }
 
-    public func lockIfNeeded() {
-        if isLockEnabled && Self.hasStoredPasscode() {
-            isLocked = true
-        }
-    }
+        let reason = enabled
+            ? ShioriL10n.text("Shiori のアプリロックを有効にします")
+            : ShioriL10n.text("Shiori のアプリロックを解除します")
 
-    public func verifyPasscode(_ input: String) -> Bool {
-        guard let stored = KeychainStore.load(forKey: Self.passcodeKeychainKey) else {
-            isLocked = false
-            return true
-        }
-        if stored == input {
-            isLocked = false
-            lastAuthError = nil
-            return true
-        } else {
-            lastAuthError = ShioriL10n.text("パスコードが一致しません。")
+        do {
+            let success = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+            if success {
+                isLockEnabled = enabled
+                if !enabled {
+                    isLocked = false
+                }
+                return true
+            }
+            return false
+        } catch let laError as LAError where laError.code == .userCancel || laError.code == .appCancel || laError.code == .systemCancel {
+            return false
+        } catch {
+            lastAuthError = error.localizedDescription
             return false
         }
     }
 
-    public func authenticateWithBiometrics() async {
-        guard useBiometrics && canUseBiometrics else { return }
+    public func lockIfNeeded() {
+        guard isLockEnabled, !isAuthenticating else { return }
+        isLocked = true
+    }
+
+    public func unlock() async {
+        guard isLocked, !isAuthenticating else { return }
+
         let context = LAContext()
-        context.localizedCancelTitle = ShioriL10n.text("パスコードを入力")
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            isLocked = false
+            return
+        }
+
+        isAuthenticating = true
+        lastAuthError = nil
+        defer { isAuthenticating = false }
+
         do {
             let success = try await context.evaluatePolicy(
-                .deviceOwnerAuthenticationWithBiometrics,
+                .deviceOwnerAuthentication,
                 localizedReason: ShioriL10n.text("Shiori の本棚をロック解除します")
             )
             if success {
                 isLocked = false
                 lastAuthError = nil
             }
-        } catch {
+        } catch let laError as LAError where laError.code == .userCancel || laError.code == .appCancel || laError.code == .systemCancel {
             lastAuthError = nil
+        } catch {
+            lastAuthError = error.localizedDescription
         }
     }
 }

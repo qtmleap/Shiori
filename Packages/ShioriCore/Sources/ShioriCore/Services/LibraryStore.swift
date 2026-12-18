@@ -95,6 +95,7 @@ public final class LibraryStore: ObservableObject {
     @Published public var settings: ReaderSettings = ReaderSettings()
     @Published public var isSyncingJellyfin: Bool = false
     @Published public var lastSyncMessage: String?
+    @Published public var lastSyncFailed: Bool = false
 
     private var didSeedSamples = false
     private let legacyStateURL: URL
@@ -476,8 +477,10 @@ public final class LibraryStore: ObservableObject {
             self.books = updatedBooks
             pruneSampleBooksIfRealLibraryExists()
             dataStore?.upsertBooksBatch(self.books)
+            lastSyncFailed = false
             lastSyncMessage = ShioriL10n.text("\(remoteItems.count) 冊を同期しました")
         } catch {
+            lastSyncFailed = true
             lastSyncMessage = ShioriL10n.text("同期エラー: \(error.localizedDescription)")
         }
     }
@@ -886,12 +889,12 @@ public final class LibraryStore: ObservableObject {
                 return lhs.key.1 < rhs.key.1
             }
 
-        var selected: [MangaSeriesGroup] = []
+        var pool: [MangaSeriesGroup] = []
         var authorCounts: [String: Int] = [:]
         var imprintCounts: [String: Int] = [:]
         var genreCounts: [String: Int] = [:]
         for entry in ranked {
-            if selected.count >= limit { break }
+            if pool.count >= limit { break }
             let rep = entry.group.representativeBook
             let primaryAuthorKey = rep?.normalizedAuthors.first.map(MangaItem.authorGroupingKey(for:))
             let primaryImprintKey = rep?.inferredImprint?.lowercased()
@@ -900,16 +903,35 @@ public final class LibraryStore: ObservableObject {
             if let key = primaryAuthorKey, authorCounts[key, default: 0] >= 2 {
                 continue
             }
-            if let key = primaryImprintKey, imprintCounts[key, default: 0] >= 3 {
+            if let key = primaryImprintKey, imprintCounts[key, default: 0] >= 2 {
                 continue
             }
-            if let key = primaryGenreKey, genreCounts[key, default: 0] >= 3 {
+            if let key = primaryGenreKey, genreCounts[key, default: 0] >= 2 {
                 continue
             }
-            selected.append(entry.group)
+            pool.append(entry.group)
             if let key = primaryAuthorKey { authorCounts[key, default: 0] += 1 }
             if let key = primaryImprintKey { imprintCounts[key, default: 0] += 1 }
             if let key = primaryGenreKey { genreCounts[key, default: 0] += 1 }
+        }
+
+        // Interleave so adjacent cards never share the same imprint or author when alternatives exist
+        var selected: [MangaSeriesGroup] = []
+        var remaining = pool
+        while !remaining.isEmpty {
+            let lastImprint = selected.last?.representativeBook?.inferredImprint?.lowercased()
+            let lastAuthor = selected.last?.representativeBook?.normalizedAuthors.first.map(MangaItem.authorGroupingKey(for:))
+            if let nextIdx = remaining.firstIndex(where: { group in
+                let imp = group.representativeBook?.inferredImprint?.lowercased()
+                let auth = group.representativeBook?.normalizedAuthors.first.map(MangaItem.authorGroupingKey(for:))
+                let sameImprint = (lastImprint != nil && imp == lastImprint)
+                let sameAuthor = (lastAuthor != nil && auth == lastAuthor)
+                return !sameImprint && !sameAuthor
+            }) {
+                selected.append(remaining.remove(at: nextIdx))
+            } else {
+                selected.append(remaining.removeFirst())
+            }
         }
         return selected
     }

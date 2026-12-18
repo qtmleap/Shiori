@@ -184,4 +184,40 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(groups.first { $0.name == "倉田英之" }?.books.count, 1)
         XCTAssertEqual(groups.first { $0.name == "スタジオオルフェ" }?.books.count, 1)
     }
+
+    @MainActor
+    func testIPadAdaptiveLayoutAndSpreadComposition() {
+        // iPhone (compact) always stays 3 columns (unchanged)
+        XCTAssertEqual(ShioriLayout.columnCount(for: 393, isRegular: false), 3)
+        XCTAssertEqual(ShioriLayout.columnCount(for: 852, isRegular: false), 3)
+
+        // iPad adapts from 5 cols in Portrait (820pt) to 7 cols in Landscape (1180pt)
+        XCTAssertEqual(ShioriLayout.columnCount(for: 820, isRegular: true), 5)
+        XCTAssertEqual(ShioriLayout.columnCount(for: 1180, isRegular: true), 7)
+
+        // Two-page spread composition produces a wide (>1.3:1) spread image
+        let pageFormat = UIGraphicsImageRendererFormat()
+        pageFormat.scale = 1.0
+        let left = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 1280), format: pageFormat).image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 900, height: 1280))
+        }
+        let right = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 1280), format: pageFormat).image { ctx in
+            UIColor.systemGray6.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 900, height: 1280))
+        }
+
+        let composed = SpreadImageComposer.compose(left: left, right: right, darkBackground: true, expectedDoublePage: true)
+        XCTAssertNotNil(composed)
+        if let composed {
+            XCTAssertGreaterThan(composed.size.width / composed.size.height, 1.3)
+        }
+
+        // Half-spread fallback preserves spread aspect ratio instead of collapsing to a centered single page
+        let halfSpread = SpreadImageComposer.compose(left: left, right: nil, darkBackground: true, expectedDoublePage: true)
+        XCTAssertNotNil(halfSpread)
+        if let halfSpread {
+            XCTAssertGreaterThan(halfSpread.size.width / halfSpread.size.height, 1.3)
+        }
+    }
 }
