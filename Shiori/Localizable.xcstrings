@@ -2435,6 +2435,28 @@
         }
       }
     },
+    "冊数が多い順": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Most Books"
+          }
+        }
+      }
+    },
+    "名前順": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        }
+      }
+    },
     "%lld名": {
       "extractionState": "manual",
       "localizations": {

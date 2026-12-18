@@ -321,9 +321,29 @@ struct DiscoverView: View {
 struct AuthorsDirectoryView: View {
     let onOpenBook: (MangaItem, Int?) -> Void
 
+    enum AuthorSortOrder: String, CaseIterable, Identifiable {
+        case bookCountDescending = "冊数が多い順"
+        case nameAscending = "名前順"
+        case recentlyRead = "最近読んだ順"
+        case random = "ランダム"
+
+        var id: String { rawValue }
+        var title: LocalizedStringKey { LocalizedStringKey(rawValue) }
+        var icon: String {
+            switch self {
+            case .bookCountDescending: return "number"
+            case .nameAscending: return "textformat"
+            case .recentlyRead: return "clock"
+            case .random: return "shuffle"
+            }
+        }
+    }
+
     @EnvironmentObject private var libraryStore: LibraryStore
     @EnvironmentObject private var downloadManager: DownloadManager
     @State private var searchText = ""
+    @State private var sortOrder: AuthorSortOrder = .bookCountDescending
+    @State private var randomSeed: UInt64 = UInt64(Date().timeIntervalSince1970)
 
     private var appearance: ShelfAppearance {
         libraryStore.settings.shelfAppearance
@@ -334,10 +354,55 @@ struct AuthorsDirectoryView: View {
     }
 
     private var filteredAuthors: [MangaSeriesGroup] {
-        let all = libraryStore.groupBooks(libraryStore.books, by: .author)
+        let unknownAuthor = ShioriL10n.text("作者不明")
+        var list = libraryStore.groupBooks(libraryStore.books, by: .author)
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return all }
-        return all.filter { $0.name.localizedCaseInsensitiveContains(q) }
+        if !q.isEmpty {
+            list = list.filter { $0.name.localizedCaseInsensitiveContains(q) }
+        }
+
+        let unknown = list.filter { $0.name == unknownAuthor }
+        var known = list.filter { $0.name != unknownAuthor }
+
+        switch sortOrder {
+        case .bookCountDescending:
+            known.sort { lhs, rhs in
+                if lhs.books.count != rhs.books.count { return lhs.books.count > rhs.books.count }
+                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            }
+        case .nameAscending:
+            known.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .recentlyRead:
+            known.sort { lhs, rhs in
+                let lDate = lhs.books.compactMap(\.lastReadDate).max() ?? .distantPast
+                let rDate = rhs.books.compactMap(\.lastReadDate).max() ?? .distantPast
+                if lDate != rDate { return lDate > rDate }
+                if lhs.books.count != rhs.books.count { return lhs.books.count > rhs.books.count }
+                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            }
+        case .random:
+            known = Self.seededShuffle(known, seed: randomSeed)
+        }
+
+        return known + unknown
+    }
+
+    private static func seededShuffle(_ items: [MangaSeriesGroup], seed: UInt64) -> [MangaSeriesGroup] {
+        var copy = items
+        guard copy.count > 1 else { return copy }
+        var state = seed == 0 ? 0x9E3779B97F4A7C15 : seed
+        func nextRandom() -> UInt64 {
+            state &+= 0x9E3779B97F4A7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+            return z ^ (z >> 31)
+        }
+        for i in stride(from: copy.count - 1, through: 1, by: -1) {
+            let j = Int(nextRandom() % UInt64(i + 1))
+            if i != j { copy.swapAt(i, j) }
+        }
+        return copy
     }
 
     private func representativeCoverBook(for group: MangaSeriesGroup) -> MangaItem? {
@@ -417,6 +482,36 @@ struct AuthorsDirectoryView: View {
         .navigationTitle("著者")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "検索")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("並び替え", selection: $sortOrder) {
+                        ForEach(AuthorSortOrder.allCases) { order in
+                            Label(order.title, systemImage: order.icon).tag(order)
+                        }
+                    }
+                    if sortOrder == .random {
+                        Divider()
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                randomSeed = UInt64.random(in: 1...UInt64.max)
+                            }
+                        } label: {
+                            Label("シャッフル", systemImage: "shuffle")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down.circle")
+                        .foregroundStyle(Color("AccentColor"))
+                }
+                .tint(.primary)
+            }
+        }
+        .onChange(of: sortOrder) { _, newValue in
+            if newValue == .random {
+                randomSeed = UInt64.random(in: 1...UInt64.max)
+            }
+        }
         .shioriScreenStyle(appearance)
     }
 }
