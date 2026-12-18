@@ -28,6 +28,17 @@ struct SettingsView: View {
         return formatter.string(fromByteCount: downloadManager.totalDownloadedBytes())
     }
 
+    private func settingsLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: systemImage)
+                .font(.system(size: 17, weight: .regular))
+                .imageScale(.medium)
+                .frame(width: 24, height: 24)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -45,7 +56,8 @@ struct SettingsView: View {
                             Label {
                                 Text("ステータス")
                             } icon: {
-                                JellyfinLogoView(size: 20)
+                                JellyfinLogoView(size: 21)
+                                    .frame(width: 24, height: 24)
                             }
                         }
                         .shioriCardRow(appearance)
@@ -54,7 +66,7 @@ struct SettingsView: View {
                             Task { await libraryStore.syncBooksFromJellyfin() }
                         } label: {
                             HStack {
-                                Label("今すぐ同期", systemImage: "arrow.triangle.2.circlepath")
+                                settingsLabel("今すぐ同期", systemImage: "arrow.triangle.2.circlepath")
                                 Spacer()
                                 if libraryStore.isSyncingJellyfin {
                                     ProgressView()
@@ -66,7 +78,7 @@ struct SettingsView: View {
                         Button(role: .destructive) {
                             showingSignOutConfirm = true
                         } label: {
-                            Label("ログアウト", systemImage: "rectangle.portrait.and.arrow.right")
+                            settingsLabel("ログアウト", systemImage: "rectangle.portrait.and.arrow.right")
                                 .foregroundStyle(.red)
                         }
                         .shioriCardRow(appearance)
@@ -78,7 +90,8 @@ struct SettingsView: View {
                             Label {
                                 Text("ステータス")
                             } icon: {
-                                JellyfinLogoView(size: 20)
+                                JellyfinLogoView(size: 21)
+                                    .frame(width: 24, height: 24)
                             }
                         }
                         .shioriCardRow(appearance)
@@ -86,7 +99,7 @@ struct SettingsView: View {
                         Button {
                             showingConnectionSheet = true
                         } label: {
-                            Label("サーバーに接続", systemImage: "link")
+                            settingsLabel("サーバーに接続", systemImage: "link")
                         }
                         .shioriCardRow(appearance)
                     }
@@ -179,7 +192,7 @@ struct SettingsView: View {
                 Section {
                     if lockManager.isLockEnabled {
                         HStack {
-                            Label("パスコードロック", systemImage: "lock.fill")
+                            settingsLabel("パスコードロック", systemImage: "lock.fill")
                             Spacer()
                             Text("有効")
                                 .foregroundStyle(Color.accentColor)
@@ -193,19 +206,19 @@ struct SettingsView: View {
                         Button {
                             showingPasscodeSetup = true
                         } label: {
-                            Label("パスコードを変更", systemImage: "key")
+                            settingsLabel("パスコードを変更", systemImage: "key")
                         }
                         .shioriCardRow(appearance)
                         Button {
                             lockManager.lockIfNeeded()
                         } label: {
-                            Label("今すぐロック", systemImage: "lock")
+                            settingsLabel("今すぐロック", systemImage: "lock")
                         }
                         .shioriCardRow(appearance)
                         Button(role: .destructive) {
                             lockManager.disableLock()
                         } label: {
-                            Label("ロックを解除", systemImage: "lock.open")
+                            settingsLabel("ロックを解除", systemImage: "lock.open")
                                 .foregroundStyle(.red)
                         }
                         .shioriCardRow(appearance)
@@ -213,7 +226,7 @@ struct SettingsView: View {
                         Button {
                             showingPasscodeSetup = true
                         } label: {
-                            Label("ロックを設定", systemImage: "lock.shield")
+                            settingsLabel("ロックを設定", systemImage: "lock.shield")
                         }
                         .shioriCardRow(appearance)
                     }
@@ -227,7 +240,7 @@ struct SettingsView: View {
                         DownloadsView(onOpenBook: onOpenBook)
                     } label: {
                         HStack {
-                            Label("ダウンロード済み", systemImage: "internaldrive")
+                            settingsLabel("ダウンロード済み", systemImage: "internaldrive")
                             Spacer()
                             Text(formattedDownloadedSize)
                                 .foregroundStyle(.secondary)
@@ -239,7 +252,7 @@ struct SettingsView: View {
                         showingClearCacheConfirm = true
                     } label: {
                         HStack {
-                            Label("キャッシュ削除", systemImage: "trash")
+                            settingsLabel("キャッシュ削除", systemImage: "trash")
                             Spacer()
                             if cacheClearedNotice {
                                 Text("削除済み")
