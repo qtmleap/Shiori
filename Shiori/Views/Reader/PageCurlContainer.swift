@@ -20,6 +20,7 @@ struct PageCurlContainer: UIViewControllerRepresentable {
     let direction: ReadingDirection
     let transitionStyle: PageTransitionStyle
     let darkBackground: Bool
+    var hidesSystemBars: Bool = true
     let marginCropEnabled: Bool
     let colorAdjustment: ColorAdjustment
     let tapZonesEnabled: Bool
@@ -45,11 +46,15 @@ struct PageCurlContainer: UIViewControllerRepresentable {
         let options: [UIPageViewController.OptionsKey: Any] = (style == .scroll)
             ? [.interPageSpacing: 16]
             : [:]
-        let pvc = UIPageViewController(
+        let pvc = FullscreenPageViewController(
             transitionStyle: style,
             navigationOrientation: .horizontal,
             options: options
         )
+        pvc.hidesSystemBars = hidesSystemBars
+        pvc.edgesForExtendedLayout = .all
+        pvc.extendedLayoutIncludesOpaqueBars = true
+        pvc.additionalSafeAreaInsets = .zero
         // Decode page bitmaps at the device's native resolution (capped) so pages stay crisp without 2x oversizing.
         let nativeLongSide = max(UIScreen.main.nativeBounds.width, UIScreen.main.nativeBounds.height)
         EPUBDocument.defaultPageMaxPixelDimension = nativeLongSide
@@ -83,6 +88,11 @@ struct PageCurlContainer: UIViewControllerRepresentable {
     func updateUIViewController(_ pvc: UIPageViewController, context: Context) {
         let coord = context.coordinator
         coord.parent = self
+
+        if let fullPVC = pvc as? FullscreenPageViewController, fullPVC.hidesSystemBars != hidesSystemBars {
+            fullPVC.hidesSystemBars = hidesSystemBars
+            fullPVC.updateSystemBarAppearance()
+        }
 
         let darkChanged = coord.lastConfiguration?.darkBackground != darkBackground
         if darkChanged {
@@ -365,5 +375,29 @@ final class PageCurlController {
     /// Image of what is currently on screen for the visible slot (crop + colour included), for the loupe.
     func snapshotCurrentSlot() -> UIImage? {
         coordinator?.currentController()?.makeSnapshot()
+    }
+}
+
+/// `UIPageViewController` subclass that reliably hides the status bar and home indicator
+/// during fullscreen manga reading and extends edge-to-edge under safe areas.
+private final class FullscreenPageViewController: UIPageViewController {
+    var hidesSystemBars: Bool = true
+
+    override var prefersStatusBarHidden: Bool { hidesSystemBars }
+    override var prefersHomeIndicatorAutoHidden: Bool { hidesSystemBars }
+    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
+    override var childForStatusBarHidden: UIViewController? { nil }
+    override var childForHomeIndicatorAutoHidden: UIViewController? { nil }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        updateSystemBarAppearance()
+    }
+
+    func updateSystemBarAppearance() {
+        setNeedsStatusBarAppearanceUpdate()
+        setNeedsUpdateOfHomeIndicatorAutoHidden()
+        parent?.setNeedsStatusBarAppearanceUpdate()
+        parent?.setNeedsUpdateOfHomeIndicatorAutoHidden()
     }
 }

@@ -189,6 +189,9 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        edgesForExtendedLayout = .all
+        extendedLayoutIncludesOpaqueBars = true
+        additionalSafeAreaInsets = .zero
 
         scrollView.delegate = self
         scrollView.minimumZoomScale = 1

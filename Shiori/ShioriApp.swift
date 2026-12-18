@@ -47,11 +47,6 @@ struct ShioriApp: App {
                 .environment(lockManager)
                 .environment(\.coverSourceResolver, coverSourceResolver)
                 .quantumLeapUpdates(countryCode: "JP")
-                .onOpenURL { url in
-                    Task {
-                        _ = try? await libraryStore.importLocalEPUB(from: url)
-                    }
-                }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {

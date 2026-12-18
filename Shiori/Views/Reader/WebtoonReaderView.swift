@@ -15,6 +15,7 @@ struct WebtoonReaderView: View {
     let colorAdjustment: ColorAdjustment
     let darkBackground: Bool
     let onToggleHUD: () -> Void
+    var onUserScroll: (() -> Void)? = nil
 
     @State private var scrolledID: Int?
 
@@ -36,6 +37,7 @@ struct WebtoonReaderView: View {
             .scrollTargetLayout()
         }
         .scrollPosition(id: $scrolledID, anchor: .top)
+        .ignoresSafeArea()
         .background(darkBackground ? Color.black : Color.white)
         .onAppear {
             // Pages are as wide as the screen, so decode at the screen's native pixel width.
@@ -46,8 +48,13 @@ struct WebtoonReaderView: View {
             let native = UIScreen.main.nativeBounds
             EPUBDocument.defaultPageMaxPixelDimension = max(native.width, native.height)
         }
-        .onChange(of: scrolledID) { _, newID in
-            if let newID, newID != currentPage { currentPage = newID }
+        .onChange(of: scrolledID) { oldID, newID in
+            if let newID, newID != currentPage {
+                currentPage = newID
+                if oldID != nil {
+                    onUserScroll?()
+                }
+            }
         }
         .onChange(of: currentPage) { _, newPage in
             // Slider / thumbnail jumps drive the scroll position.
@@ -63,6 +70,7 @@ private struct WebtoonPageCell: View {
     let colorAdjustment: ColorAdjustment
     let darkBackground: Bool
     let onToggleHUD: () -> Void
+    var onUserScroll: (() -> Void)? = nil
 
     @State private var renderedImage: UIImage?
 

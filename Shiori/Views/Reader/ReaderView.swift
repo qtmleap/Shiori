@@ -48,7 +48,7 @@ struct ReaderView: View {
     @State private var singleCover: Bool = true
     @State private var spreadShift: Bool = false
 
-    @State private var showHUD: Bool = true
+    @State private var showHUD: Bool = false
     @State private var loupeModeActive: Bool = false
     /// Loupe touch / snapshot state is isolated here: drags only re-evaluate `LoupeOverlayView`.
     @State private var loupe = LoupeState()
@@ -266,11 +266,15 @@ struct ReaderView: View {
                     currentPage: $currentPage,
                     marginCropEnabled: s.marginCropEnabled,
                     colorAdjustment: s.colorAdjustment,
-                    darkBackground: s.backgroundBrightnessDark
-                ) {
-                    guard !showingSettingsSheet else { return }
-                    withAnimation(.easeInOut(duration: 0.2)) { showHUD.toggle() }
-                }
+                    darkBackground: s.backgroundBrightnessDark,
+                    onToggleHUD: {
+                        guard !showingSettingsSheet else { return }
+                        withAnimation(.easeInOut(duration: 0.2)) { showHUD.toggle() }
+                    },
+                    onUserScroll: {
+                        hideHUDIfVisible()
+                    }
+                )
             } else {
                 // Pure UIKit page container for curl / slide / fade: bitmaps are drawn straight by image views
                 // (crop = layer rect, colour = GPU overlay), so there is no per-turn CPU compositing.
@@ -282,6 +286,7 @@ struct ReaderView: View {
                     direction: direction,
                     transitionStyle: s.transitionStyle,
                     darkBackground: s.backgroundBrightnessDark,
+                    hidesSystemBars: !showHUD,
                     marginCropEnabled: s.marginCropEnabled,
                     colorAdjustment: s.colorAdjustment,
                     tapZonesEnabled: s.tapZonesEnabled,
@@ -292,6 +297,9 @@ struct ReaderView: View {
                     },
                     onLongPressEnded: {
                         loupe.end()
+                    },
+                    onSlotChanged: { _ in
+                        hideHUDIfVisible()
                     },
                     onControllerReady: { controller in
                         controllerBox.controller = controller
@@ -656,6 +664,13 @@ struct ReaderView: View {
 
     // MARK: Taps & progress
 
+    private func hideHUDIfVisible() {
+        guard showHUD, !showingSettingsSheet, !isScrubbing else { return }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            showHUD = false
+        }
+    }
+
     private func handleTap(action: ReaderTapAction) {
         // Prevent accidental background page turn while Settings live-preview sheet is open
         guard !showingSettingsSheet else { return }
@@ -665,9 +680,20 @@ struct ReaderView: View {
                 showHUD.toggle()
             }
         case .nextPage:
-            stepSlot(by: +1)
+            if showHUD && settings.interactionMode == .kindle {
+                // In Kindle mode the top HUD strip covers the toggle zone, so tapping the page while HUD is up dismisses it cleanly.
+                hideHUDIfVisible()
+            } else {
+                hideHUDIfVisible()
+                stepSlot(by: +1)
+            }
         case .previousPage:
-            stepSlot(by: -1)
+            if showHUD && settings.interactionMode == .kindle {
+                hideHUDIfVisible()
+            } else {
+                hideHUDIfVisible()
+                stepSlot(by: -1)
+            }
         }
     }
 
@@ -982,7 +1008,9 @@ private struct StatusBarHidingBridge: UIViewControllerRepresentable {
         if uiViewController.isStatusBarHidden != hidden {
             uiViewController.isStatusBarHidden = hidden
             uiViewController.setNeedsStatusBarAppearanceUpdate()
+            uiViewController.setNeedsUpdateOfHomeIndicatorAutoHidden()
             uiViewController.parent?.setNeedsStatusBarAppearanceUpdate()
+            uiViewController.parent?.setNeedsUpdateOfHomeIndicatorAutoHidden()
             uiViewController.view.window?.rootViewController?.setNeedsStatusBarAppearanceUpdate()
         }
     }
@@ -990,6 +1018,7 @@ private struct StatusBarHidingBridge: UIViewControllerRepresentable {
     final class HostingStatusBarController: UIViewController {
         var isStatusBarHidden: Bool = false
         override var prefersStatusBarHidden: Bool { isStatusBarHidden }
+        override var prefersHomeIndicatorAutoHidden: Bool { isStatusBarHidden }
         override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
         override func viewDidLoad() {
             super.viewDidLoad()
@@ -999,7 +1028,9 @@ private struct StatusBarHidingBridge: UIViewControllerRepresentable {
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
             setNeedsStatusBarAppearanceUpdate()
+            setNeedsUpdateOfHomeIndicatorAutoHidden()
             parent?.setNeedsStatusBarAppearanceUpdate()
+            parent?.setNeedsUpdateOfHomeIndicatorAutoHidden()
         }
     }
 }
