@@ -378,7 +378,7 @@ struct ReaderView: View {
         systemName: String,
         isActive: Bool = false,
         tint: Color? = nil,
-        label: String,
+        label: LocalizedStringKey,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -660,7 +660,7 @@ struct ReaderView: View {
     private func loadBook() async {
         guard let url = downloadManager.localURL(for: book),
               FileManager.default.fileExists(atPath: url.path) else {
-            loadError = "未ダウンロード"
+            loadError = String(localized: "未ダウンロード")
             return
         }
 

@@ -262,7 +262,7 @@ private struct TapZoneMiniDiagram: View {
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    private func zoneBox(_ title: String, tint: Color, textColor: Color) -> some View {
+    private func zoneBox(_ title: LocalizedStringKey, tint: Color, textColor: Color) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(tint)

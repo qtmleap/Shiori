@@ -12,10 +12,10 @@ public enum EPUBParserError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .unreadableArchive: return "EPUB / ZIP アーカイブを開けませんでした。"
-        case .missingContainer: return "EPUB の container.xml が見つかりませんでした。"
-        case .missingOPF: return "EPUB のパッケージ定義 (.opf) が読み込めませんでした。"
-        case .emptyBook: return "この書籍に表示可能なページが見つかりませんでした。"
+        case .unreadableArchive: return ShioriL10n.text("EPUB / ZIP アーカイブを開けませんでした。")
+        case .missingContainer: return ShioriL10n.text("EPUB の container.xml が見つかりませんでした。")
+        case .missingOPF: return ShioriL10n.text("EPUB のパッケージ定義 (.opf) が読み込めませんでした。")
+        case .emptyBook: return ShioriL10n.text("この書籍に表示可能なページが見つかりませんでした。")
         }
     }
 }

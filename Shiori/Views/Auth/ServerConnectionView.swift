@@ -100,7 +100,7 @@ struct ServerConnectionView: View {
                                     UIPasteboard.general.string = code
                                     copiedToast = true
                                 } label: {
-                                    Label(copiedToast ? "コピー済" : "コピー", systemImage: "doc.on.doc")
+                                    Label(copiedToast ? String(localized: "コピー済") : String(localized: "コピー"), systemImage: "doc.on.doc")
                                 }
                                 .buttonStyle(.bordered)
 
@@ -238,7 +238,7 @@ struct ServerConnectionView: View {
                 }
             }
             isPolling = false
-            errorMessage = "タイムアウトしました。再発行してください。"
+            errorMessage = String(localized: "タイムアウトしました。再発行してください。")
         }
     }
 

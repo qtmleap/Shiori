@@ -35,13 +35,13 @@ public final class AppLockManager: ObservableObject {
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
-            return "生体認証"
+            return ShioriL10n.text("生体認証")
         }
         switch context.biometryType {
         case .faceID: return "Face ID"
         case .touchID: return "Touch ID"
         case .opticID: return "Optic ID"
-        default: return "生体認証"
+        default: return ShioriL10n.text("生体認証")
         }
     }
 
@@ -81,7 +81,7 @@ public final class AppLockManager: ObservableObject {
             lastAuthError = nil
             return true
         } else {
-            lastAuthError = "パスコードが一致しません。"
+            lastAuthError = ShioriL10n.text("パスコードが一致しません。")
             return false
         }
     }
@@ -89,11 +89,11 @@ public final class AppLockManager: ObservableObject {
     public func authenticateWithBiometrics() async {
         guard useBiometrics && canUseBiometrics else { return }
         let context = LAContext()
-        context.localizedCancelTitle = "パスコードを入力"
+        context.localizedCancelTitle = ShioriL10n.text("パスコードを入力")
         do {
             let success = try await context.evaluatePolicy(
                 .deviceOwnerAuthenticationWithBiometrics,
-                localizedReason: "Shiori の本棚をロック解除します"
+                localizedReason: ShioriL10n.text("Shiori の本棚をロック解除します")
             )
             if success {
                 isLocked = false

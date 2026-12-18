@@ -272,11 +272,11 @@ struct BookshelfView: View {
     private var customShelvesBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                shelfPill(title: "全巻", icon: "books.vertical.fill", isSelected: selectedShelfId == nil) {
+                shelfPill(title: String(localized: "全巻"), icon: "books.vertical.fill", isSelected: selectedShelfId == nil) {
                     selectedShelfId = nil
                 }
                 ForEach(libraryStore.shelves) { shelf in
-                    shelfPill(title: shelf.name, icon: shelf.iconName, isSelected: selectedShelfId == shelf.id) {
+                    shelfPill(title: shelf.displayName, icon: shelf.iconName, isSelected: selectedShelfId == shelf.id) {
                         selectedShelfId = shelf.id
                     }
                     .contextMenu {
@@ -619,7 +619,7 @@ struct BookshelfView: View {
                     Label("詳細", systemImage: "info.circle")
                 }
                 Button { libraryStore.toggleFavorite(bookId: book.id) } label: {
-                    Label(book.isFavorite ? "お気に入り解除" : "お気に入り", systemImage: book.isFavorite ? "heart.slash" : "heart")
+                    Label(book.isFavorite ? String(localized: "お気に入り解除") : String(localized: "お気に入り"), systemImage: book.isFavorite ? "heart.slash" : "heart")
                 }
                 if book.source == .jellyfin && !downloadManager.isDownloaded(book) {
                     Button { libraryStore.downloadBook(book) } label: {

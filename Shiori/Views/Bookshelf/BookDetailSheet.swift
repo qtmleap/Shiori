@@ -45,7 +45,7 @@ struct BookDetailSheet: View {
                             }
                             ProgressView(value: liveBook.progress)
                                 .tint(Color.accentColor)
-                            Text(liveBook.isCompleted ? "読了済み" : "読書進捗: \(Int(liveBook.progress * 100))%")
+                            Text(liveBook.isCompleted ? String(localized: "読了済み") : String(localized: "読書進捗: \(Int(liveBook.progress * 100))%"))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -59,7 +59,7 @@ struct BookDetailSheet: View {
                             dismiss()
                             onRead(liveBook, nil)
                         } label: {
-                            Label(liveBook.currentPage > 0 ? "続きから読む (P.\(liveBook.currentPage + 1))" : "最初から読む", systemImage: "book.fill")
+                            Label(liveBook.currentPage > 0 ? String(localized: "続きから読む (P.\(liveBook.currentPage + 1))") : String(localized: "最初から読む"), systemImage: "book.fill")
                                 .font(.headline)
                         }
                     } else if liveBook.source == .jellyfin {
@@ -75,7 +75,7 @@ struct BookDetailSheet: View {
                         libraryStore.toggleFavorite(bookId: liveBook.id)
                     } label: {
                         Label(
-                            liveBook.isFavorite ? "お気に入り解除" : "お気に入り",
+                            liveBook.isFavorite ? String(localized: "お気に入り解除") : String(localized: "お気に入り"),
                             systemImage: liveBook.isFavorite ? "heart.slash" : "heart"
                         )
                     }
@@ -96,7 +96,7 @@ struct BookDetailSheet: View {
                             libraryStore.toggleBook(liveBook.id, inShelf: shelf.id)
                         } label: {
                             HStack {
-                                Label(shelf.name, systemImage: shelf.iconName)
+                                Label(shelf.displayName, systemImage: shelf.iconName)
                                 Spacer()
                                 if included {
                                     Image(systemName: "checkmark")
@@ -121,7 +121,7 @@ struct BookDetailSheet: View {
                                         .fill(mark.ribbonColor.color)
                                         .frame(width: 12, height: 20)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(mark.note.isEmpty ? "しおり (\(mark.pageLabel))" : mark.note)
+                                        Text(mark.note.isEmpty ? String(localized: "しおり (\(mark.pageLabel))") : mark.note)
                                             .font(.subheadline.weight(.medium))
                                         Text(mark.pageLabel)
                                             .font(.caption)

@@ -19,9 +19,9 @@ struct PasscodeLockView: View {
     private var titleText: String {
         switch mode {
         case .unlock:
-            return "Shiori はロックされています"
+            return String(localized: "Shiori はロックされています")
         case .setup:
-            return firstPasscode == nil ? "新しいパスコード (4桁)" : "確認のためもう一度入力"
+            return firstPasscode == nil ? String(localized: "新しいパスコード (4桁)") : String(localized: "確認のためもう一度入力")
         }
     }
 
@@ -137,7 +137,7 @@ struct PasscodeLockView: View {
                     onComplete(code)
                     dismiss()
                 } else {
-                    localError = "パスコードが一致しません。最初から入力してください。"
+                    localError = String(localized: "パスコードが一致しません。最初から入力してください。")
                     firstPasscode = nil
                     enteredDigits = ""
                 }

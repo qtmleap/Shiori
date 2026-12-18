@@ -84,7 +84,7 @@ struct BookmarkEditorSheet: View {
                     }
                 }
             }
-            .navigationTitle(existing == nil ? "しおりを挟む" : "しおりを編集")
+            .navigationTitle(existing == nil ? String(localized: "しおりを挟む") : String(localized: "しおりを編集"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

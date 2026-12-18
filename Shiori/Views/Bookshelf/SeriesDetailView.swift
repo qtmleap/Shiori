@@ -70,7 +70,7 @@ struct SeriesDetailView: View {
                                 handleTap(primary)
                             } label: {
                                 Label(
-                                    primary.currentPage > 0 ? "続きから読む" : "1巻から読む",
+                                    primary.currentPage > 0 ? String(localized: "続きから読む") : String(localized: "1巻から読む"),
                                     systemImage: "book.fill"
                                 )
                                 .font(.subheadline.weight(.semibold))
@@ -101,7 +101,7 @@ struct SeriesDetailView: View {
                                     Label("詳細", systemImage: "info.circle")
                                 }
                                 Button { libraryStore.toggleFavorite(bookId: book.id) } label: {
-                                    Label(book.isFavorite ? "お気に入り解除" : "お気に入り", systemImage: book.isFavorite ? "heart.slash" : "heart")
+                                    Label(book.isFavorite ? String(localized: "お気に入り解除") : String(localized: "お気に入り"), systemImage: book.isFavorite ? "heart.slash" : "heart")
                                 }
                                 if book.source == .jellyfin && !downloadManager.isDownloaded(book) {
                                     Button { libraryStore.downloadBook(book) } label: {
@@ -123,7 +123,7 @@ struct SeriesDetailView: View {
                                     }
                                 }
                                 if book.totalPages > 0 {
-                                    Text(book.isCompleted ? "読了" : "P.\(book.currentPage + 1) / \(book.totalPages)")
+                                    Text(book.isCompleted ? String(localized: "読了") : "P.\(book.currentPage + 1) / \(book.totalPages)")
                                         .font(.caption2.monospacedDigit())
                                         .foregroundStyle(.secondary)
                                 } else {
@@ -187,7 +187,7 @@ struct SeriesDetailView: View {
         }
         if let vol = book.volumeNumber {
             let formatted = vol.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(vol))" : "\(vol)"
-            return "\(formatted)巻"
+            return String(localized: "\(formatted)巻")
         }
         return full
     }

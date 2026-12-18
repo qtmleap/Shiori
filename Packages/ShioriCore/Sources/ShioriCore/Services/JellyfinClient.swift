@@ -12,18 +12,18 @@ public enum JellyfinError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidURL:
-            return "サーバーURLの形式が正しくありません（例: http://192.168.1.10:8096）。"
+            return ShioriL10n.text("サーバーURLの形式が正しくありません（例: http://192.168.1.10:8096）。")
         case .notAuthenticated:
-            return "Jellyfin サーバーにログインしていません。"
+            return ShioriL10n.text("Jellyfin サーバーにログインしていません。")
         case .httpError(let code, let message):
             if let message, !message.isEmpty {
-                return "サーバーエラー (\(code)): \(message)"
+                return ShioriL10n.text("サーバーエラー (\(code)): \(message)")
             }
-            return "サーバーとの通信に失敗しました (HTTP \(code))。"
+            return ShioriL10n.text("サーバーとの通信に失敗しました (HTTP \(code))。")
         case .quickConnectDisabled:
-            return "このサーバーではクイックコネクトが無効になっています。管理画面で有効にするか、ユーザー名・パスワードでログインしてください。"
+            return ShioriL10n.text("このサーバーではクイックコネクトが無効になっています。管理画面で有効にするか、ユーザー名・パスワードでログインしてください。")
         case .decodingFailed:
-            return "サーバー応答の解析に失敗しました。"
+            return ShioriL10n.text("サーバー応答の解析に失敗しました。")
         }
     }
 }

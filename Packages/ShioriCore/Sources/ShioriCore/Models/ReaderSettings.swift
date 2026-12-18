@@ -8,8 +8,8 @@ public enum ReadingDirection: String, Codable, CaseIterable, Identifiable, Senda
 
     public var label: String {
         switch self {
-        case .rtl: return "右開き"
-        case .ltr: return "左開き"
+        case .rtl: return ShioriL10n.text("右開き")
+        case .ltr: return ShioriL10n.text("左開き")
         }
     }
 
@@ -24,8 +24,8 @@ public enum ReaderLayoutMode: String, Codable, CaseIterable, Identifiable, Senda
 
     public var label: String {
         switch self {
-        case .paged: return "ページ"
-        case .webtoon: return "縦スクロール"
+        case .paged: return ShioriL10n.text("ページ")
+        case .webtoon: return ShioriL10n.text("縦スクロール")
         }
     }
 }
@@ -39,9 +39,9 @@ public enum PageTransitionStyle: String, Codable, CaseIterable, Identifiable, Se
 
     public var label: String {
         switch self {
-        case .curl: return "ページカール"
-        case .slide: return "スライド"
-        case .fade: return "フェード"
+        case .curl: return ShioriL10n.text("ページカール")
+        case .slide: return ShioriL10n.text("スライド")
+        case .fade: return ShioriL10n.text("フェード")
         }
     }
 }
@@ -55,9 +55,9 @@ public enum SpreadMode: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .auto: return "自動"
-        case .single: return "単ページ"
-        case .double: return "見開き"
+        case .auto: return ShioriL10n.text("自動")
+        case .single: return ShioriL10n.text("単ページ")
+        case .double: return ShioriL10n.text("見開き")
         }
     }
 }
@@ -73,21 +73,21 @@ public enum ColorFilterPreset: String, Codable, CaseIterable, Identifiable, Send
 
     public var label: String {
         switch self {
-        case .normal: return "標準"
-        case .warmPaper: return "セピア"
-        case .blueLightCut: return "ブルーライトカット"
-        case .crispManga: return "高コントラスト"
-        case .nightInvert: return "色反転"
+        case .normal: return ShioriL10n.text("標準")
+        case .warmPaper: return ShioriL10n.text("セピア")
+        case .blueLightCut: return ShioriL10n.text("ブルーライトカット")
+        case .crispManga: return ShioriL10n.text("高コントラスト")
+        case .nightInvert: return ShioriL10n.text("色反転")
         }
     }
 
     public var shortLabel: String {
         switch self {
-        case .normal: return "標準"
-        case .warmPaper: return "セピア"
-        case .blueLightCut: return "暖色"
-        case .crispManga: return "くっきり"
-        case .nightInvert: return "反転"
+        case .normal: return ShioriL10n.text("標準")
+        case .warmPaper: return ShioriL10n.text("セピア")
+        case .blueLightCut: return ShioriL10n.text("暖色")
+        case .crispManga: return ShioriL10n.text("くっきり")
+        case .nightInvert: return ShioriL10n.text("反転")
         }
     }
 
@@ -150,9 +150,9 @@ public enum ShelfAppearance: String, Codable, CaseIterable, Identifiable, Sendab
 
     public var label: String {
         switch self {
-        case .walnut: return "ウォールナット"
-        case .maple: return "メープル"
-        case .system: return "システム"
+        case .walnut: return ShioriL10n.text("ウォールナット")
+        case .maple: return ShioriL10n.text("メープル")
+        case .system: return ShioriL10n.text("システム")
         }
     }
 
@@ -175,9 +175,9 @@ public enum ShelfLayout: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .shelf: return "本棚"
-        case .grid: return "グリッド"
-        case .list: return "リスト"
+        case .shelf: return ShioriL10n.text("本棚")
+        case .grid: return ShioriL10n.text("グリッド")
+        case .list: return ShioriL10n.text("リスト")
         }
     }
 

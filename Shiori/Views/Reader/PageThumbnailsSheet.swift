@@ -17,6 +17,7 @@ struct PageThumbnailsSheet: View {
         case bookmarks = "しおり"
         case toc = "目次"
         var id: String { rawValue }
+        var title: LocalizedStringKey { LocalizedStringKey(rawValue) }
     }
 
     @State private var selectedTab: Tab = .thumbnails
@@ -34,7 +35,7 @@ struct PageThumbnailsSheet: View {
             VStack(spacing: 0) {
                 Picker("表示", selection: $selectedTab) {
                     ForEach(Tab.allCases) { tab in
-                        Text(tab.rawValue).tag(tab)
+                        Text(tab.title).tag(tab)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -50,7 +51,7 @@ struct PageThumbnailsSheet: View {
                     tocList
                 }
             }
-            .navigationTitle(book.displayTitle.isEmpty ? "ページ" : book.displayTitle)
+            .navigationTitle(book.displayTitle.isEmpty ? String(localized: "ページ") : book.displayTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

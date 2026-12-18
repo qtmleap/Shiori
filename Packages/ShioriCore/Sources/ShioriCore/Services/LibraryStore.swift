@@ -13,12 +13,12 @@ public enum ShelfFilter: String, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .all: return "すべて"
-        case .unread: return "未読"
-        case .reading: return "読書中"
-        case .completed: return "読了"
-        case .favorites: return "お気に入り"
-        case .downloaded: return "DL済"
+        case .all: return ShioriL10n.text("すべて")
+        case .unread: return ShioriL10n.text("未読")
+        case .reading: return ShioriL10n.text("読書中")
+        case .completed: return ShioriL10n.text("読了")
+        case .favorites: return ShioriL10n.text("お気に入り")
+        case .downloaded: return ShioriL10n.text("DL済")
         }
     }
 }
@@ -34,11 +34,11 @@ public enum ShelfGrouping: String, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .series: return "シリーズ別"
-        case .author: return "作者別"
-        case .genre: return "ジャンル別"
-        case .year: return "発行年別"
-        case .none: return "まとめなし"
+        case .series: return ShioriL10n.text("シリーズ別")
+        case .author: return ShioriL10n.text("作者別")
+        case .genre: return ShioriL10n.text("ジャンル別")
+        case .year: return ShioriL10n.text("発行年別")
+        case .none: return ShioriL10n.text("まとめなし")
         }
     }
 
@@ -66,13 +66,13 @@ public enum ShelfSortOrder: String, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .recentlyRead: return "最近読んだ順"
-        case .titleAscending: return "タイトル (昇順)"
-        case .titleDescending: return "タイトル (降順)"
-        case .authorAscending: return "作者順"
-        case .yearNewest: return "発行年 (新しい順)"
-        case .yearOldest: return "発行年 (古い順)"
-        case .dateAddedNewest: return "追加順"
+        case .recentlyRead: return ShioriL10n.text("最近読んだ順")
+        case .titleAscending: return ShioriL10n.text("タイトル (昇順)")
+        case .titleDescending: return ShioriL10n.text("タイトル (降順)")
+        case .authorAscending: return ShioriL10n.text("作者順")
+        case .yearNewest: return ShioriL10n.text("発行年 (新しい順)")
+        case .yearOldest: return ShioriL10n.text("発行年 (古い順)")
+        case .dateAddedNewest: return ShioriL10n.text("追加順")
         }
     }
 }
@@ -458,9 +458,9 @@ public final class LibraryStore: ObservableObject {
             self.books = updatedBooks
             pruneSampleBooksIfRealLibraryExists()
             dataStore?.upsertBooksBatch(self.books)
-            lastSyncMessage = "\(remoteItems.count) 冊を同期しました"
+            lastSyncMessage = ShioriL10n.text("\(remoteItems.count) 冊を同期しました")
         } catch {
-            lastSyncMessage = "同期エラー: \(error.localizedDescription)"
+            lastSyncMessage = ShioriL10n.text("同期エラー: \(error.localizedDescription)")
         }
     }
 
@@ -726,22 +726,24 @@ public final class LibraryStore: ObservableObject {
         case .series:
             return groupIntoSeries(items)
         case .author:
+            let unknownAuthor = ShioriL10n.text("作者不明")
             let grouped = Dictionary(grouping: items) { book -> String in
                 let trimmed = book.author?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                return (trimmed.isEmpty || Self.isIgnoredFolderName(trimmed)) ? "作者不明" : trimmed
+                return (trimmed.isEmpty || Self.isIgnoredFolderName(trimmed)) ? unknownAuthor : trimmed
             }
             return grouped.map { name, books in
                 let sorted = books.sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
                 return MangaSeriesGroup(id: "author-\(name)", name: name, books: sorted)
             }.sorted { lhs, rhs in
-                if lhs.name == "作者不明" { return false }
-                if rhs.name == "作者不明" { return true }
+                if lhs.name == unknownAuthor { return false }
+                if rhs.name == unknownAuthor { return true }
                 if lhs.books.count != rhs.books.count {
                     return lhs.books.count > rhs.books.count
                 }
                 return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
             }
         case .genre:
+            let otherGenre = ShioriL10n.text("その他")
             var bucket: [String: [MangaItem]] = [:]
             for book in items {
                 let keys: [String]
@@ -752,7 +754,7 @@ public final class LibraryStore: ObservableObject {
                 } else if let imprint = book.inferredImprint {
                     keys = [imprint]
                 } else {
-                    keys = ["その他"]
+                    keys = [otherGenre]
                 }
                 for key in keys {
                     bucket[key, default: []].append(book)
@@ -762,21 +764,22 @@ public final class LibraryStore: ObservableObject {
                 let sorted = books.sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
                 return MangaSeriesGroup(id: "genre-\(name)", name: name, books: sorted)
             }.sorted { lhs, rhs in
-                if lhs.name == "その他" { return false }
-                if rhs.name == "その他" { return true }
+                if lhs.name == otherGenre { return false }
+                if rhs.name == otherGenre { return true }
                 return lhs.books.count > rhs.books.count
             }
         case .year:
+            let unknownYear = ShioriL10n.text("発行年不明")
             let grouped = Dictionary(grouping: items) { book -> String in
-                if let y = book.publicationYear { return "\(y)年" }
-                return "発行年不明"
+                if let y = book.publicationYear { return ShioriL10n.text("\(y)年") }
+                return unknownYear
             }
             return grouped.map { name, books in
                 let sorted = books.sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
                 return MangaSeriesGroup(id: "year-\(name)", name: name, books: sorted)
             }.sorted { lhs, rhs in
-                if lhs.name == "発行年不明" { return false }
-                if rhs.name == "発行年不明" { return true }
+                if lhs.name == unknownYear { return false }
+                if rhs.name == unknownYear { return true }
                 return lhs.name > rhs.name
             }
         case .none:

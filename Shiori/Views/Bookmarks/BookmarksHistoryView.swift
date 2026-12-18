@@ -12,6 +12,7 @@ struct BookmarksHistoryView: View {
         case bookmarks = "しおり"
         case history = "読書履歴"
         var id: String { rawValue }
+        var title: LocalizedStringKey { LocalizedStringKey(rawValue) }
     }
 
     @State private var segment: Segment = .bookmarks
@@ -27,7 +28,7 @@ struct BookmarksHistoryView: View {
 
     private static let relativeDateFormatter: RelativeDateTimeFormatter = {
         let f = RelativeDateTimeFormatter()
-        f.locale = Locale(identifier: "ja_JP")
+        f.locale = Locale.autoupdatingCurrent
         f.dateTimeStyle = .named
         f.unitsStyle = .short
         return f
@@ -35,7 +36,7 @@ struct BookmarksHistoryView: View {
 
     private func formattedRelativeDate(_ date: Date) -> String {
         if abs(date.timeIntervalSinceNow) < 45 {
-            return "たった今"
+            return String(localized: "たった今")
         }
         return Self.relativeDateFormatter.localizedString(for: date, relativeTo: Date())
     }
@@ -45,7 +46,7 @@ struct BookmarksHistoryView: View {
             VStack(spacing: 0) {
                 Picker("表示切替", selection: $segment) {
                     ForEach(Segment.allCases) { item in
-                        Text(item.rawValue).tag(item)
+                        Text(item.title).tag(item)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -267,9 +268,9 @@ struct BookmarksHistoryView: View {
         }
 
         var sections: [(String, [ReadingHistoryEntry])] = []
-        if !today.isEmpty { sections.append(("今日", today)) }
-        if !yesterday.isEmpty { sections.append(("昨日", yesterday)) }
-        if !earlier.isEmpty { sections.append(("それ以前", earlier)) }
+        if !today.isEmpty { sections.append((String(localized: "今日"), today)) }
+        if !yesterday.isEmpty { sections.append((String(localized: "昨日"), yesterday)) }
+        if !earlier.isEmpty { sections.append((String(localized: "それ以前"), earlier)) }
         return sections
     }
 }

@@ -11,11 +11,11 @@ public enum BookmarkRibbonColor: String, Codable, CaseIterable, Identifiable, Se
 
     public var label: String {
         switch self {
-        case .crimson: return "朱色"
-        case .indigo: return "藍色"
-        case .matcha: return "抹茶"
-        case .amber: return "山吹"
-        case .wisteria: return "藤色"
+        case .crimson: return ShioriL10n.text("朱色")
+        case .indigo: return ShioriL10n.text("藍色")
+        case .matcha: return ShioriL10n.text("抹茶")
+        case .amber: return ShioriL10n.text("山吹")
+        case .wisteria: return ShioriL10n.text("藤色")
         }
     }
 
