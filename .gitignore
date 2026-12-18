@@ -1,0 +1,27 @@
+# Xcode & Swift
+.DS_Store
+.build/
+build/
+DerivedData/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+xcuserdata/
+*.moved-aside
+*.ipa
+*.dSYM.zip
+*.dSYM
+Packages/ShioriCore/.swiftpm/
+Packages/ShioriCore/.build/
+
+# Fastlane & Signing Secrets
+fastlane/.env
+fastlane/*.p8
+fastlane/asc_api_key.json
+fastlane/report.xml
+fastlane/test_output/
+vendor/
+*.p8
+*.p12
+*.cer
+*.mobileprovision

@@ -1,0 +1,150 @@
+name: Deployment
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: "Fastlane lane"
+        type: choice
+        options:
+          - beta
+          - setup_app
+          - sync_certs
+          - builds
+        default: beta
+      marketing_version:
+        description: "Marketing version (e.g. 0.0.1). Leave blank to use project default."
+        required: false
+        default: ""
+      allow_match_create:
+        description: "Allow match to create new provisioning profile (first run only)."
+        type: boolean
+        default: false
+      changelog:
+        description: "TestFlight release notes (optional)."
+        required: false
+        default: ""
+
+concurrency:
+  group: shiori-deployment
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to TestFlight
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Select Xcode
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1)
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+
+      - name: Validate Secrets
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || secrets.APP_STORE_CONNECT_API_KEY_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID || secrets.APP_STORE_CONNECT_API_KEY_ISSUER_ID }}
+          ASC_KEY_CONTENT: ${{ secrets.ASC_KEY_CONTENT || secrets.ASC_KEY_P8_BASE64 || secrets.APP_STORE_CONNECT_API_KEY_KEY }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+        run: |
+          for var in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_CONTENT MATCH_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required GitHub Secret: $var"
+              exit 1
+            fi
+          done
+
+      - name: Configure Private Repository Access
+        env:
+          REPO_READ_TOKEN: ${{ secrets.QUANTUMLEAP_READ_TOKEN || secrets.MATCH_GIT_TOKEN }}
+        run: |
+          if [ -n "$REPO_READ_TOKEN" ]; then
+            git config --global url."https://x-access-token:${REPO_READ_TOKEN}@github.com/qtmleap/".insteadOf "https://github.com/qtmleap/"
+          fi
+
+      - name: Validate Plists & AppIcons
+        run: |
+          plutil -lint Shiori/Info.plist
+          plutil -lint Shiori/PrivacyInfo.xcprivacy
+          for icon in Shiori/Assets.xcassets/AppIcon.appiconset/*.png; do
+            ALPHA=$(sips -g hasAlpha "$icon" | awk '/hasAlpha:/ {print $2}')
+            if [ "$ALPHA" != "no" ]; then
+              echo "::error::AppIcon contains alpha channel: $icon"
+              exit 1
+            fi
+          done
+
+      - name: Install Fastlane
+        run: |
+          if ! command -v fastlane >/dev/null 2>&1; then
+            brew install fastlane
+          fi
+          fastlane --version
+
+      - name: Create Temporary CI Keychain
+        env:
+          CI_KEYCHAIN_PASSWORD: ${{ runner.temp }}-${{ github.run_id }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/shiori-build.keychain-db"
+          security create-keychain -p "$CI_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$CI_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
+          security default-keychain -s "$KEYCHAIN_PATH"
+          echo "MATCH_KEYCHAIN_NAME=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+          echo "MATCH_KEYCHAIN_PASSWORD=$CI_KEYCHAIN_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Run Fastlane
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || secrets.APP_STORE_CONNECT_API_KEY_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID || secrets.APP_STORE_CONNECT_API_KEY_ISSUER_ID }}
+          ASC_KEY_CONTENT: ${{ secrets.ASC_KEY_CONTENT || secrets.ASC_KEY_P8_BASE64 || secrets.APP_STORE_CONNECT_API_KEY_KEY }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          MATCH_GIT_TOKEN: ${{ secrets.MATCH_GIT_TOKEN || secrets.QUANTUMLEAP_READ_TOKEN }}
+          MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
+          LANE: ${{ github.event.inputs.lane || 'beta' }}
+          INPUT_VERSION: ${{ github.event.inputs.marketing_version }}
+          ALLOW_MATCH_CREATE: ${{ github.event.inputs.allow_match_create }}
+          CHANGELOG: ${{ github.event.inputs.changelog }}
+          GIT_TERMINAL_PROMPT: "0"
+          LANG: en_US.UTF-8
+          LC_ALL: en_US.UTF-8
+        run: |
+          if [ -z "$MATCH_GIT_BASIC_AUTHORIZATION" ] && [ -n "$MATCH_GIT_TOKEN" ]; then
+            MATCH_GIT_BASIC_AUTHORIZATION=$(printf 'x-access-token:%s' "$MATCH_GIT_TOKEN" | base64 | tr -d '\n')
+            export MATCH_GIT_BASIC_AUTHORIZATION
+            printf '::add-mask::%s\n' "$MATCH_GIT_BASIC_AUTHORIZATION"
+          fi
+          unset MATCH_GIT_TOKEN
+
+          if [ -n "$INPUT_VERSION" ]; then
+            export MARKETING_VERSION="$INPUT_VERSION"
+          elif [[ "${GITHUB_REF_NAME}" == v* ]]; then
+            export MARKETING_VERSION="${GITHUB_REF_NAME#v}"
+          fi
+
+          if [ "$ALLOW_MATCH_CREATE" = "true" ]; then
+            export MATCH_ALLOW_CREATE=1
+          fi
+
+          fastlane ios "$LANE"
+
+      - name: Cleanup Temporary Keychain
+        if: always()
+        run: |
+          if [ -n "${MATCH_KEYCHAIN_NAME:-}" ] && [ -f "$MATCH_KEYCHAIN_NAME" ]; then
+            security delete-keychain "$MATCH_KEYCHAIN_NAME" || true
+          fi

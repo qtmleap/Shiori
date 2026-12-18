@@ -1,0 +1,299 @@
+require "base64"
+require "fileutils"
+require "shellwords"
+require "tmpdir"
+
+opt_out_usage
+default_platform(:ios)
+
+APP_IDENTIFIER = "jp.qleap.shiori".freeze
+APP_NAME       = ENV.fetch("ASC_APP_NAME", "Shiori").freeze
+XCODEPROJ      = "Shiori.xcodeproj".freeze
+SCHEME         = "Shiori".freeze
+TEAM_ID        = "5Q94QJ7G98".freeze
+REPO_ROOT      = File.expand_path("..", __dir__)
+
+# 非対話セッション（SSH / CI）で KEYCHAIN_PASSWORD が指定されている場合のみ
+# ログインキーチェーンをアンロックし、自動ロック設定には触れない（Kotatsu 準拠）。
+before_all do
+  password = ENV["KEYCHAIN_PASSWORD"].to_s
+  next if password.strip.empty?
+
+  keychain_path = File.expand_path("~/Library/Keychains/login.keychain-db")
+  sh(
+    "security unlock-keychain -p #{password.shellescape} #{keychain_path.shellescape}",
+    log: false
+  )
+  sh(
+    "security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k " \
+      "#{password.shellescape} #{keychain_path.shellescape}",
+    log: false
+  )
+end
+
+def asc_credentials
+  key_id = ENV["ASC_KEY_ID"].to_s.strip
+  key_id = ENV["APP_STORE_CONNECT_API_KEY_KEY_ID"].to_s.strip if key_id.empty?
+
+  issuer_id = ENV["ASC_ISSUER_ID"].to_s.strip
+  issuer_id = ENV["APP_STORE_CONNECT_API_KEY_ISSUER_ID"].to_s.strip if issuer_id.empty?
+
+  content = ENV["ASC_KEY_CONTENT"].to_s.strip
+  content = ENV["ASC_KEY_P8_BASE64"].to_s.strip if content.empty?
+  content = ENV["APP_STORE_CONNECT_API_KEY_KEY"].to_s.strip if content.empty?
+
+  filepath = ENV["ASC_KEY_FILEPATH"].to_s.strip
+  [key_id, issuer_id, content, filepath]
+end
+
+def asc_api_key
+  key_id, issuer_id, content, filepath = asc_credentials
+
+  missing = []
+  missing << "ASC_KEY_ID / APP_STORE_CONNECT_API_KEY_KEY_ID" if key_id.empty?
+  missing << "ASC_ISSUER_ID / APP_STORE_CONNECT_API_KEY_ISSUER_ID" if issuer_id.empty?
+  missing << "ASC_KEY_CONTENT / ASC_KEY_P8_BASE64 / APP_STORE_CONNECT_API_KEY_KEY / ASC_KEY_FILEPATH" if content.empty? && filepath.empty?
+  UI.user_error!("環境変数が未設定: #{missing.join(', ')}") unless missing.empty?
+
+  options = {
+    key_id: key_id,
+    issuer_id: issuer_id,
+    duration: 1200,
+    in_house: false
+  }
+  if !content.empty?
+    options[:key_content] = content
+    options[:is_key_content_base64] = !content.include?("BEGIN PRIVATE KEY")
+  else
+    key_path = File.expand_path(filepath, REPO_ROOT)
+    UI.user_error!("API キーが見つかりません: #{key_path}") unless File.exist?(key_path)
+    options[:key_filepath] = key_path
+  end
+
+  app_store_connect_api_key(**options)
+end
+
+def configure_spaceship_token!
+  key_id, issuer_id, content, filepath = asc_credentials
+
+  if !content.empty?
+    pem = content.include?("BEGIN PRIVATE KEY") ? content : Base64.decode64(content)
+    Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.create(
+      key_id: key_id,
+      issuer_id: issuer_id,
+      key: pem,
+      duration: 1200,
+      in_house: false
+    )
+  else
+    key_path = File.expand_path(filepath, REPO_ROOT)
+    Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.create(
+      key_id: key_id,
+      issuer_id: issuer_id,
+      filepath: key_path,
+      duration: 1200,
+      in_house: false
+    )
+  end
+end
+
+def next_build_number(api_key)
+  given = ENV["BUILD_NUMBER"].to_s.strip
+  return given.to_i unless given.empty?
+
+  version = get_version_number(xcodeproj: XCODEPROJ, target: SCHEME)
+  latest = latest_testflight_build_number(
+    api_key: api_key,
+    app_identifier: APP_IDENTIFIER,
+    platform: "ios",
+    version: version,
+    initial_build_number: 0
+  )
+  latest + 1
+end
+
+def release_notes
+  given = ENV["CHANGELOG"].to_s.strip
+  given = ENV["RELEASE_NOTES"].to_s.strip if given.empty?
+  return given unless given.empty?
+
+  subjects = `git -C #{REPO_ROOT.shellescape} log -10 --no-merges --format=%s 2>/dev/null`.strip
+  subjects.empty? ? "内部確認用のビルドです。" : subjects
+end
+
+# Manual 署名は app target (Shiori) だけに一時適用し、SPM 依存の署名エラーを防ぐ。
+# project.pbxproj は丸ごとバックアップして ensure で確実に元に戻す（Kotatsu 準拠）。
+def build_for_appstore(api_key:, build_number:, readonly_match: true)
+  match(
+    api_key: api_key,
+    type: "appstore",
+    platform: "ios",
+    app_identifier: [APP_IDENTIFIER],
+    readonly: readonly_match
+  )
+  profile_name = lane_context[SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING][APP_IDENTIFIER]
+
+  pbxproj_path = File.join(REPO_ROOT, XCODEPROJ, "project.pbxproj")
+  pbxproj_backup = File.join(Dir.tmpdir, "shiori-pbxproj-#{Process.pid}.bak")
+  FileUtils.cp(pbxproj_path, pbxproj_backup)
+
+  marketing_version = ENV["MARKETING_VERSION"].to_s.strip
+  xcargs = [
+    "CURRENT_PROJECT_VERSION=#{build_number}",
+    "-skipPackagePluginValidation",
+    "-skipMacroValidation"
+  ]
+  xcargs << "MARKETING_VERSION=#{marketing_version}" unless marketing_version.empty?
+
+  begin
+    update_code_signing_settings(
+      path: XCODEPROJ,
+      targets: [SCHEME],
+      use_automatic_signing: false,
+      team_id: TEAM_ID,
+      code_sign_identity: "Apple Distribution",
+      profile_name: profile_name,
+      bundle_identifier: APP_IDENTIFIER
+    )
+
+    build_app(
+      project: XCODEPROJ,
+      scheme: SCHEME,
+      configuration: "Release",
+      destination: "generic/platform=iOS",
+      export_method: "app-store",
+      xcargs: xcargs.join(" "),
+      export_options: {
+        signingStyle: "manual",
+        provisioningProfiles: { APP_IDENTIFIER => profile_name }
+      },
+      output_directory: "build",
+      clean: true
+    )
+  ensure
+    FileUtils.cp(pbxproj_backup, pbxproj_path) if File.exist?(pbxproj_backup)
+    FileUtils.rm_f(pbxproj_backup)
+  end
+end
+
+platform :ios do
+  desc "Bundle ID 登録 + アプリ記録確認（MATCH_ALLOW_CREATE=1 でプロファイル作成も実行）"
+  lane :setup_app do
+    api_key = asc_api_key
+    configure_spaceship_token!
+
+    if Spaceship::ConnectAPI::BundleId.all.any? { |item| item.identifier == APP_IDENTIFIER }
+      UI.message("Bundle ID は登録済み: #{APP_IDENTIFIER}")
+    else
+      Spaceship::ConnectAPI::BundleId.create(
+        name: APP_NAME,
+        identifier: APP_IDENTIFIER,
+        platform: "IOS"
+      )
+      UI.success("Bundle ID を作成しました: #{APP_IDENTIFIER}")
+    end
+
+    existing = Spaceship::ConnectAPI::App.find(APP_IDENTIFIER)
+    if existing
+      UI.success("App Store Connect アプリ記録あり: #{existing.name} (id=#{existing.id})")
+    else
+      UI.important(<<~MSG)
+        アプリ記録がまだありません。App Store Connect の「マイ App」→「+」から一度だけ作成してください:
+          プラットフォーム: iOS
+          名前: #{APP_NAME}
+          主要言語: 日本語
+          バンドル ID: #{APP_IDENTIFIER}
+          SKU: #{APP_IDENTIFIER}
+      MSG
+    end
+
+    if ENV["MATCH_ALLOW_CREATE"].to_s == "1"
+      match(
+        api_key: api_key,
+        type: "appstore",
+        platform: "ios",
+        app_identifier: [APP_IDENTIFIER],
+        readonly: false
+      )
+    end
+  end
+
+  desc "TestFlight に届いているビルド一覧を表示する"
+  lane :builds do
+    asc_api_key
+    configure_spaceship_token!
+    app = Spaceship::ConnectAPI::App.find(APP_IDENTIFIER)
+    UI.user_error!("アプリ記録がありません: #{APP_IDENTIFIER}") if app.nil?
+
+    found = Spaceship::ConnectAPI.get_builds(
+      filter: { app: app.id },
+      includes: "preReleaseVersion",
+      sort: "-uploadedDate",
+      limit: 20
+    ).to_models
+
+    if found.empty?
+      UI.important("ビルドはまだありません。")
+    else
+      found.each do |b|
+        UI.message("v#{b.pre_release_version&.version} (#{b.version}) state=#{b.processing_state} uploaded=#{b.uploaded_date}")
+      end
+    end
+  end
+
+  desc "match で App Store 向け証明書・プロファイルを取得（MATCH_ALLOW_CREATE=1 で新規作成）"
+  lane :sync_certs do
+    allow_create = ENV["MATCH_ALLOW_CREATE"].to_s == "1"
+    match(
+      api_key: asc_api_key,
+      type: "appstore",
+      platform: "ios",
+      app_identifier: [APP_IDENTIFIER],
+      readonly: !allow_create
+    )
+  end
+
+  desc "署名とアーカイブだけ検証する（アップロードしない）"
+  lane :verify do
+    build_for_appstore(api_key: asc_api_key, build_number: 9999, readonly_match: true)
+    UI.success("IPA: build/#{SCHEME}.ipa")
+  end
+
+  desc "アーカイブして TestFlight（内部テスター向け）へ配信する"
+  lane :beta do
+    api_key = asc_api_key
+    build_number = next_build_number(api_key)
+    UI.message("Build number: #{build_number}")
+
+    allow_create = ENV["MATCH_ALLOW_CREATE"].to_s == "1"
+    build_for_appstore(
+      api_key: api_key,
+      build_number: build_number,
+      readonly_match: !allow_create
+    )
+
+    upload_to_testflight(
+      api_key: api_key,
+      app_identifier: APP_IDENTIFIER,
+      app_platform: "ios",
+      changelog: release_notes,
+      distribute_external: false,
+      notify_external_testers: false,
+      skip_waiting_for_build_processing: true,
+      skip_submission: true
+    )
+  end
+
+  desc "アップロード済みの TestFlight ビルドを内部テスターへ配布・通知する"
+  lane :notify_testers do
+    pilot(
+      api_key: asc_api_key,
+      app_identifier: APP_IDENTIFIER,
+      app_platform: "ios",
+      distribute_only: true,
+      distribute_external: false,
+      app_version: ENV["VERSION"],
+      build_number: ENV["BUILD"]
+    )
+  end
+end
