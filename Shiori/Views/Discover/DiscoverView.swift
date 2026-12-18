@@ -500,7 +500,7 @@ struct AuthorsDirectoryView: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "arrow.up.arrow.down.circle")
+                    Image(systemName: ShioriToolbarIcons.sort)
                         .foregroundStyle(Color("AccentColor"))
                 }
                 .tint(.primary)
@@ -531,7 +531,7 @@ struct AuthorsDirectoryView: View {
                     if !preview.isEmpty {
                         Text(preview)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(palette.secondaryText)
                             .lineLimit(1)
                     }
                 }
@@ -540,11 +540,11 @@ struct AuthorsDirectoryView: View {
 
                 Text("\(authorGroup.books.count)冊")
                     .font(.caption.weight(.medium).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.secondaryText)
 
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(palette.secondaryText.opacity(0.75))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)

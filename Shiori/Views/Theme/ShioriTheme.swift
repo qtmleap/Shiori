@@ -171,6 +171,11 @@ enum ShioriToolbarIcons {
         return "ellipsis.circle"
     }
 
+    static var sort: String {
+        if #available(iOS 26.0, *) { return "arrow.up.arrow.down" }
+        return "arrow.up.arrow.down.circle"
+    }
+
     static func filter(active: Bool) -> String {
         if #available(iOS 26.0, *) {
             return active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease"
