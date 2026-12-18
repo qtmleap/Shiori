@@ -168,6 +168,15 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
     private var loupeSnapshot: UIImage?
 
     var pageIndices: [Int] { slot.pageIndices }
+    var isZoomed: Bool { isViewLoaded && scrollView.zoomScale > 1.02 }
+    var canBeginSwipeDownDismiss: Bool {
+        guard isViewLoaded else { return false }
+        if isZoomed { return false }
+        if let tv = textView {
+            return tv.contentOffset.y <= -tv.adjustedContentInset.top + 4
+        }
+        return true
+    }
 
     init(slotIndex: Int, slot: SpreadSlot, document: EPUBDocument, configuration: ReaderSlotConfiguration) {
         self.slotIndex = slotIndex

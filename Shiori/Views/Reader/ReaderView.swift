@@ -287,6 +287,7 @@ struct ReaderView: View {
                     transitionStyle: s.transitionStyle,
                     darkBackground: s.backgroundBrightnessDark,
                     hidesSystemBars: !showHUD,
+                    canSwipeDownToDismiss: !loupeModeActive && !showingSettingsSheet && !isScrubbing,
                     marginCropEnabled: s.marginCropEnabled,
                     colorAdjustment: s.colorAdjustment,
                     tapZonesEnabled: s.tapZonesEnabled,
@@ -300,6 +301,10 @@ struct ReaderView: View {
                     },
                     onSlotChanged: { _ in
                         hideHUDIfVisible()
+                    },
+                    onSwipeDownDismiss: {
+                        flushProgressSave()
+                        dismiss()
                     },
                     onControllerReady: { controller in
                         controllerBox.controller = controller

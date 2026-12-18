@@ -21,6 +21,7 @@ struct PageCurlContainer: UIViewControllerRepresentable {
     let transitionStyle: PageTransitionStyle
     let darkBackground: Bool
     var hidesSystemBars: Bool = true
+    var canSwipeDownToDismiss: Bool = true
     let marginCropEnabled: Bool
     let colorAdjustment: ColorAdjustment
     let tapZonesEnabled: Bool
@@ -34,6 +35,8 @@ struct PageCurlContainer: UIViewControllerRepresentable {
     var onZoomStateChanged: ((Bool) -> Void)? = nil
     /// Fired after a swipe-driven page turn completes (slot index already written to the binding).
     var onSlotChanged: ((Int) -> Void)? = nil
+    /// Fired when the user performs an unzoomed downward swipe to close the reader.
+    var onSwipeDownDismiss: (() -> Void)? = nil
     /// Hook to obtain the live controller (for `applyColorAdjustment` / `applyMarginCrop` / `snapshotCurrentSlot`).
     var onControllerReady: ((PageCurlController) -> Void)? = nil
 
@@ -70,6 +73,7 @@ struct PageCurlContainer: UIViewControllerRepresentable {
         }
 
         coordinator.pageViewController = pvc
+        coordinator.installDismissGesture(on: pvc)
         coordinator.displayedSlotIndex = min(max(currentSlotIndex, 0), max(0, slots.count - 1))
         coordinator.lastSlotsRevision = slotsRevision
         coordinator.lastSlotCount = slots.count
@@ -159,9 +163,10 @@ struct PageCurlContainer: UIViewControllerRepresentable {
 
     // MARK: Coordinator
 
-    final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
+    final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
         var parent: PageCurlContainer
         weak var pageViewController: UIPageViewController?
+        private var dismissPanGesture: UIPanGestureRecognizer?
         var displayedSlotIndex: Int = 0
         var lastSlotsRevision: Int = -1
         var lastSlotCount: Int = -1
@@ -178,6 +183,83 @@ struct PageCurlContainer: UIViewControllerRepresentable {
 
         init(parent: PageCurlContainer) {
             self.parent = parent
+        }
+
+        func installDismissGesture(on pvc: UIPageViewController) {
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handleDismissPan(_:)))
+            pan.maximumNumberOfTouches = 1
+            pan.delegate = self
+            pvc.view.addGestureRecognizer(pan)
+            dismissPanGesture = pan
+        }
+
+        // MARK: Swipe-down to dismiss
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer === dismissPanGesture,
+                  let pan = gestureRecognizer as? UIPanGestureRecognizer,
+                  let view = pageViewController?.view else {
+                return true
+            }
+            guard parent.canSwipeDownToDismiss, parent.onSwipeDownDismiss != nil else { return false }
+            guard let current = currentController(), current.canBeginSwipeDownDismiss else { return false }
+            let v = pan.velocity(in: view)
+            // Require a clearly downward vertical swipe so horizontal page turns never get intercepted.
+            return v.y > 40 && v.y > abs(v.x) * 1.5
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            gestureRecognizer === dismissPanGesture && otherGestureRecognizer is UIPanGestureRecognizer
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            false
+        }
+
+        @objc private func handleDismissPan(_ gesture: UIPanGestureRecognizer) {
+            guard let view = pageViewController?.view else { return }
+            let dy = max(0, gesture.translation(in: view).y)
+            let vy = gesture.velocity(in: view).y
+
+            switch gesture.state {
+            case .began, .changed:
+                let progress = min(dy / 280.0, 1.0)
+                let scale = 1.0 - progress * 0.12
+                view.transform = CGAffineTransform(translationX: 0, y: dy).scaledBy(x: scale, y: scale)
+                view.layer.cornerRadius = progress * 28
+                view.layer.masksToBounds = dy > 0
+            case .ended:
+                if dy > 100 || vy > 750 {
+                    parent.onSwipeDownDismiss?()
+                } else {
+                    resetDismissTransform(on: view)
+                }
+            case .cancelled, .failed:
+                resetDismissTransform(on: view)
+            default:
+                break
+            }
+        }
+
+        private func resetDismissTransform(on view: UIView) {
+            UIView.animate(
+                withDuration: 0.28,
+                delay: 0,
+                usingSpringWithDamping: 0.85,
+                initialSpringVelocity: 0.4,
+                options: [.allowUserInteraction, .beginFromCurrentState]
+            ) {
+                view.transform = .identity
+                view.layer.cornerRadius = 0
+            } completion: { _ in
+                view.layer.masksToBounds = false
+            }
         }
 
         func makeConfiguration() -> ReaderSlotConfiguration {
