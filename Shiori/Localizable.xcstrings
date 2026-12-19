@@ -3145,6 +3145,38 @@
           }
         }
       }
+    },
+    "「高画質」は元解像度のまま、「標準」〜「超軽量」は端末解像度 100% に合わせて HEIC 圧縮します。変換済みの書籍は自動的にスキップされます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High keeps original resolution; Standard through Ultra Compact fit 100% display resolution using HEIC. Already optimized books are skipped."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「高画質」は元解像度のまま、「標準」〜「超軽量」は端末解像度 100% に合わせて HEIC 圧縮します。変換済みの書籍は自動的にスキップされます。"
+          }
+        }
+      }
+    },
+    "まだこの画質で最適化されていない保存済み書籍を HEIC 圧縮します（高画質は元解像度維持、標準〜超軽量は端末解像度 100%）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compresses downloaded books to HEIC (High keeps original resolution; Standard to Ultra Compact fit 100% display resolution)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まだこの画質で最適化されていない保存済み書籍を HEIC 圧縮します（高画質は元解像度維持、標準〜超軽量は端末解像度 100%）。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

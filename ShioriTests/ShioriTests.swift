@@ -323,17 +323,22 @@ final class ShioriTests: XCTestCase {
     }
 
     func testEPUBCompressorReducesSizeAndRemainsReadable() async throws {
-        // 1. Display profile math: High preserves original resolution (0); Compact/Ultra fit 100% native display width
+        // 1. Display profile math: High preserves original resolution (0); Standard/Compact/Ultra fit 100% native display width
         let iPhonePro = DeviceDisplayProfile(shortEdgePx: 1206, longEdgePx: 2622, isPad: false)
         let iPad11 = DeviceDisplayProfile(shortEdgePx: 1640, longEdgePx: 2360, isPad: true)
         XCTAssertEqual(iPhonePro.portraitPageMaxPixel(for: .high), 0)
         XCTAssertEqual(iPad11.portraitPageMaxPixel(for: .high), 0)
+        XCTAssertEqual(iPhonePro.portraitPageMaxPixel(for: .standard), 1749)
         XCTAssertEqual(iPhonePro.portraitPageMaxPixel(for: .compact), 1749)
         XCTAssertEqual(iPhonePro.portraitPageMaxPixel(for: .ultraCompact), 1749)
+        XCTAssertEqual(iPad11.portraitPageMaxPixel(for: .standard), 2360)
         XCTAssertEqual(iPad11.portraitPageMaxPixel(for: .compact), 2360)
+        XCTAssertLessThan(DownloadQuality.high.compressionRank, DownloadQuality.standard.compressionRank)
+        XCTAssertLessThan(DownloadQuality.standard.compressionRank, DownloadQuality.compact.compressionRank)
+        XCTAssertLessThan(DownloadQuality.compact.compressionRank, DownloadQuality.ultraCompact.compressionRank)
         XCTAssertGreaterThan(
-            iPhonePro.targetMaxPixel(forImageWidth: 2714, height: 1920, quality: .compact),
-            iPhonePro.targetMaxPixel(forImageWidth: 1357, height: 1920, quality: .compact)
+            iPhonePro.targetMaxPixel(forImageWidth: 2714, height: 1920, quality: .standard),
+            iPhonePro.targetMaxPixel(forImageWidth: 1357, height: 1920, quality: .standard)
         )
 
         // 2. Real EPUB compression & readability check

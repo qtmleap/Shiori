@@ -45,7 +45,7 @@ public struct DeviceDisplayProfile: Sendable, Equatable {
         switch quality {
         case .original, .high:
             return 0
-        case .compact, .ultraCompact:
+        case .standard, .compact, .ultraCompact:
             if isPad {
                 // Fit full-height portrait reading on iPad while capping giant 13" displays sensibly.
                 return min(max(longEdgePx, 1920), 2400)

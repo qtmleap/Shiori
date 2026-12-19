@@ -298,7 +298,7 @@ struct SettingsView: View {
                 } header: {
                     Text("ストレージ")
                 } footer: {
-                    Text("「高画質」は元解像度のまま、「軽量」「超軽量」は端末解像度 100% に合わせて HEIC 圧縮します。変換済みの書籍は自動的にスキップされます。")
+                    Text("「高画質」は元解像度のまま、「標準」〜「超軽量」は端末解像度 100% に合わせて HEIC 圧縮します。変換済みの書籍は自動的にスキップされます。")
                 }
 
                 if jellyfinClient.session != nil {
@@ -371,7 +371,7 @@ struct SettingsView: View {
                 Button("キャンセル", role: .cancel) {}
             }
             .confirmationDialog("保存済みを最適化", isPresented: $showingOptimizePicker, titleVisibility: .visible) {
-                ForEach([DownloadQuality.high, .compact, .ultraCompact]) { quality in
+                ForEach([DownloadQuality.high, .standard, .compact, .ultraCompact]) { quality in
                     let count = libraryStore.optimizableBookCount(for: quality)
                     Button(quality.label) {
                         runBatchOptimization(quality: quality)
@@ -380,7 +380,7 @@ struct SettingsView: View {
                 }
                 Button("キャンセル", role: .cancel) {}
             } message: {
-                Text("まだこの画質で最適化されていない保存済み書籍を HEIC 圧縮します（高画質は元解像度維持、軽量・超軽量は端末解像度 100%）。")
+                Text("まだこの画質で最適化されていない保存済み書籍を HEIC 圧縮します（高画質は元解像度維持、標準〜超軽量は端末解像度 100%）。")
             }
             .confirmationDialog("キャッシュを削除しますか？", isPresented: $showingClearCacheConfirm, titleVisibility: .visible) {
                 Button("キャッシュを削除", role: .destructive) {
