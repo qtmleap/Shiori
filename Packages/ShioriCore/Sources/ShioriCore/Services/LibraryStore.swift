@@ -111,10 +111,23 @@ public final class LibraryStore {
     /// Synchronous main-context SwiftData access (small reads / tests). App writes go through the background writer.
     public let dataStore: ShioriSwiftDataStore?
 
+    /// Batch local EPUB optimization progress (observed by Settings -> Storage).
+    public private(set) var isOptimizingDownloads = false
+    public private(set) var optimizationCompletedCount = 0
+    public private(set) var optimizationTotalCount = 0
+
+    public struct BatchOptimizationSummary: Sendable, Equatable {
+        public let optimizedCount: Int
+        public let skippedCount: Int
+        public let savedBytes: Int64
+        public let wasCancelled: Bool
+    }
+
     @ObservationIgnored private let writer: ShioriPersistenceWriter?
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let legacyStateURL: URL?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var optimizationTask: Task<BatchOptimizationSummary, Never>?
     /// Last book whose progress changed; a *different* book becoming active re-sorts derived groupings once.
     @ObservationIgnored private var lastActiveBookId: String?
     @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
@@ -603,21 +616,175 @@ public final class LibraryStore {
     // MARK: - Downloads
 
     public func downloadBook(_ item: MangaItem) {
+        let requestedQuality = settingsStore.settings.downloadQuality
         downloadManager.startDownload(
             item: item,
             jellyfinClient: jellyfinClient,
-            quality: settingsStore.settings.downloadQuality
+            quality: requestedQuality
         ) { [weak self] result in
             guard let self else { return }
             if case .success(let localURL) = result {
                 Task { @MainActor in
-                    await self.finalizeDownloadedBook(bookId: item.id, localURL: localURL)
+                    await self.finalizeDownloadedBook(
+                        bookId: item.id,
+                        localURL: localURL,
+                        appliedQuality: requestedQuality
+                    )
                 }
             }
         }
     }
 
-    private func finalizeDownloadedBook(bookId: String, localURL: URL) async {
+    /// Removes the local EPUB copy and clears its DB optimization flag so a future re-download starts fresh.
+    public func deleteDownloadedFile(for item: MangaItem) {
+        downloadManager.deleteDownloadedFile(for: item)
+        if let result = catalog.update(id: item.id, { book in
+            book.optimizedQuality = nil
+            if book.source == .jellyfin {
+                book.localFileName = nil
+            }
+        }) {
+            catalog.publish(result.impact)
+            writer?.upsertBook(result.book)
+        }
+    }
+
+    /// Number of locally downloaded books that have not yet been optimized to at least `target`.
+    public func optimizableBookCount(for target: DownloadQuality) -> Int {
+        guard target != .original else { return 0 }
+        return catalog.books.reduce(into: 0) { count, book in
+            if downloadManager.hasLocalFile(book), book.needsOptimization(for: target) {
+                count += 1
+            }
+        }
+    }
+
+    /// Number of locally downloaded books that have never been optimized (`optimizedQuality == nil`).
+    public var unoptimizedDownloadedBookCount: Int {
+        catalog.books.reduce(into: 0) { count, book in
+            if downloadManager.hasLocalFile(book), !book.isOptimized {
+                count += 1
+            }
+        }
+    }
+
+    public func cancelDownloadOptimization() {
+        optimizationTask?.cancel()
+    }
+
+    /// Optimizes already-downloaded EPUB files in-place using `EPUBCompressor`, skipping any book whose
+    /// persisted DB flag (`optimizedQuality`) is already at or above `quality`.
+    @discardableResult
+    public func optimizeDownloadedBooks(
+        quality: DownloadQuality,
+        displayProfile: DeviceDisplayProfile? = nil
+    ) async -> BatchOptimizationSummary {
+        guard quality != .original else {
+            return BatchOptimizationSummary(optimizedCount: 0, skippedCount: 0, savedBytes: 0, wasCancelled: false)
+        }
+        if let existing = optimizationTask {
+            return await existing.value
+        }
+
+        let resolvedProfile = displayProfile ?? DeviceDisplayProfile.current()
+        let allDownloaded = catalog.peekAll().filter { downloadManager.hasLocalFile($0) }
+        let targets = allDownloaded.filter { $0.needsOptimization(for: quality) }
+        let skipped = allDownloaded.count - targets.count
+
+        guard !targets.isEmpty else {
+            return BatchOptimizationSummary(optimizedCount: 0, skippedCount: skipped, savedBytes: 0, wasCancelled: false)
+        }
+
+        isOptimizingDownloads = true
+        optimizationCompletedCount = 0
+        optimizationTotalCount = targets.count
+
+        let task = Task<BatchOptimizationSummary, Never> { @MainActor in
+            defer {
+                self.isOptimizingDownloads = false
+                self.optimizationCompletedCount = 0
+                self.optimizationTotalCount = 0
+                self.optimizationTask = nil
+                self.downloadManager.refreshLocalFileIndex()
+            }
+
+            var optimizedCount = 0
+            var totalSavedBytes: Int64 = 0
+            var cancelled = false
+
+            for book in targets {
+                if Task.isCancelled {
+                    cancelled = true
+                    break
+                }
+                guard let localURL = self.downloadManager.localURL(for: book) else {
+                    self.optimizationCompletedCount += 1
+                    continue
+                }
+
+                let outcome: (newSize: Int64, saved: Int64, replaced: Bool)? = await Task.detached(priority: .utility) {
+                    let fm = FileManager.default
+                    let tempOut = fm.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-opt.epub")
+                    defer { try? fm.removeItem(at: tempOut) }
+                    do {
+                        let res = try EPUBCompressor.compress(
+                            inputURL: localURL,
+                            outputURL: tempOut,
+                            quality: quality,
+                            displayProfile: resolvedProfile
+                        )
+                        if res.compressedBytes > 0 && res.compressedBytes < res.originalBytes {
+                            _ = try fm.replaceItemAt(localURL, withItemAt: tempOut)
+                            return (res.compressedBytes, res.originalBytes - res.compressedBytes, true)
+                        } else {
+                            return (res.originalBytes, 0, false)
+                        }
+                    } catch is CancellationError {
+                        return nil
+                    } catch {
+                        return nil
+                    }
+                }.value
+
+                if Task.isCancelled {
+                    cancelled = true
+                    break
+                }
+
+                if let outcome {
+                    if outcome.replaced {
+                        EPUBParser.evictCachedDocument(for: localURL)
+                    }
+                    totalSavedBytes += outcome.saved
+                    optimizedCount += 1
+                    if let updated = self.catalog.update(id: book.id, { item in
+                        item.fileSizeBytes = outcome.newSize
+                        item.optimizedQuality = quality
+                    }) {
+                        self.catalog.publish(updated.impact)
+                        self.writer?.upsertBook(updated.book)
+                    }
+                }
+                self.optimizationCompletedCount += 1
+            }
+
+            return BatchOptimizationSummary(
+                optimizedCount: optimizedCount,
+                skippedCount: skipped,
+                savedBytes: totalSavedBytes,
+                wasCancelled: cancelled
+            )
+        }
+
+        optimizationTask = task
+        return await task.value
+    }
+
+    private func finalizeDownloadedBook(
+        bookId: String,
+        localURL: URL,
+        appliedQuality: DownloadQuality
+    ) async {
         let info = await Task.detached(priority: .utility) { () -> (size: Int64?, pageCount: Int, direction: ReadingDirection?)? in
             let size = (try? localURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
             // Cached open: the reader usually opens this book right after downloading.
@@ -632,6 +799,7 @@ public final class LibraryStore {
             if let size = info?.size { book.fileSizeBytes = size }
             if let count = info?.pageCount, count > 0 { book.totalPages = count }
             if book.preferredDirection == nil, let dir = info?.direction { book.preferredDirection = dir }
+            book.optimizedQuality = appliedQuality == .original ? nil : appliedQuality
         }) else { return }
         catalog.publish(result.impact)
         readingState.existingState(for: bookId)?.apply(result.book)

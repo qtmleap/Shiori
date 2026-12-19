@@ -272,32 +272,46 @@ public enum DownloadQuality: String, Codable, CaseIterable, Identifiable, Sendab
     case original
     case high
     case compact
+    case ultraCompact
 
     public var id: String { rawValue }
 
     public var label: String {
         switch self {
         case .original: return ShioriL10n.text("オリジナル")
-        case .high: return ShioriL10n.text("高画質（省容量）")
+        case .high: return ShioriL10n.text("高画質（端末に最適化）")
         case .compact: return ShioriL10n.text("軽量")
+        case .ultraCompact: return ShioriL10n.text("超軽量")
         }
     }
 
-    /// Maximum pixel dimension along the longest edge (0 means untouched original).
+    /// Monotonic compression tier used to avoid re-compressing a book at the same or looser quality.
+    public var compressionRank: Int {
+        switch self {
+        case .original: return 0
+        case .high: return 1
+        case .compact: return 2
+        case .ultraCompact: return 3
+        }
+    }
+
+    /// Fallback maximum pixel dimension along the longest edge when no display profile is supplied.
     public var maxPixelDimension: Int {
         switch self {
         case .original: return 0
-        case .high: return 2048
-        case .compact: return 1600
+        case .high: return 1920
+        case .compact: return 1440
+        case .ultraCompact: return 1280
         }
     }
 
-    /// HEIC lossy compression quality (`0.0...1.0`) for Apple Media Engine encoding.
+    /// HEIC lossy compression quality (`0.0...1.0`) tuned against real manga screentones & furigana.
     public var heicCompressionQuality: Double {
         switch self {
         case .original: return 1.0
-        case .high: return 0.80
-        case .compact: return 0.72
+        case .high: return 0.55
+        case .compact: return 0.45
+        case .ultraCompact: return 0.40
         }
     }
 
@@ -305,8 +319,9 @@ public enum DownloadQuality: String, Codable, CaseIterable, Identifiable, Sendab
     public var jpegCompressionQuality: Double {
         switch self {
         case .original: return 1.0
-        case .high: return 0.84
-        case .compact: return 0.78
+        case .high: return 0.80
+        case .compact: return 0.74
+        case .ultraCompact: return 0.68
         }
     }
 }

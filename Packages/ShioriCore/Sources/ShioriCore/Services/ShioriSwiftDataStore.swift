@@ -19,6 +19,7 @@ public final class CachedBookEntity {
     public var localFileName: String?
     public var fileExtension: String
     public var fileSizeBytes: Int64?
+    public var optimizedQualityRaw: String?
 
     public var currentPage: Int
     public var totalPages: Int
@@ -55,6 +56,7 @@ public final class CachedBookEntity {
         self.localFileName = item.localFileName
         self.fileExtension = item.fileExtension
         self.fileSizeBytes = item.fileSizeBytes
+        self.optimizedQualityRaw = item.optimizedQuality?.rawValue
         self.currentPage = item.currentPage
         self.totalPages = item.totalPages
         self.isCompleted = item.isCompleted
@@ -88,6 +90,7 @@ public final class CachedBookEntity {
         localFileName = item.localFileName
         fileExtension = item.fileExtension
         fileSizeBytes = item.fileSizeBytes
+        optimizedQualityRaw = item.optimizedQuality?.rawValue
         currentPage = item.currentPage
         totalPages = item.totalPages
         isCompleted = item.isCompleted
@@ -131,6 +134,7 @@ public final class CachedBookEntity {
             localFileName: localFileName,
             fileExtension: fileExtension,
             fileSizeBytes: fileSizeBytes,
+            optimizedQuality: optimizedQualityRaw.flatMap(DownloadQuality.init(rawValue:)),
             currentPage: currentPage,
             totalPages: totalPages,
             isCompleted: isCompleted,

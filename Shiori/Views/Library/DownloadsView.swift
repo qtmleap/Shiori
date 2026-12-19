@@ -47,7 +47,7 @@ struct DownloadsView: View {
                         .shioriCardRow(appearance)
                         .swipeActions {
                             Button(role: .destructive) {
-                                downloadManager.deleteDownloadedFile(for: libraryStore.live(book))
+                                libraryStore.deleteDownloadedFile(for: libraryStore.live(book))
                             } label: {
                                 Label("削除", systemImage: "trash")
                             }
@@ -81,7 +81,11 @@ private struct DownloadedBookRow: View {
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                    DownloadedBookDetails(fileSizeBytes: book.fileSizeBytes, reading: reading)
+                    DownloadedBookDetails(
+                        fileSizeBytes: book.fileSizeBytes,
+                        optimizedQuality: book.optimizedQuality,
+                        reading: reading
+                    )
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
@@ -94,6 +98,7 @@ private struct DownloadedBookRow: View {
 
 private struct DownloadedBookDetails: View {
     let fileSizeBytes: Int64?
+    let optimizedQuality: DownloadQuality?
     let reading: BookReadingState
 
     var body: some View {
@@ -102,6 +107,14 @@ private struct DownloadedBookDetails: View {
                 Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+            }
+            if optimizedQuality != nil && optimizedQuality != .original {
+                Text("最適化済み")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Color.secondary.opacity(0.14), in: Capsule())
             }
             if reading.totalPages > 0 {
                 Text("P.\(reading.currentPage + 1) / \(reading.totalPages)")

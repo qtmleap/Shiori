@@ -937,6 +937,12 @@ public enum EPUBParser {
         return cache
     }()
 
+    /// Evicts any cached open `EPUBDocument` for `url` (call after replacing an EPUB file in place).
+    public static func evictCachedDocument(for url: URL) {
+        let key = url.standardizedFileURL.path as NSString
+        documentCache.removeObject(forKey: key)
+    }
+
     private static let fastImgSrcRegex = try! NSRegularExpression(
         pattern: #"<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']"#,
         options: [.caseInsensitive]

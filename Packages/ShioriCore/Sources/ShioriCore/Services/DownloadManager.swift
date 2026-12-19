@@ -342,7 +342,9 @@ public final class DownloadManager: NSObject {
                 return
             }
 
-            // Re-encode EPUB images off the main thread using Apple's ImageIO media engine.
+            // Re-encode EPUB images off the main thread using Apple's ImageIO media engine,
+            // sizing each page to match this device's native display density.
+            let displayProfile = DeviceDisplayProfile.current()
             progress?.set(.downloading(progress: 0.85))
             let throttleKey = -abs(taskId + 1)
             let compressTask = Task { [weak self] in
@@ -354,6 +356,7 @@ public final class DownloadManager: NSObject {
                             inputURL: file.url,
                             outputURL: compressedURL,
                             quality: quality,
+                            displayProfile: displayProfile,
                             onProgress: { [weak self] p in
                                 guard let self else { return }
                                 let mapped = 0.85 + min(max(p, 0.0), 1.0) * 0.15

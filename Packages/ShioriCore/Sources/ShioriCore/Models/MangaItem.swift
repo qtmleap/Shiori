@@ -35,6 +35,8 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
     public var localFileName: String?
     public var fileExtension: String
     public var fileSizeBytes: Int64?
+    /// Optimization tier already applied to the local EPUB file (`nil` = original / unoptimized).
+    public var optimizedQuality: DownloadQuality?
 
     public var currentPage: Int
     public var totalPages: Int
@@ -73,6 +75,7 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         localFileName: String? = nil,
         fileExtension: String = "epub",
         fileSizeBytes: Int64? = nil,
+        optimizedQuality: DownloadQuality? = nil,
         currentPage: Int = 0,
         totalPages: Int = 0,
         isCompleted: Bool = false,
@@ -104,6 +107,7 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         self.localFileName = localFileName
         self.fileExtension = fileExtension
         self.fileSizeBytes = fileSizeBytes
+        self.optimizedQuality = optimizedQuality
         self.currentPage = currentPage
         self.totalPages = totalPages
         self.isCompleted = isCompleted
@@ -125,7 +129,7 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, title, seriesName, volumeNumber, author, overview, source
         case jellyfinItemId, jellyfinParentId, primaryImageTag, serverURL
-        case localFileName, fileExtension, fileSizeBytes
+        case localFileName, fileExtension, fileSizeBytes, optimizedQuality
         case currentPage, totalPages, isCompleted, isFavorite, lastReadDate, dateAdded
         case preferredDirection, singleCoverOverride, spreadShiftOverride
         case preferredSpreadMode, preferredVerticalMode, preferredMarginCrop
@@ -148,6 +152,7 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         localFileName = try c.decodeIfPresent(String.self, forKey: .localFileName)
         fileExtension = try c.decodeIfPresent(String.self, forKey: .fileExtension) ?? "epub"
         fileSizeBytes = try c.decodeIfPresent(Int64.self, forKey: .fileSizeBytes)
+        optimizedQuality = try c.decodeIfPresent(DownloadQuality.self, forKey: .optimizedQuality)
         currentPage = try c.decodeIfPresent(Int.self, forKey: .currentPage) ?? 0
         totalPages = try c.decodeIfPresent(Int.self, forKey: .totalPages) ?? 0
         isCompleted = try c.decodeIfPresent(Bool.self, forKey: .isCompleted) ?? false
@@ -164,6 +169,16 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
         genres = try c.decodeIfPresent([String].self, forKey: .genres) ?? []
         publicationYear = try c.decodeIfPresent(Int.self, forKey: .publicationYear)
+    }
+
+    /// `true` when this book's local file has already been optimized (HEIC/resized).
+    public var isOptimized: Bool {
+        (optimizedQuality?.compressionRank ?? 0) > 0
+    }
+
+    /// `true` when optimizing this book at `target` would apply a strictly stronger compression tier.
+    public func needsOptimization(for target: DownloadQuality) -> Bool {
+        target != .original && (optimizedQuality?.compressionRank ?? 0) < target.compressionRank
     }
 
     public var progress: Double {

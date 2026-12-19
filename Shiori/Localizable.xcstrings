@@ -2692,6 +2692,246 @@
           }
         }
       }
+    },
+    "ダウンロード時の画質": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download Quality"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロード時の画質"
+          }
+        }
+      }
+    },
+    "高画質（端末に最適化）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High (Fit Display)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高画質（端末に最適化）"
+          }
+        }
+      }
+    },
+    "超軽量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultra Compact"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超軽量"
+          }
+        }
+      }
+    },
+    "保存済みを最適化": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimize Downloaded Books"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存済みを最適化"
+          }
+        }
+      }
+    },
+    "最適化を中止": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel Optimization"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最適化を中止"
+          }
+        }
+      }
+    },
+    "対象なし": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対象なし"
+          }
+        }
+      }
+    },
+    "未最適化 %lld 冊": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld unoptimized"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未最適化 %lld 冊"
+          }
+        }
+      }
+    },
+    "最適化済み": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimized"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最適化済み"
+          }
+        }
+      }
+    },
+    "端末の画面解像度に合わせて画像を HEIC 最適化し、保存容量を大幅に節約します。変換済みの書籍は自動的にスキップされます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimizes images to HEIC matched to your display resolution to save storage. Already optimized books are skipped automatically."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端末の画面解像度に合わせて画像を HEIC 最適化し、保存容量を大幅に節約します。変換済みの書籍は自動的にスキップされます。"
+          }
+        }
+      }
+    },
+    "%@（%lld 冊）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (%lld books)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（%lld 冊）"
+          }
+        }
+      }
+    },
+    "まだこの画質で最適化されていない保存済み書籍を端末解像度に合わせて変換します。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Converts downloaded books not yet optimized at this level to match your display resolution."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まだこの画質で最適化されていない保存済み書籍を端末解像度に合わせて変換します。"
+          }
+        }
+      }
+    },
+    "最適化を中止しました（%lld 冊完了）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimization cancelled (%lld completed)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最適化を中止しました（%lld 冊完了）"
+          }
+        }
+      }
+    },
+    "すべての保存済み書籍は最適化済みです": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All downloaded books are already optimized"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべての保存済み書籍は最適化済みです"
+          }
+        }
+      }
+    },
+    "%lld 冊を最適化しました（%@ 節約）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimized %lld books (saved %@)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 冊を最適化しました（%@ 節約）"
+          }
+        }
+      }
+    },
+    "%lld 冊を最適化済みとして記録しました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marked %lld books as optimized"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 冊を最適化済みとして記録しました"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

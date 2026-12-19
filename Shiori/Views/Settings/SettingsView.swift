@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var showingConnectionSheet = false
     @State private var showingSignOutConfirm = false
     @State private var showingClearCacheConfirm = false
+    @State private var showingOptimizePicker = false
     @State private var toastMessage: String?
     @State private var toastIsError = false
     @State private var toastDismissTask: Task<Void, Never>?
@@ -221,11 +222,49 @@ struct SettingsView: View {
 
                 // 5. Storage & Cache
                 Section {
-                    Picker("ダウンロード画質", selection: $settingsStore.settings.downloadQuality) {
+                    Picker("ダウンロード時の画質", selection: $settingsStore.settings.downloadQuality) {
                         ForEach(DownloadQuality.allCases) { quality in
                             Text(quality.label).tag(quality)
                         }
                     }
+                    .shioriCardRow(appearance)
+
+                    Button {
+                        if libraryStore.isOptimizingDownloads {
+                            libraryStore.cancelDownloadOptimization()
+                        } else {
+                            showingOptimizePicker = true
+                        }
+                    } label: {
+                        HStack {
+                            settingsLabel(
+                                libraryStore.isOptimizingDownloads ? "最適化を中止" : "保存済みを最適化",
+                                systemImage: "sparkles"
+                            )
+                            Spacer()
+                            if libraryStore.isOptimizingDownloads {
+                                HStack(spacing: 8) {
+                                    Text("\(libraryStore.optimizationCompletedCount) / \(libraryStore.optimizationTotalCount)")
+                                        .font(.subheadline.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                    ProgressView()
+                                }
+                            } else {
+                                let unoptimized = libraryStore.unoptimizedDownloadedBookCount
+                                if downloadManager.downloadedBytes == 0 {
+                                    Text("対象なし")
+                                        .foregroundStyle(.secondary)
+                                } else if unoptimized > 0 {
+                                    Text("未最適化 \(unoptimized) 冊")
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    Text("最適化済み")
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .disabled(!libraryStore.isOptimizingDownloads && downloadManager.downloadedBytes == 0)
                     .shioriCardRow(appearance)
 
                     NavigationLink {
@@ -250,7 +289,7 @@ struct SettingsView: View {
                 } header: {
                     Text("ストレージ")
                 } footer: {
-                    Text("「高画質（省容量）」または「軽量」を選ぶと、ダウンロード時に画像を最適化（HEIC）して保存容量を大幅に節約します。")
+                    Text("端末の画面解像度に合わせて画像を HEIC 最適化し、保存容量を大幅に節約します。変換済みの書籍は自動的にスキップされます。")
                 }
 
                 if jellyfinClient.session != nil {
@@ -317,6 +356,18 @@ struct SettingsView: View {
                 }
                 Button("キャンセル", role: .cancel) {}
             }
+            .confirmationDialog("保存済みを最適化", isPresented: $showingOptimizePicker, titleVisibility: .visible) {
+                ForEach([DownloadQuality.high, .compact, .ultraCompact]) { quality in
+                    let count = libraryStore.optimizableBookCount(for: quality)
+                    Button("\(quality.label)（\(count) 冊）") {
+                        runBatchOptimization(quality: quality)
+                    }
+                    .disabled(count == 0)
+                }
+                Button("キャンセル", role: .cancel) {}
+            } message: {
+                Text("まだこの画質で最適化されていない保存済み書籍を端末解像度に合わせて変換します。")
+            }
             .confirmationDialog("キャッシュを削除しますか？", isPresented: $showingClearCacheConfirm, titleVisibility: .visible) {
                 Button("キャッシュを削除", role: .destructive) {
                     CoverImageCache.shared.clearAll()
@@ -326,6 +377,22 @@ struct SettingsView: View {
                     showToast(String(localized: "キャッシュを削除しました"))
                 }
                 Button("キャンセル", role: .cancel) {}
+            }
+        }
+    }
+
+    private func runBatchOptimization(quality: DownloadQuality) {
+        Task {
+            let summary = await libraryStore.optimizeDownloadedBooks(quality: quality)
+            if summary.wasCancelled {
+                showToast(String(localized: "最適化を中止しました（\(summary.optimizedCount) 冊完了）"))
+            } else if summary.optimizedCount == 0 {
+                showToast(String(localized: "すべての保存済み書籍は最適化済みです"))
+            } else if summary.savedBytes > 0 {
+                let savedText = Self.byteFormatter.string(fromByteCount: summary.savedBytes)
+                showToast(String(localized: "\(summary.optimizedCount) 冊を最適化しました（\(savedText) 節約）"))
+            } else {
+                showToast(String(localized: "\(summary.optimizedCount) 冊を最適化済みとして記録しました"))
             }
         }
     }

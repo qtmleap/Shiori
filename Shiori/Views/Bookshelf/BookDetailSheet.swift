@@ -141,7 +141,7 @@ struct BookDetailSheet: View {
                 Section("管理") {
                     if isDownloaded && liveBook.source == .jellyfin {
                         Button(role: .destructive) {
-                            downloadManager.deleteDownloadedFile(for: libraryStore.live(book))
+                            libraryStore.deleteDownloadedFile(for: libraryStore.live(book))
                         } label: {
                             Label("キャッシュ削除", systemImage: "trash")
                         }
