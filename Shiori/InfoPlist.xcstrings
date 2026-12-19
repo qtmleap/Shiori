@@ -9,6 +9,12 @@
             "state": "translated",
             "value": "Used to unlock your Shiori bookshelf with Face ID."
           }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shiori の本棚を Face ID でロック解除するために使用します。"
+          }
         }
       }
     },
@@ -19,6 +25,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Used to connect to your Jellyfin server on the local network and sync your book library."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルネットワーク上の Jellyfin サーバーに接続し、電子書籍ライブラリを同期するために使用します。"
           }
         }
       }
