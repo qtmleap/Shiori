@@ -3081,6 +3081,70 @@
           }
         }
       }
+    },
+    "元の解像度を維持したまま画像を HEIC 圧縮し、保存容量を大幅に節約します。変換済みの書籍は自動的にスキップされます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compresses images to HEIC at original resolution to save storage. Already optimized books are skipped automatically."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "元の解像度を維持したまま画像を HEIC 圧縮し、保存容量を大幅に節約します。変換済みの書籍は自動的にスキップされます。"
+          }
+        }
+      }
+    },
+    "元の解像度を維持したまま、まだこの画質で最適化されていない保存済み書籍を HEIC 圧縮します。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compresses downloaded books to HEIC at original resolution if not yet optimized at this level."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "元の解像度を維持したまま、まだこの画質で最適化されていない保存済み書籍を HEIC 圧縮します。"
+          }
+        }
+      }
+    },
+    "「高画質」は元解像度のまま、「軽量」「超軽量」は端末解像度 100% に合わせて HEIC 圧縮します。変換済みの書籍は自動的にスキップされます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High keeps original resolution; Compact and Ultra Compact fit 100% display resolution using HEIC. Already optimized books are skipped."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「高画質」は元解像度のまま、「軽量」「超軽量」は端末解像度 100% に合わせて HEIC 圧縮します。変換済みの書籍は自動的にスキップされます。"
+          }
+        }
+      }
+    },
+    "まだこの画質で最適化されていない保存済み書籍を HEIC 圧縮します（高画質は元解像度維持、軽量・超軽量は端末解像度 100%）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compresses downloaded books to HEIC (High keeps original resolution; Compact & Ultra Compact fit 100% display resolution)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まだこの画質で最適化されていない保存済み書籍を HEIC 圧縮します（高画質は元解像度維持、軽量・超軽量は端末解像度 100%）。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

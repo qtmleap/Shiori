@@ -298,7 +298,7 @@ struct SettingsView: View {
                 } header: {
                     Text("ストレージ")
                 } footer: {
-                    Text("端末の画面解像度に合わせて画像を HEIC 最適化し、保存容量を大幅に節約します。変換済みの書籍は自動的にスキップされます。")
+                    Text("「高画質」は元解像度のまま、「軽量」「超軽量」は端末解像度 100% に合わせて HEIC 圧縮します。変換済みの書籍は自動的にスキップされます。")
                 }
 
                 if jellyfinClient.session != nil {
@@ -380,7 +380,7 @@ struct SettingsView: View {
                 }
                 Button("キャンセル", role: .cancel) {}
             } message: {
-                Text("まだこの画質で最適化されていない保存済み書籍を端末解像度に合わせて変換します。")
+                Text("まだこの画質で最適化されていない保存済み書籍を HEIC 圧縮します（高画質は元解像度維持、軽量・超軽量は端末解像度 100%）。")
             }
             .confirmationDialog("キャッシュを削除しますか？", isPresented: $showingClearCacheConfirm, titleVisibility: .visible) {
                 Button("キャッシュを削除", role: .destructive) {

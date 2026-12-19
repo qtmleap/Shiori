@@ -305,13 +305,22 @@ public enum DownloadQuality: String, Codable, CaseIterable, Identifiable, Sendab
         }
     }
 
-    /// HEIC lossy compression quality (`0.0...1.0`) tuned against real manga screentones & furigana.
+    /// HEIC lossy compression quality (`0.0...1.0`) for monochrome/general manga pages
+    /// while preserving original pixel resolution (zero downscaling / zero moiré).
     public var heicCompressionQuality: Double {
         switch self {
         case .original: return 1.0
         case .high: return 0.55
         case .compact: return 0.45
-        case .ultraCompact: return 0.40
+        case .ultraCompact: return 0.35
+        }
+    }
+
+    /// Minimum HEIC quality preserved for color pages (covers / opening color spreads).
+    public var colorPageHEICQuality: Double {
+        switch self {
+        case .original: return 1.0
+        case .high, .compact, .ultraCompact: return max(heicCompressionQuality, 0.70)
         }
     }
 
@@ -320,8 +329,8 @@ public enum DownloadQuality: String, Codable, CaseIterable, Identifiable, Sendab
         switch self {
         case .original: return 1.0
         case .high: return 0.80
-        case .compact: return 0.74
-        case .ultraCompact: return 0.68
+        case .compact: return 0.72
+        case .ultraCompact: return 0.62
         }
     }
 }
