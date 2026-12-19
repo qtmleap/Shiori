@@ -2714,7 +2714,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "High (Fit Display)"
+            "value": "High (Auto)"
           }
         },
         "ja": {
@@ -2746,7 +2746,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Optimize Downloaded Books"
+            "value": "Optimize Storage"
           }
         },
         "ja": {
@@ -2762,7 +2762,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cancel Optimization"
+            "value": "Stop Optimizing"
           }
         },
         "ja": {
@@ -2794,7 +2794,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld unoptimized"
+            "value": "%lld pending"
           }
         },
         "ja": {
@@ -2929,6 +2929,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 冊を最適化済みとして記録しました"
+          }
+        }
+      }
+    },
+    "高画質": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高画質"
           }
         }
       }

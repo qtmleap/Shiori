@@ -222,10 +222,12 @@ struct SettingsView: View {
 
                 // 5. Storage & Cache
                 Section {
-                    Picker("ダウンロード時の画質", selection: $settingsStore.settings.downloadQuality) {
+                    Picker(selection: $settingsStore.settings.downloadQuality) {
                         ForEach(DownloadQuality.allCases) { quality in
                             Text(quality.label).tag(quality)
                         }
+                    } label: {
+                        settingsLabel("ダウンロード時の画質", systemImage: "photo.stack")
                     }
                     .shioriCardRow(appearance)
 
@@ -236,12 +238,14 @@ struct SettingsView: View {
                             showingOptimizePicker = true
                         }
                     } label: {
-                        HStack {
+                        HStack(spacing: 8) {
                             settingsLabel(
                                 libraryStore.isOptimizingDownloads ? "最適化を中止" : "保存済みを最適化",
                                 systemImage: "sparkles"
                             )
-                            Spacer()
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                            Spacer(minLength: 8)
                             if libraryStore.isOptimizingDownloads {
                                 HStack(spacing: 8) {
                                     Text("\(libraryStore.optimizationCompletedCount) / \(libraryStore.optimizationTotalCount)")
@@ -254,12 +258,15 @@ struct SettingsView: View {
                                 if downloadManager.downloadedBytes == 0 {
                                     Text("対象なし")
                                         .foregroundStyle(.secondary)
+                                        .lineLimit(1)
                                 } else if unoptimized > 0 {
                                     Text("未最適化 \(unoptimized) 冊")
                                         .foregroundStyle(.secondary)
+                                        .lineLimit(1)
                                 } else {
                                     Text("最適化済み")
                                         .foregroundStyle(.secondary)
+                                        .lineLimit(1)
                                 }
                             }
                         }
@@ -359,7 +366,7 @@ struct SettingsView: View {
             .confirmationDialog("保存済みを最適化", isPresented: $showingOptimizePicker, titleVisibility: .visible) {
                 ForEach([DownloadQuality.high, .compact, .ultraCompact]) { quality in
                     let count = libraryStore.optimizableBookCount(for: quality)
-                    Button("\(quality.label)（\(count) 冊）") {
+                    Button(quality.label) {
                         runBatchOptimization(quality: quality)
                     }
                     .disabled(count == 0)

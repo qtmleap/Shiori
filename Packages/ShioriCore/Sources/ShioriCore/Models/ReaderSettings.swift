@@ -279,7 +279,7 @@ public enum DownloadQuality: String, Codable, CaseIterable, Identifiable, Sendab
     public var label: String {
         switch self {
         case .original: return ShioriL10n.text("オリジナル")
-        case .high: return ShioriL10n.text("高画質（端末に最適化）")
+        case .high: return ShioriL10n.text("高画質")
         case .compact: return ShioriL10n.text("軽量")
         case .ultraCompact: return ShioriL10n.text("超軽量")
         }
