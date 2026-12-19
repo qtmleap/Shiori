@@ -502,11 +502,19 @@ private struct OptimizationProgressSheet: View {
                             Text("\(formatBytes(orig)) → \(formatBytes(after))")
                                 .font(.subheadline.monospacedDigit())
                                 .foregroundStyle(.secondary)
-                            Spacer()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            Spacer(minLength: 8)
                             if let pct = overallSavedPercent {
-                                Text("-\(pct)%（\(formatBytes(saved)) 節約）")
+                                Text("-\(pct)% · \(formatBytes(saved))")
                                     .font(.subheadline.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(.green)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                    .layoutPriority(1)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 2)
+                                    .background(Color.green.opacity(0.14), in: Capsule())
                             }
                         }
                     } else if isRunning {
@@ -610,11 +618,15 @@ private struct OptimizationBookRow: View {
                         Text("\(formatBytes(orig)) → \(formatBytes(opt))")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
-                        Spacer()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Spacer(minLength: 6)
                         if let pct = item.savedPercent {
                             Text("-\(Int(pct.rounded()))%")
                                 .font(.caption.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(.green)
+                                .lineLimit(1)
+                                .fixedSize()
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
                                 .background(Color.green.opacity(0.14), in: Capsule())
