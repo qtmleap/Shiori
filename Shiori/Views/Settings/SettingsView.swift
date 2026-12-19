@@ -17,6 +17,7 @@ struct SettingsView: View {
     @State private var showingSignOutConfirm = false
     @State private var showingClearCacheConfirm = false
     @State private var showingOptimizePicker = false
+    @State private var showingOptimizationSheet = false
     @State private var toastMessage: String?
     @State private var toastIsError = false
     @State private var toastDismissTask: Task<Void, Never>?
@@ -233,14 +234,14 @@ struct SettingsView: View {
 
                     Button {
                         if libraryStore.isOptimizingDownloads {
-                            libraryStore.cancelDownloadOptimization()
+                            showingOptimizationSheet = true
                         } else {
                             showingOptimizePicker = true
                         }
                     } label: {
                         HStack(spacing: 8) {
                             settingsLabel(
-                                libraryStore.isOptimizingDownloads ? "最適化を中止" : "保存済みを最適化",
+                                libraryStore.isOptimizingDownloads ? "最適化中..." : "保存済みを最適化",
                                 systemImage: "sparkles"
                             )
                             .lineLimit(1)
@@ -249,8 +250,9 @@ struct SettingsView: View {
                             if libraryStore.isOptimizingDownloads {
                                 HStack(spacing: 8) {
                                     Text("\(libraryStore.optimizationCompletedCount) / \(libraryStore.optimizationTotalCount)")
-                                        .font(.subheadline.monospacedDigit())
+                                        .monospacedDigit()
                                         .foregroundStyle(.secondary)
+                                        .lineLimit(1)
                                     ProgressView()
                                 }
                             } else {
@@ -357,6 +359,11 @@ struct SettingsView: View {
             .sheet(isPresented: $showingConnectionSheet) {
                 ServerConnectionView()
             }
+            .sheet(isPresented: $showingOptimizationSheet) {
+                OptimizationProgressSheet(appearance: appearance)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
             .confirmationDialog("ログアウトしますか？", isPresented: $showingSignOutConfirm, titleVisibility: .visible) {
                 Button("ログアウト", role: .destructive) {
                     jellyfinClient.signOut()
@@ -389,8 +396,10 @@ struct SettingsView: View {
     }
 
     private func runBatchOptimization(quality: DownloadQuality) {
+        showingOptimizationSheet = true
         Task {
             let summary = await libraryStore.optimizeDownloadedBooks(quality: quality)
+            guard !showingOptimizationSheet else { return }
             if summary.wasCancelled {
                 showToast(String(localized: "最適化を中止しました（\(summary.optimizedCount) 冊完了）"))
             } else if summary.optimizedCount == 0 {
@@ -419,6 +428,236 @@ struct SettingsView: View {
                     toastMessage = nil
                 }
             }
+        }
+    }
+}
+
+private struct OptimizationProgressSheet: View {
+    let appearance: ShelfAppearance
+
+    @Environment(LibraryStore.self) private var libraryStore
+    @Environment(\.dismiss) private var dismiss
+
+    private static let byteFormatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowsNonnumericFormatting = false
+        return formatter
+    }()
+
+    private func formatBytes(_ bytes: Int64) -> String {
+        Self.byteFormatter.string(fromByteCount: max(0, bytes))
+    }
+
+    private var activeBookId: String? {
+        libraryStore.optimizationItems.first { item in
+            if case .processing = item.status { return true }
+            return false
+        }?.id
+    }
+
+    private var overallSavedPercent: Int? {
+        let orig = libraryStore.optimizationTotalOriginalBytes
+        let saved = libraryStore.optimizationTotalSavedBytes
+        guard orig > 0, saved > 0 else { return nil }
+        return Int((Double(saved) / Double(orig) * 100.0).rounded())
+    }
+
+    var body: some View {
+        let isRunning = libraryStore.isOptimizingDownloads
+        let completed = libraryStore.optimizationCompletedCount
+        let total = libraryStore.optimizationTotalCount
+        let fraction = libraryStore.optimizationOverallFraction
+
+        NavigationStack {
+            VStack(spacing: 0) {
+                // Top overall summary card
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline) {
+                        if let quality = libraryStore.activeOptimizationQuality {
+                            Text(quality.label)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        }
+                        Spacer()
+                        Text("\(completed) / \(total)")
+                            .font(.title3.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.primary)
+                        Text("(\(Int((fraction * 100).rounded()))%)")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+
+                    ProgressView(value: fraction)
+                        .tint(Color.accentColor)
+
+                    if libraryStore.optimizationTotalOriginalBytes > 0 {
+                        let orig = libraryStore.optimizationTotalOriginalBytes
+                        let saved = libraryStore.optimizationTotalSavedBytes
+                        let after = max(0, orig - saved)
+                        HStack(spacing: 8) {
+                            Text("\(formatBytes(orig)) → \(formatBytes(after))")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if let pct = overallSavedPercent {
+                                Text("-\(pct)%（\(formatBytes(saved)) 節約）")
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(.green)
+                            }
+                        }
+                    } else if isRunning {
+                        Text("画像を最適化しています...")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(16)
+                .background(ShioriPalette(appearance: appearance).surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+
+                // Per-book list
+                ScrollViewReader { proxy in
+                    List {
+                        ForEach(libraryStore.optimizationItems) { item in
+                            OptimizationBookRow(item: item, appearance: appearance, formatBytes: formatBytes)
+                                .id(item.id)
+                                .shioriCardRow(appearance)
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                    .scrollContentBackground(.hidden)
+                    .onChange(of: activeBookId) { _, newId in
+                        guard let newId else { return }
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            proxy.scrollTo(newId, anchor: .center)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(isRunning ? "最適化中" : "最適化完了")
+            .navigationBarTitleDisplayMode(.inline)
+            .shioriScreenStyle(appearance)
+            .toolbar {
+                if isRunning {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("中止", role: .destructive) {
+                            libraryStore.cancelDownloadOptimization()
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("閉じる") {
+                            dismiss()
+                        }
+                    }
+                } else {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("完了") {
+                            dismiss()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct OptimizationBookRow: View {
+    let item: LibraryStore.BookOptimizationItem
+    let appearance: ShelfAppearance
+    let formatBytes: (Int64) -> String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            statusIcon
+                .frame(width: 24, height: 24)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(item.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                switch item.status {
+                case .pending:
+                    HStack(spacing: 6) {
+                        if item.originalBytes > 0 {
+                            Text(formatBytes(item.originalBytes))
+                                .monospacedDigit()
+                        }
+                        Text("待機中")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                case .processing(let progress):
+                    HStack(spacing: 8) {
+                        ProgressView(value: progress)
+                            .tint(Color.accentColor)
+                        Text("\(Int((progress * 100).rounded()))%")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 36, alignment: .trailing)
+                    }
+
+                case .completed(let orig, let opt):
+                    HStack(spacing: 6) {
+                        Text("\(formatBytes(orig)) → \(formatBytes(opt))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if let pct = item.savedPercent {
+                            Text("-\(Int(pct.rounded()))%")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.green)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color.green.opacity(0.14), in: Capsule())
+                        }
+                    }
+
+                case .unchanged(let bytes):
+                    Text("\(formatBytes(bytes))・変更なし")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+
+                case .failed:
+                    Text("失敗（元ファイルを維持）")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private var statusIcon: some View {
+        switch item.status {
+        case .pending:
+            Image(systemName: "circle")
+                .font(.system(size: 16))
+                .foregroundStyle(.tertiary)
+        case .processing:
+            ProgressView()
+                .controlSize(.small)
+        case .completed:
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(.green)
+        case .unchanged:
+            Image(systemName: "checkmark.circle")
+                .font(.system(size: 18))
+                .foregroundStyle(.secondary)
+        case .failed:
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 17))
+                .foregroundStyle(.orange)
         }
     }
 }
