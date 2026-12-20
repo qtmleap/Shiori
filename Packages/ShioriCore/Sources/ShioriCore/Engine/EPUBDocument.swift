@@ -1,0 +1,330 @@
+import Foundation
+import ImageIO
+import UIKit
+import ZIPFoundation
+import os
+
+// MARK: - Document
+
+/// Loaded EPUB (or CBZ/ZIP fallback) document backed by MIT-licensed `ZIPFoundation` and `SwiftSoup`.
+///
+/// Thread-safety model: all stored properties are immutable after `init` except the lock-protected
+/// caches (`NSCache`, `wideState`, `aspectState`, `prefetchGeneration`, `loaderBox`). ZIP file handles are
+/// only touched through `ArchivePool`, which hands each `Archive` to exactly one caller at a time.
+public final class EPUBDocument: @unchecked Sendable {
+    public let url: URL
+    public let metadata: EPUBMetadata
+    public let pages: [EPUBPage]
+    public let toc: [EPUBTOCEntry]
+    /// Index of the page whose image is the book cover (when the cover is part of the spine).
+    public let coverPageIndex: Int?
+    private let sortedTOC: [EPUBTOCEntry]
+
+    private let pool: ArchivePool
+    private let entryLookup: [String: Entry]
+    let fingerprint: EPUBFileFingerprint?
+
+    private let imageCache = NSCache<NSNumber, CachedImage>()
+    private let hiResCache = NSCache<NSNumber, CachedImage>()
+    private let thumbnailCache = NSCache<NSNumber, CachedImage>()
+
+    let wideState = OSAllocatedUnfairLock(initialState: WideState())
+    let aspectState = OSAllocatedUnfairLock(initialState: [Int: CGFloat]())
+    private let prefetchGeneration = OSAllocatedUnfairLock<UInt64>(initialState: 0)
+    private let loaderBox = OSAllocatedUnfairLock<PageImageLoader?>(initialState: nil)
+
+    /// Pages wider than `height * threshold` are treated as single-page spreads (見開き).
+    public static let wideAspectThreshold: CGFloat = 1.15
+
+    private static let extractBufferSize = 262_144
+    static let headerReadSteps = [65_536, 524_288]
+    private static let defaultMaxPixelStore = OSAllocatedUnfairLock<CGFloat>(initialState: 2600)
+
+    /// Default longest-side pixel limit for page bitmaps. `PageCurlContainer` sets this from the screen's native
+    /// resolution when the reader appears; use `loadPageImage(at:maxPixelDimension:)` with a larger value for zoom.
+    public static var defaultPageMaxPixelDimension: CGFloat {
+        get { defaultMaxPixelStore.withLock { $0 } }
+        set { defaultMaxPixelStore.withLock { $0 = min(max(newValue, 1200), 4096) } }
+    }
+
+    init(
+        url: URL,
+        archive: Archive,
+        entryLookup: [String: Entry],
+        metadata: EPUBMetadata,
+        pages: [EPUBPage],
+        toc: [EPUBTOCEntry],
+        coverPageIndex: Int? = nil,
+        fingerprint: EPUBFileFingerprint? = nil,
+        wideIndices: Set<Int>? = nil,
+        aspectRatios: [Int: CGFloat] = [:]
+    ) {
+        self.url = url
+        self.pool = ArchivePool(url: url, primary: archive)
+        self.entryLookup = entryLookup
+        self.metadata = metadata
+        self.pages = pages
+        self.toc = toc
+        self.coverPageIndex = coverPageIndex
+        self.fingerprint = fingerprint
+        self.sortedTOC = toc.sorted(by: { $0.pageIndex < $1.pageIndex })
+        self.wideState.withLock {
+            if let wideIndices {
+                $0.indices = wideIndices
+                $0.isComplete = true
+            }
+        }
+        self.aspectState.withLock { $0 = aspectRatios }
+
+        imageCache.countLimit = 16
+        imageCache.totalCostLimit = 192 * 1024 * 1024
+        hiResCache.countLimit = 2
+        hiResCache.totalCostLimit = 128 * 1024 * 1024
+        thumbnailCache.countLimit = 90
+        thumbnailCache.totalCostLimit = 32 * 1024 * 1024
+    }
+
+    deinit {
+        let box = loaderBox.withLock { $0 }
+        if let box {
+            Task.detached { await box.cancelAll() }
+        }
+    }
+
+    public var pageCount: Int { pages.count }
+
+    public var isImageBasedManga: Bool {
+        pages.contains {
+            if case .image = $0.content { return true }
+            return false
+        }
+    }
+
+    private var loader: PageImageLoader {
+        loaderBox.withLock { box in
+            if let box { return box }
+            let created = PageImageLoader(document: self)
+            box = created
+            return created
+        }
+    }
+
+    // MARK: Extraction
+
+    private func lookupEntry(_ archivePath: String) -> Entry? {
+        let normalized = EPUBParser.normalizePath(archivePath)
+        return entryLookup[normalized] ?? entryLookup[normalized.lowercased()]
+    }
+
+    private func extractData(at archivePath: String, isForeground: Bool) -> Data? {
+        guard let entry = lookupEntry(archivePath) else { return nil }
+        return pool.withArchive(isForeground: isForeground) { archive in
+            var output = Data()
+            output.reserveCapacity(min(Int(clamping: entry.uncompressedSize), 64 << 20))
+            do {
+                _ = try archive.extract(entry, bufferSize: Self.extractBufferSize, skipCRC32: true) { chunk in
+                    output.append(chunk)
+                }
+                return output
+            } catch {
+                return nil
+            }
+        }
+    }
+
+    /// Reads only the first `limit` bytes of an entry (enough for image headers) and aborts extraction early.
+    func extractPrefix(at archivePath: String, limit: Int, isForeground: Bool) -> (data: Data, isComplete: Bool)? {
+        guard let entry = lookupEntry(archivePath) else { return nil }
+        return pool.withArchive(isForeground: isForeground) { archive in
+            var output = Data()
+            output.reserveCapacity(limit)
+            do {
+                _ = try archive.extract(entry, bufferSize: 65_536, skipCRC32: true) { chunk in
+                    output.append(chunk)
+                    if output.count >= limit { throw PrefixReadComplete() }
+                }
+                return (output, true)
+            } catch is PrefixReadComplete {
+                return (output, output.count >= Int(clamping: entry.uncompressedSize))
+            } catch {
+                return nil
+            }
+        }
+    }
+
+    // MARK: Cover
+
+    public func coverImage() -> UIImage? {
+        if let coverPath = metadata.coverImagePath,
+           let data = extractData(at: coverPath, isForeground: true),
+           let decoded = Self.decodeImage(from: data, maxPixelDimension: Self.defaultPageMaxPixelDimension) {
+            return decoded.image
+        }
+        return pageImage(at: 0)
+    }
+
+    // MARK: Page images
+
+    private func cache(for tier: LoadKey.Tier) -> NSCache<NSNumber, CachedImage> {
+        switch tier {
+        case .page: return imageCache
+        case .hiRes: return hiResCache
+        case .thumbnail: return thumbnailCache
+        }
+    }
+
+    private func cachedImage(for key: LoadKey) -> UIImage? {
+        guard let hit = cache(for: key.tier).object(forKey: NSNumber(value: key.index)),
+              hit.requestedMaxPixel >= key.maxPixel else { return nil }
+        return hit.image
+    }
+
+    private func pageKey(index: Int, maxPixelDimension: CGFloat) -> LoadKey {
+        let base = Int(Self.defaultPageMaxPixelDimension.rounded(.up))
+        let wanted = Int(max(maxPixelDimension, 1).rounded(.up))
+        if wanted <= base {
+            return LoadKey(index: index, maxPixel: base, tier: .page)
+        }
+        let rounded = min(((wanted + 255) / 256) * 256, 4096)
+        return LoadKey(index: index, maxPixel: rounded, tier: .hiRes)
+    }
+
+    /// Synchronous cache probe (default resolution tier only). Safe on the main thread.
+    public func cachedPageImage(at index: Int) -> UIImage? {
+        guard pages.indices.contains(index) else { return nil }
+        return imageCache.object(forKey: NSNumber(value: index))?.image
+    }
+
+    /// Cached image at the highest resolution currently available (zoom tier preferred).
+    public func cachedBestPageImage(at index: Int) -> UIImage? {
+        guard pages.indices.contains(index) else { return nil }
+        return hiResCache.object(forKey: NSNumber(value: index))?.image
+            ?? imageCache.object(forKey: NSNumber(value: index))?.image
+    }
+
+    /// Decodes a page downsampled to `maxPixelDimension` (longest side, in pixels) off the caller's thread.
+    /// Concurrent requests for the same page/size share one decode. `isForeground` requests (the visible page)
+    /// are served ahead of prefetch and thumbnail work.
+    public func loadPageImage(
+        at index: Int,
+        maxPixelDimension: CGFloat = EPUBDocument.defaultPageMaxPixelDimension,
+        isForeground: Bool = true
+    ) async -> UIImage? {
+        guard pages.indices.contains(index), case .image = pages[index].content else { return nil }
+        let key = pageKey(index: index, maxPixelDimension: maxPixelDimension)
+        if let hit = cachedImage(for: key) { return hit }
+        return await loader.load(key, isForeground: isForeground)
+    }
+
+    /// Asynchronous thumbnail decode (never competes with foreground page loads).
+    public func loadThumbnail(at index: Int, maxDimension: CGFloat = 240) async -> UIImage? {
+        guard pages.indices.contains(index), case .image = pages[index].content else { return nil }
+        let key = LoadKey(index: index, maxPixel: Int(max(maxDimension, 1).rounded(.up)), tier: .thumbnail)
+        if let hit = cachedImage(for: key) { return hit }
+        return await loader.load(key, isForeground: false)
+    }
+
+    public func prefetchPages(around index: Int, radius: Int = 2) {
+        let lower = max(0, index - 1)
+        let upper = min(pages.count - 1, index + radius)
+        guard lower <= upper else {
+            prefetchPages([])
+            return
+        }
+        var ordered: [Int] = []
+        if index + 1 <= upper { ordered.append(contentsOf: (index + 1)...upper) }
+        ordered.append(contentsOf: (lower...min(index, upper)).reversed())
+        prefetchPages(ordered)
+    }
+
+    /// Replaces the prefetch plan with `indices` (highest priority first). Anything previously queued or decoding
+    /// in the background that is not listed again is cancelled immediately.
+    public func prefetchPages(_ indices: [Int]) {
+        let generation = prefetchGeneration.withLock { value -> UInt64 in
+            value &+= 1
+            return value
+        }
+        var seen = Set<Int>()
+        let keys: [LoadKey] = indices.compactMap { index in
+            guard pages.indices.contains(index),
+                  case .image = pages[index].content,
+                  seen.insert(index).inserted else { return nil }
+            let key = pageKey(index: index, maxPixelDimension: Self.defaultPageMaxPixelDimension)
+            return cachedImage(for: key) == nil ? key : nil
+        }
+        let loader = self.loader
+        Task.detached(priority: .utility) {
+            await loader.prefetch(keys: keys, generation: generation)
+        }
+    }
+
+    public func cancelPrefetch() {
+        prefetchPages([])
+    }
+
+    /// Drops decoded bitmaps and cancels pending work. Call when the reader closes or on memory pressure.
+    public func clearImageCaches() {
+        let box = loaderBox.withLock { $0 }
+        if let box {
+            Task.detached { await box.cancelAll() }
+        }
+        imageCache.removeAllObjects()
+        hiResCache.removeAllObjects()
+        thumbnailCache.removeAllObjects()
+    }
+
+    /// Blocking decode used by the loader and by the legacy synchronous API.
+    func decodeBlocking(key: LoadKey, isForeground: Bool) -> UIImage? {
+        if Task.isCancelled { return nil }
+        guard pages.indices.contains(key.index),
+              case .image(let archivePath) = pages[key.index].content else { return nil }
+        if let hit = cachedImage(for: key) { return hit }
+        guard let data = extractData(at: archivePath, isForeground: isForeground),
+              !Task.isCancelled,
+              let decoded = Self.decodeImage(from: data, maxPixelDimension: CGFloat(key.maxPixel)) else { return nil }
+        if Task.isCancelled { return nil }
+
+        if let source = decoded.sourceSize {
+            noteSourceSize(source, at: key.index)
+        }
+        let cgImage = decoded.image.cgImage
+        let cost = (cgImage?.width ?? Int(decoded.image.size.width)) * (cgImage?.height ?? Int(decoded.image.size.height)) * 4
+        cache(for: key.tier).setObject(
+            CachedImage(image: decoded.image, requestedMaxPixel: key.maxPixel),
+            forKey: NSNumber(value: key.index),
+            cost: cost
+        )
+        return decoded.image
+    }
+
+    /// Synchronous decode (prefer `loadPageImage`). Blocks the calling thread; never call from the main thread
+    /// unless `cachedPageImage(at:)` already hit.
+    public func pageImage(at index: Int) -> UIImage? {
+        guard pages.indices.contains(index) else { return nil }
+        if let cached = imageCache.object(forKey: NSNumber(value: index)) {
+            return cached.image
+        }
+        return decodeBlocking(key: pageKey(index: index, maxPixelDimension: 0), isForeground: true)
+    }
+
+    public func thumbnailImage(at index: Int, maxDimension: CGFloat = 240) -> UIImage? {
+        guard pages.indices.contains(index) else { return nil }
+        let key = LoadKey(index: index, maxPixel: Int(max(maxDimension, 1).rounded(.up)), tier: .thumbnail)
+        if let hit = cachedImage(for: key) { return hit }
+        return decodeBlocking(key: key, isForeground: false)
+    }
+
+    // MARK: TOC
+
+    public func chapterTitle(forPage index: Int) -> String? {
+        var current: String?
+        for entry in sortedTOC {
+            if entry.pageIndex <= index {
+                current = entry.title
+            } else {
+                break
+            }
+        }
+        return current
+    }
+}

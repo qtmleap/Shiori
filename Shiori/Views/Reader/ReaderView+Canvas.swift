@@ -1,0 +1,171 @@
+import ShioriCore
+import SwiftUI
+import UIKit
+
+extension ReaderView {
+    // MARK: - Reader Canvas
+
+    @ViewBuilder
+    func readerCanvas(document: EPUBDocument) -> some View {
+        let s = settings
+        ZStack {
+            if s.layoutMode == .webtoon {
+                WebtoonReaderView(
+                    document: document,
+                    currentPage: $currentPage,
+                    marginCropEnabled: s.marginCropEnabled,
+                    colorAdjustment: s.colorAdjustment,
+                    darkBackground: s.backgroundBrightnessDark,
+                    onToggleHUD: {
+                        guard !showingSettingsSheet else { return }
+                        withAnimation(.easeInOut(duration: 0.2)) { showHUD.toggle() }
+                    },
+                    onUserScroll: {
+                        hideHUDIfVisible()
+                    }
+                )
+            } else {
+                // Pure UIKit page container for curl / slide / fade: bitmaps are drawn straight by image views
+                // (crop = layer rect, colour = GPU overlay), so there is no per-turn CPU compositing.
+                PageCurlContainer(
+                    document: document,
+                    slots: slots,
+                    slotsRevision: slotsRevision,
+                    currentSlotIndex: $currentSlotIndex,
+                    direction: direction,
+                    transitionStyle: s.transitionStyle,
+                    darkBackground: s.backgroundBrightnessDark,
+                    hidesSystemBars: !showHUD,
+                    canSwipeDownToDismiss: !loupeModeActive && !showingSettingsSheet && !isScrubbing,
+                    marginCropEnabled: s.marginCropEnabled,
+                    colorAdjustment: s.colorAdjustment,
+                    tapZonesEnabled: s.tapZonesEnabled,
+                    interactionMode: s.interactionMode,
+                    onTapAction: { action in handleTap(action: action) },
+                    onLongPressChanged: { point, size, image in
+                        loupe.update(point: point, size: size, image: image)
+                    },
+                    onLongPressEnded: {
+                        loupe.end()
+                    },
+                    onSlotChanged: { _ in
+                        hideHUDIfVisible()
+                    },
+                    onSwipeDownDismiss: {
+                        flushProgressSave()
+                        dismiss()
+                    },
+                    onControllerReady: { controller in
+                        controllerBox.controller = controller
+                    }
+                )
+                // Recreate UIPageViewController only when transition style or single/double-page mode changes
+                // (prevents UIKit .pageCurl from retaining a stale 2-page spread across iPad rotation).
+                .id("pvc-\(s.transitionStyle.rawValue)-\(isDoublePageActive)")
+                .ignoresSafeArea()
+            }
+
+            if loupeModeActive {
+                GeometryReader { canvas in
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { value in
+                                    let snapshot = loupe.snapshotImage ?? controllerBox.controller?.snapshotCurrentSlot()
+                                    loupe.update(point: value.location, size: canvas.size, image: snapshot)
+                                }
+                                .onEnded { _ in
+                                    loupe.end()
+                                }
+                        )
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    func quietReadingFooter(document doc: EPUBDocument) -> some View {
+        let darkBackground = settings.backgroundBrightnessDark
+        let label = currentSlot?.label(totalPages: doc.pageCount) ?? "\(currentPage + 1) / \(doc.pageCount)"
+        let percent = doc.pageCount > 0 ? Int((Double(currentPage + 1) / Double(doc.pageCount) * 100).rounded()) : 0
+        let fg: Color = darkBackground ? .white.opacity(0.65) : .secondary
+
+        switch settings.interactionMode {
+        case .kindle:
+            // Kindle-style minimal bottom footer: page left, percent right, hairline progress bar
+            VStack(spacing: 4) {
+                Spacer()
+                HStack {
+                    Text("P.\(label)")
+                    Spacer()
+                    Text("\(percent)%")
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(fg)
+                .padding(.horizontal, 18)
+
+                GeometryReader { barGeo in
+                    let ratio = doc.pageCount > 1 ? CGFloat(currentPage + 1) / CGFloat(doc.pageCount) : 1
+                    ZStack(alignment: direction == .rtl ? .trailing : .leading) {
+                        Capsule()
+                            .fill(fg.opacity(0.22))
+                        Capsule()
+                            .fill(fg.opacity(0.72))
+                            .frame(width: max(4, barGeo.size.width * ratio))
+                    }
+                }
+                .frame(height: 2)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 6)
+            }
+        case .books:
+            // Apple Books-style centered subtle page number with translucent pill backing so it stays readable over full-bleed manga pages
+            VStack {
+                Spacer()
+                Text(label)
+                    .font(.caption2.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(darkBackground ? Color.white.opacity(0.88) : Color.primary.opacity(0.78))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(
+                        darkBackground
+                            ? Color.black.opacity(0.55)
+                            : Color(uiColor: .systemBackground).opacity(0.82),
+                        in: Capsule()
+                    )
+                    .padding(.bottom, 8)
+            }
+            .frame(maxWidth: .infinity)
+        case .iBunkoS:
+            // Classic iBunkoS compact corner pill
+            VStack {
+                Spacer()
+                HStack {
+                    Spacer()
+                    Text(label)
+                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .padding(.trailing, 14)
+                        .padding(.bottom, 10)
+                }
+            }
+        }
+    }
+
+    func errorView(message: String) -> some View {
+        VStack(spacing: 14) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.largeTitle)
+                .foregroundStyle(.yellow)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+            Button("本棚へ戻る") { dismiss() }
+                .buttonStyle(.borderedProminent)
+        }
+    }
+}

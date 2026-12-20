@@ -67,11 +67,11 @@ public final class JellyfinClient {
     @ObservationIgnored private var apiClientCache: [String: APIClient] = [:]
     /// Pre-computed `Authorization` header per token (device name lookup is not free).
     @ObservationIgnored private var authHeaderCache: [String: String] = [:]
-    @ObservationIgnored private var pendingProgress: [String: PendingProgress] = [:]
-    @ObservationIgnored private var lastProgressSentAt: [String: Date] = [:]
-    @ObservationIgnored private var progressFlushTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var pendingProgress: [String: PendingProgress] = [:]
+    @ObservationIgnored var lastProgressSentAt: [String: Date] = [:]
+    @ObservationIgnored var progressFlushTasks: [String: Task<Void, Never>] = [:]
 
-    private struct PendingProgress {
+    struct PendingProgress {
         var currentPage: Int
         var totalPages: Int
         var isCompleted: Bool
@@ -150,7 +150,7 @@ public final class JellyfinClient {
         return header
     }
 
-    private func authHeader(token: String?) -> String {
+    func authHeader(token: String?) -> String {
         let key = token ?? ""
         if let cached = authHeaderCache[key] { return cached }
         let header = Self.authorizationHeader(deviceId: deviceId, token: token)
@@ -159,7 +159,7 @@ public final class JellyfinClient {
     }
 
     /// Returns a cached `APIClient` for (baseURL, token); creates one (and its `URLSession`) only on first use.
-    private func makeAPIClient(baseURL: String, token: String? = nil) throws -> APIClient {
+    func makeAPIClient(baseURL: String, token: String? = nil) throws -> APIClient {
         let cacheKey = "\(baseURL)\u{1F}\(token ?? "")"
         if let cached = apiClientCache[cacheKey] { return cached }
         guard let url = URL(string: baseURL) else {
@@ -175,7 +175,7 @@ public final class JellyfinClient {
         return client
     }
 
-    private func mapError(_ error: Error) -> Error {
+    func mapError(_ error: Error) -> Error {
         if let apiError = error as? APIError {
             switch apiError {
             case .unacceptableStatusCode(let code):
@@ -183,298 +183,5 @@ public final class JellyfinClient {
             }
         }
         return error
-    }
-
-    // MARK: - Server Probe & Quick Connect
-
-    public func fetchPublicInfo(serverURL rawURL: String) async throws -> (normalizedURL: String, info: JellyfinPublicInfo) {
-        guard let normalized = Self.normalizeServerURL(rawURL) else {
-            throw JellyfinError.invalidURL
-        }
-        let client = try makeAPIClient(baseURL: normalized)
-        do {
-            let info: JellyfinPublicInfo = try await client.send(Request(path: "/System/Info/Public")).value
-            return (normalized, info)
-        } catch {
-            throw mapError(error)
-        }
-    }
-
-    public func isQuickConnectEnabled(serverURL: String) async throws -> Bool {
-        let client = try makeAPIClient(baseURL: serverURL)
-        do {
-            let response = try await client.send(Request<Data>(path: "/QuickConnect/Enabled"))
-            if let boolVal = try? JSONDecoder().decode(Bool.self, from: response.value) {
-                return boolVal
-            }
-            let text = String(data: response.value, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return text == "true"
-        } catch {
-            return false
-        }
-    }
-
-    public func initiateQuickConnect(serverURL: String) async throws -> QuickConnectResult {
-        let enabled = try await isQuickConnectEnabled(serverURL: serverURL)
-        guard enabled else {
-            throw JellyfinError.quickConnectDisabled
-        }
-        let client = try makeAPIClient(baseURL: serverURL)
-        do {
-            let req = Request<QuickConnectResult>(path: "/QuickConnect/Initiate", method: .post)
-            return try await client.send(req).value
-        } catch {
-            throw mapError(error)
-        }
-    }
-
-    public func checkQuickConnect(serverURL: String, secret: String) async throws -> QuickConnectResult {
-        let client = try makeAPIClient(baseURL: serverURL)
-        do {
-            let req = Request<QuickConnectResult>(
-                path: "/QuickConnect/Connect",
-                method: .get,
-                query: [("secret", secret)]
-            )
-            return try await client.send(req).value
-        } catch {
-            throw mapError(error)
-        }
-    }
-
-    public func authenticateWithQuickConnect(
-        serverURL: String,
-        serverInfo: JellyfinPublicInfo,
-        secret: String
-    ) async throws -> JellyfinServerSession {
-        let client = try makeAPIClient(baseURL: serverURL)
-        do {
-            let req = Request<JellyfinAuthResponse>(
-                path: "/Users/AuthenticateWithQuickConnect",
-                method: .post,
-                body: ["Secret": secret]
-            )
-            let auth = try await client.send(req).value
-            let newSession = JellyfinServerSession(
-                serverURL: serverURL,
-                serverName: serverInfo.serverName ?? "Jellyfin",
-                serverId: auth.serverId ?? serverInfo.id ?? UUID().uuidString,
-                userId: auth.user.id,
-                username: auth.user.name,
-                deviceId: deviceId
-            )
-            saveSession(newSession, token: auth.accessToken)
-            return newSession
-        } catch {
-            throw mapError(error)
-        }
-    }
-
-    public func authenticateByName(
-        serverURL: String,
-        serverInfo: JellyfinPublicInfo,
-        username: String,
-        password: String
-    ) async throws -> JellyfinServerSession {
-        let client = try makeAPIClient(baseURL: serverURL)
-        do {
-            let req = Request<JellyfinAuthResponse>(
-                path: "/Users/AuthenticateByName",
-                method: .post,
-                body: ["Username": username, "Pw": password]
-            )
-            let auth = try await client.send(req).value
-            let newSession = JellyfinServerSession(
-                serverURL: serverURL,
-                serverName: serverInfo.serverName ?? "Jellyfin",
-                serverId: auth.serverId ?? serverInfo.id ?? UUID().uuidString,
-                userId: auth.user.id,
-                username: auth.user.name,
-                deviceId: deviceId
-            )
-            saveSession(newSession, token: auth.accessToken)
-            return newSession
-        } catch {
-            throw mapError(error)
-        }
-    }
-
-    // MARK: - Library Browsing
-
-    public func fetchUserViews() async throws -> [JellyfinBaseItem] {
-        guard let session, let token = accessToken else { throw JellyfinError.notAuthenticated }
-        let client = try makeAPIClient(baseURL: session.serverURL, token: token)
-        do {
-            let response: JellyfinItemsResponse = try await client.send(Request(path: "/Users/\(session.userId)/Views")).value
-            return response.items
-        } catch {
-            throw mapError(error)
-        }
-    }
-
-    public func fetchItems(
-        parentId: String? = nil,
-        recursive: Bool = false,
-        searchTerm: String? = nil,
-        onlyBooks: Bool = false
-    ) async throws -> [JellyfinBaseItem] {
-        guard let session, let token = accessToken else { throw JellyfinError.notAuthenticated }
-        let client = try makeAPIClient(baseURL: session.serverURL, token: token)
-
-        var query: [(String, String?)] = [
-            ("Fields", "Overview,Path,DateCreated,UserData,Tags,Genres,People,ParentId,ProductionYear,PremiereDate"),
-            ("SortBy", "IsFolder,SortName"),
-            ("SortOrder", "Ascending"),
-            ("Recursive", recursive ? "true" : "false"),
-            ("IncludeItemTypes", onlyBooks ? "Book" : "Book,Folder,BoxSet,CollectionFolder")
-        ]
-        if let parentId {
-            query.append(("ParentId", parentId))
-        }
-        if let searchTerm, !searchTerm.trimmingCharacters(in: .whitespaces).isEmpty {
-            query.append(("SearchTerm", searchTerm))
-        }
-
-        do {
-            let req = Request<JellyfinItemsResponse>(
-                path: "/Users/\(session.userId)/Items",
-                method: .get,
-                query: query
-            )
-            return try await client.send(req).value.items
-        } catch {
-            throw mapError(error)
-        }
-    }
-
-    public func coverImageURL(itemId: String, tag: String? = nil, maxWidth: Int = 500) -> URL? {
-        guard let session, let token = accessToken else { return nil }
-        var components = URLComponents(string: "\(session.serverURL)/Items/\(itemId)/Images/Primary")
-        var items = [
-            URLQueryItem(name: "maxWidth", value: "\(maxWidth)"),
-            URLQueryItem(name: "quality", value: "90"),
-            URLQueryItem(name: "api_key", value: token)
-        ]
-        if let tag, !tag.isEmpty {
-            items.append(URLQueryItem(name: "tag", value: tag))
-        }
-        components?.queryItems = items
-        return components?.url
-    }
-
-    public func downloadURLRequest(for itemId: String) throws -> URLRequest {
-        guard let session, let token = accessToken else {
-            throw JellyfinError.notAuthenticated
-        }
-        guard let url = URL(string: "\(session.serverURL)/Items/\(itemId)/Download") else {
-            throw JellyfinError.invalidURL
-        }
-        var request = URLRequest(url: url)
-        request.setValue(authHeader(token: token), forHTTPHeaderField: "Authorization")
-        request.setValue(token, forHTTPHeaderField: "X-Emby-Token")
-        return request
-    }
-
-    // MARK: - Reading Progress & Favorites Sync
-
-    public func syncFavorite(itemId: String, isFavorite: Bool) async {
-        guard let session, let token = accessToken,
-              let client = try? makeAPIClient(baseURL: session.serverURL, token: token) else { return }
-        let req = Request<Void>(
-            path: "/Users/\(session.userId)/FavoriteItems/\(itemId)",
-            method: isFavorite ? .post : .delete
-        )
-        _ = try? await client.send(req)
-    }
-
-    public func syncReadingProgress(itemId: String, currentPage: Int, totalPages: Int, isCompleted: Bool) async {
-        guard let session, let token = accessToken,
-              let client = try? makeAPIClient(baseURL: session.serverURL, token: token) else { return }
-
-        let progressRatio: Double
-        if isCompleted {
-            progressRatio = 1.0
-        } else if totalPages > 0 {
-            progressRatio = min(max(Double(currentPage + 1) / Double(totalPages), 0.0), 1.0)
-        } else {
-            progressRatio = 0.0
-        }
-        let ticks = Int64(progressRatio * Double(Self.progressTicksScale))
-
-        let update = JellyfinUserDataUpdate(
-            playbackPositionTicks: ticks,
-            played: isCompleted,
-            isFavorite: nil
-        )
-        let userDataReq = Request<Void>(
-            path: "/Users/\(session.userId)/Items/\(itemId)/UserData",
-            method: .post,
-            body: update
-        )
-        _ = try? await client.send(userDataReq)
-
-        let playedReq = Request<Void>(
-            path: "/Users/\(session.userId)/PlayedItems/\(itemId)",
-            method: isCompleted ? .post : .delete
-        )
-        _ = try? await client.send(playedReq)
-    }
-
-    // MARK: - Throttled Progress Sync (reader page turns)
-
-    /// Records the latest reading position for `itemId` and pushes it to the server at most once every
-    /// `progressSyncInterval` seconds. Completion (`isCompleted == true`) is sent immediately.
-    /// Call `flushPendingProgressSync()` when the reader closes or the app goes to background.
-    public func scheduleReadingProgressSync(itemId: String, currentPage: Int, totalPages: Int, isCompleted: Bool) {
-        guard isConnected else { return }
-        pendingProgress[itemId] = PendingProgress(currentPage: currentPage, totalPages: totalPages, isCompleted: isCompleted)
-        let now = Date()
-        let last = lastProgressSentAt[itemId] ?? .distantPast
-        let elapsed = now.timeIntervalSince(last)
-        if isCompleted || elapsed >= Self.progressSyncInterval {
-            sendPendingProgress(itemId: itemId)
-            return
-        }
-        guard progressFlushTasks[itemId] == nil else { return }
-        let wait = Self.progressSyncInterval - elapsed
-        progressFlushTasks[itemId] = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(max(0, wait) * 1_000_000_000))
-            guard !Task.isCancelled, let self else { return }
-            self.progressFlushTasks[itemId] = nil
-            self.sendPendingProgress(itemId: itemId)
-        }
-    }
-
-    /// Sends every pending throttled progress update immediately.
-    public func flushPendingProgressSync() {
-        for itemId in Array(pendingProgress.keys) {
-            sendPendingProgress(itemId: itemId)
-        }
-    }
-
-    private func sendPendingProgress(itemId: String) {
-        progressFlushTasks.removeValue(forKey: itemId)?.cancel()
-        guard let pending = pendingProgress.removeValue(forKey: itemId) else { return }
-        lastProgressSentAt[itemId] = Date()
-        Task {
-            await self.syncReadingProgress(
-                itemId: itemId,
-                currentPage: pending.currentPage,
-                totalPages: pending.totalPages,
-                isCompleted: pending.isCompleted
-            )
-        }
-    }
-
-    public static func progressRatio(from userData: JellyfinUserData?) -> Double {
-        guard let userData else { return 0 }
-        if userData.played == true { return 1.0 }
-        if let pct = userData.playedPercentage, pct > 0 {
-            return min(max(pct / 100.0, 0), 1)
-        }
-        if let ticks = userData.playbackPositionTicks, ticks > 0 {
-            return min(max(Double(ticks) / Double(progressTicksScale), 0), 1)
-        }
-        return 0
     }
 }

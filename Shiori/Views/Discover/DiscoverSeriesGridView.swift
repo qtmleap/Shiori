@@ -1,0 +1,86 @@
+import ShioriCore
+import SwiftUI
+
+struct DiscoverSeriesGridView: View {
+    let route: DiscoverSeeAllRoute
+    let onOpenBook: (MangaItem, Int?) -> Void
+
+    @Environment(LibraryStore.self) private var libraryStore
+    @Environment(CatalogStore.self) private var catalog
+    @Environment(SettingsStore.self) private var settingsStore
+    @Environment(DownloadManager.self) private var downloadManager
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var detailBook: MangaItem?
+    @State private var availableWidth: CGFloat = 0
+
+    private var appearance: ShelfAppearance {
+        settingsStore.shelfAppearance
+    }
+
+    private var palette: ShioriPalette {
+        ShioriPalette(appearance: appearance)
+    }
+
+    private var columnCount: Int {
+        ShioriLayout.columnCount(for: availableWidth, isRegular: sizeClass == .regular)
+    }
+
+    /// Resolved only when this destination is shown (O(1) prefix of the pre-computed top-60 list).
+    private var groups: [MangaSeriesGroup] {
+        switch route {
+        case .recommended: return catalog.recommendedSeries(limit: 60)
+        case .recentlyAdded: return catalog.recentlyAddedSeries(limit: 60)
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: columnCount)
+            LazyVGrid(columns: columns, spacing: 18) {
+                ForEach(groups) { group in
+                    if group.books.count > 1 {
+                        NavigationLink {
+                            SeriesDetailView(seriesName: group.name, onOpenBook: onOpenBook)
+                        } label: {
+                            SeriesStackCaptionTile(group: group, palette: palette)
+                        }
+                        .buttonStyle(.plain)
+                    } else if let book = group.books.first {
+                        CaptionedBookTile(
+                            book: book,
+                            caption: book.displayTitle,
+                            palette: palette,
+                            zoomSourcePrefix: "discovergrid",
+                            onTap: { handleTap(book) }
+                        )
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { newWidth in
+            if abs(newWidth - availableWidth) > 1 {
+                availableWidth = newWidth
+            }
+        }
+        .navigationTitle(route.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .shioriScreenStyle(appearance)
+        .sheet(item: $detailBook) { book in
+            BookDetailSheet(book: book, onRead: onOpenBook)
+        }
+    }
+
+    private func handleTap(_ book: MangaItem) {
+        let live = libraryStore.live(book)
+        if downloadManager.isDownloaded(live) {
+            onOpenBook(live, nil)
+        } else if live.source == .jellyfin {
+            libraryStore.downloadBook(live)
+        } else {
+            detailBook = live
+        }
+    }
+}
