@@ -1047,7 +1047,9 @@ private struct ReaderTopBar<PopoverContent: View>: View {
             (darkBackground ? Color(white: 0.10).opacity(0.95) : Color(uiColor: .systemBackground).opacity(0.96))
                 .ignoresSafeArea(edges: .top)
         } else {
-            Rectangle().fill(.ultraThinMaterial)
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .ignoresSafeArea(edges: .top)
         }
     }
 }
@@ -1284,7 +1286,9 @@ private struct ReaderBottomBar: View {
                 (darkBackground ? Color(white: 0.10).opacity(0.95) : Color(uiColor: .systemBackground).opacity(0.96))
                     .ignoresSafeArea(edges: .bottom)
             } else {
-                Rectangle().fill(.ultraThinMaterial)
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .ignoresSafeArea(edges: .bottom)
             }
         }
     }
