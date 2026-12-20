@@ -19,7 +19,7 @@ extension JellyfinClient {
         parentId: String? = nil,
         recursive: Bool = false,
         searchTerm: String? = nil,
-        onlyBooks: Bool = false
+        onlyBooks: Bool = false,
     ) async throws -> [JellyfinBaseItem] {
         guard let session, let token = accessToken else { throw JellyfinError.notAuthenticated }
         let client = try makeAPIClient(baseURL: session.serverURL, token: token)
@@ -29,7 +29,7 @@ extension JellyfinClient {
             ("SortBy", "IsFolder,SortName"),
             ("SortOrder", "Ascending"),
             ("Recursive", recursive ? "true" : "false"),
-            ("IncludeItemTypes", onlyBooks ? "Book" : "Book,Folder,BoxSet,CollectionFolder")
+            ("IncludeItemTypes", onlyBooks ? "Book" : "Book,Folder,BoxSet,CollectionFolder"),
         ]
         if let parentId {
             query.append(("ParentId", parentId))
@@ -42,7 +42,7 @@ extension JellyfinClient {
             let req = Request<JellyfinItemsResponse>(
                 path: "/Users/\(session.userId)/Items",
                 method: .get,
-                query: query
+                query: query,
             )
             return try await client.send(req).value.items
         } catch {
@@ -56,7 +56,7 @@ extension JellyfinClient {
         var items = [
             URLQueryItem(name: "maxWidth", value: "\(maxWidth)"),
             URLQueryItem(name: "quality", value: "90"),
-            URLQueryItem(name: "api_key", value: token)
+            URLQueryItem(name: "api_key", value: token),
         ]
         if let tag, !tag.isEmpty {
             items.append(URLQueryItem(name: "tag", value: tag))

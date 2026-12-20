@@ -28,7 +28,7 @@ public enum SampleEPUBGenerator {
             accentHex: 0xBF403A,
             secondaryHex: 0x24334A,
             subtitle: "はじまりの本棚",
-            pageCount: 10
+            pageCount: 10,
         ),
         SampleSpec(
             fileName: "sample_shiori_vol2.epub",
@@ -39,8 +39,8 @@ public enum SampleEPUBGenerator {
             accentHex: 0x306B8F,
             secondaryHex: 0x1F3D38,
             subtitle: "夜明けの見開き",
-            pageCount: 8
-        )
+            pageCount: 8,
+        ),
     ]
 
     public static func generateEPUB(spec: SampleSpec, at destinationURL: URL) throws {
@@ -59,8 +59,8 @@ public enum SampleEPUBGenerator {
                 provider: { position, size in
                     let start = Int(position)
                     let end = min(start + size, data.count)
-                    return data.subdata(in: start..<end)
-                }
+                    return data.subdata(in: start ..< end)
+                },
             )
         }
 
@@ -83,19 +83,18 @@ public enum SampleEPUBGenerator {
         var spineLines: [String] = []
         var navItems: [String] = []
 
-        for pageIndex in 0..<spec.pageCount {
+        for pageIndex in 0 ..< spec.pageCount {
             let isCover = (pageIndex == 0)
             let isWideSpread = (pageIndex == spec.pageCount - 2)
             let imgFile = String(format: "images/page_%03d.jpg", pageIndex + 1)
             let xhtmlFile = String(format: "text/page_%03d.xhtml", pageIndex + 1)
 
-            let imageData: Data
-            if isCover {
-                imageData = renderCoverPage(spec: spec)
+            let imageData: Data = if isCover {
+                renderCoverPage(spec: spec)
             } else if isWideSpread {
-                imageData = renderWideSpreadPage(spec: spec, pageNumber: pageIndex + 1)
+                renderWideSpreadPage(spec: spec, pageNumber: pageIndex + 1)
             } else {
-                imageData = renderMangaInteriorPage(spec: spec, pageNumber: pageIndex + 1)
+                renderMangaInteriorPage(spec: spec, pageNumber: pageIndex + 1)
             }
 
             try addEntry(path: "OEBPS/\(imgFile)", data: imageData, compress: false)
@@ -118,7 +117,8 @@ public enum SampleEPUBGenerator {
 
             let coverProp = isCover ? " properties=\"cover-image\"" : ""
             manifestLines.append("    <item id=\"img\(pageIndex)\" href=\"\(imgFile)\" media-type=\"image/jpeg\"\(coverProp)/>")
-            manifestLines.append("    <item id=\"page\(pageIndex)\" href=\"\(xhtmlFile)\" media-type=\"application/xhtml+xml\"/>")
+            manifestLines
+                .append("    <item id=\"page\(pageIndex)\" href=\"\(xhtmlFile)\" media-type=\"application/xhtml+xml\"/>")
 
             let spreadProp = isWideSpread ? " properties=\"rendition:page-spread-center\"" : ""
             spineLines.append("    <itemref idref=\"page\(pageIndex)\"\(spreadProp)/>")
@@ -179,7 +179,7 @@ public enum SampleEPUBGenerator {
             red: CGFloat((hex >> 16) & 0xFF) / 255.0,
             green: CGFloat((hex >> 8) & 0xFF) / 255.0,
             blue: CGFloat(hex & 0xFF) / 255.0,
-            alpha: 1.0
+            alpha: 1.0,
         )
     }
 }

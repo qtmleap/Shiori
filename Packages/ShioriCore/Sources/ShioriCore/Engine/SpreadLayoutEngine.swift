@@ -22,10 +22,10 @@ public struct SpreadSlot: Identifiable, Equatable, Hashable, Sendable {
             return (pageIndices.first, nil)
         }
         switch direction {
-        case .rtl:
-            return (left: pageIndices[1], right: pageIndices[0])
-        case .ltr:
-            return (left: pageIndices[0], right: pageIndices[1])
+            case .rtl:
+                return (left: pageIndices[1], right: pageIndices[0])
+            case .ltr:
+                return (left: pageIndices[0], right: pageIndices[1])
         }
     }
 
@@ -43,12 +43,12 @@ public enum SpreadLayoutEngine {
         isDoublePage: Bool,
         singleCoverPage: Bool,
         spreadShift: Bool,
-        widePageIndices: Set<Int> = []
+        widePageIndices: Set<Int> = [],
     ) -> [SpreadSlot] {
         guard pageCount > 0 else { return [] }
 
         if !isDoublePage {
-            return (0..<pageCount).map { SpreadSlot(id: $0, pageIndices: [$0]) }
+            return (0 ..< pageCount).map { SpreadSlot(id: $0, pageIndices: [$0]) }
         }
 
         var slots: [SpreadSlot] = []

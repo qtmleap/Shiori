@@ -1,75 +1,310 @@
-name: CI
+# Template: Swift / Apple App CI  ->  .github/workflows/integration.yaml
+#
+# Stack:   iOS / iPadOS / macOS app (Xcode project + optional local `Packages/*` SwiftPM packages)
+# Replace: Shiori (Xcode project / app folder name), Shiori (shared Xcode scheme)
+# Secrets (optional, repo/org level — integration has no `environment:`):
+#   QTMLEAP_APP_CLIENT_ID / QTMLEAP_APP_PRIVATE_KEY  GitHub App (contents:read on qtmleap/QuantumLeap)
+#   QUANTUMLEAP_READ_TOKEN                           fallback fine-grained PAT (contents:read)
+# Runner:  `macos-15` (GitHub-hosted). To use the qtmleap self-hosted Mac, switch `runs-on` to
+#          `[self-hosted, macos-latest]` — the fork-PR guard below MUST stay in place in that case.
+# CI gates (all 5 are mandatory in every integration.yaml): 1) linter  2) formatter check  3) max file length
+# (400 lines)  4) tests  5) commitlint. See README.md in this directory.
+name: Integration
 
 on:
-  push:
-    branches: [main]
   pull_request:
-    branches: [main]
+  push:
+    branches:
+      - master
+      - main
+  workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
-jobs:
-  build-and-test:
-    name: Build & Unit Tests (iOS)
-    runs-on: macos-15
+permissions:
+  contents: read
 
+jobs:
+  commitlint:
+    name: Commit Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name != 'workflow_dispatch'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Select Xcode
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      # Gate 5/5 — commit message lint. Installed outside the repo so it never touches the repo's
+      # package.json / lockfile and never needs auth for private `@qtmleap/*` packages (no 401 on `bun add`).
+      # Config precedence: the repo's own commitlint config (e.g. `.commitlintrc.yaml`) when present, else the
+      # canonical qtmleap rules (12 types, 128-char header — see `commitlintrc.template.yaml`).
+      # `NODE_PATH` lets `extends: ['@commitlint/config-conventional']` resolve from the isolated install
+      # even when the config file lives in the repo.
+      - name: Install commitlint (isolated)
         run: |
-          XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1)
+          CL_DIR="$RUNNER_TEMP/commitlint"
+          mkdir -p "$CL_DIR"
+          bun add --cwd "$CL_DIR" @commitlint/cli @commitlint/config-conventional conventional-changelog-conventionalcommits
+          echo "NODE_PATH=$CL_DIR/node_modules" >> "$GITHUB_ENV"
+          CONFIG=""
+          for f in .commitlintrc.yaml .commitlintrc.yml .commitlintrc.json .commitlintrc commitlint.config.mjs commitlint.config.cjs commitlint.config.js commitlint.config.mts commitlint.config.ts; do
+            if [ -f "$f" ]; then CONFIG="$f"; break; fi
+          done
+          if [ -n "$CONFIG" ]; then
+            echo "Using repository commitlint config: $CONFIG"
+            cp "$CONFIG" "$CL_DIR/$CONFIG"
+            echo "COMMITLINT_CONFIG=$CL_DIR/$CONFIG" >> "$GITHUB_ENV"
+          else
+            echo "No repository commitlint config; using qtmleap canonical rules."
+            cat > "$CL_DIR/commitlint.config.mjs" <<'EOF'
+          export default {
+            extends: ['@commitlint/config-conventional'],
+            rules: {
+              'header-max-length': [2, 'always', 128],
+              'type-enum': [
+                2,
+                'always',
+                ['build', 'ui', 'ci', 'docs', 'feat', 'fix', 'perf', 'refactor', 'revert', 'format', 'test', 'chore'],
+              ],
+            },
+          };
+          EOF
+            echo "COMMITLINT_CONFIG=$CL_DIR/commitlint.config.mjs" >> "$GITHUB_ENV"
+          fi
+
+      - name: Validate PR commits
+        if: github.event_name == 'pull_request'
+        run: |
+          bun "$RUNNER_TEMP/commitlint/node_modules/.bin/commitlint" \
+            --config "$COMMITLINT_CONFIG" \
+            --cwd "$GITHUB_WORKSPACE" \
+            --from "${{ github.event.pull_request.base.sha }}" \
+            --to "${{ github.event.pull_request.head.sha }}" \
+            --verbose
+
+      - name: Validate last commit
+        if: github.event_name != 'pull_request'
+        run: |
+          bun "$RUNNER_TEMP/commitlint/node_modules/.bin/commitlint" \
+            --config "$COMMITLINT_CONFIG" \
+            --cwd "$GITHUB_WORKSPACE" \
+            --last \
+            --verbose
+
+  lint:
+    name: Lint & Assets
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Select latest Xcode
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1)
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
 
-      - name: Validate Plists & AppIcon Alpha
+      - name: Validate plists
         run: |
-          plutil -lint Shiori/Info.plist
-          plutil -lint Shiori/PrivacyInfo.xcprivacy
-          plutil -lint ci_scripts/ExportOptions.plist
-          for icon in Shiori/Assets.xcassets/AppIcon.appiconset/*.png; do
+          set -euo pipefail
+          find . -path ./.git -prune -o \( -name 'Info.plist' -o -name '*.xcprivacy' -o -name '*.entitlements' \) -print0 \
+            | xargs -0 -r -n1 plutil -lint
+
+      - name: Check AppIcon has no alpha channel
+        run: |
+          set -euo pipefail
+          FAILED=0
+          while IFS= read -r -d '' icon; do
             ALPHA=$(sips -g hasAlpha "$icon" | awk '/hasAlpha:/ {print $2}')
             if [ "$ALPHA" != "no" ]; then
-              echo "::error::AppIcon contains alpha channel: $icon"
-              exit 1
+              echo "::error file=$icon::AppIcon contains an alpha channel (App Store rejects it)"
+              FAILED=1
             fi
-          done
+          done < <(find . -path ./.git -prune -o -path '*AppIcon.appiconset/*.png' -print0)
+          exit "$FAILED"
 
-      - name: Configure Private Swift Package Access
+      - name: SwiftFormat lint (when .swiftformat is present)
+        if: hashFiles('.swiftformat') != ''
         env:
-          REPO_READ_TOKEN: ${{ secrets.QUANTUMLEAP_READ_TOKEN || secrets.MATCH_GIT_TOKEN }}
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          if [ -n "$REPO_READ_TOKEN" ]; then
-            git config --global url."https://x-access-token:${REPO_READ_TOKEN}@github.com/qtmleap/".insteadOf "https://github.com/qtmleap/"
+          command -v swiftformat >/dev/null 2>&1 || brew install swiftformat
+          swiftformat --lint .
+
+      - name: swift-format lint (fallback when .swiftformat is absent)
+        if: hashFiles('.swiftformat') == ''
+        run: |
+          set -euo pipefail
+          DIRS=()
+          for d in App Sources Tests Packages; do [ -d "$d" ] && DIRS+=("$d"); done
+          [ ${#DIRS[@]} -gt 0 ] || { echo "No Swift source directories found"; exit 0; }
+          # `--strict` (warnings = errors) only once the repo commits a `.swift-format` config.
+          STRICT=""
+          [ -f .swift-format ] && STRICT="--strict"
+          xcrun swift-format lint --recursive --parallel $STRICT "${DIRS[@]}"
+
+      - name: SwiftLint (when configured)
+        if: hashFiles('.swiftlint.yml', '.swiftlint.yaml') != ''
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          command -v swiftlint >/dev/null 2>&1 || brew install swiftlint
+          swiftlint lint --strict --reporter github-actions-logging
+
+      # Gate 3/5 — max file length. Scans tracked files only (`git ls-files`), so build output, dependency
+      # directories and untracked files are never counted. Raise/lower `MAX_LINES` or extend `EXCLUDE_REGEX` per repo.
+      # Pair with SwiftLint `file_length: { warning: 400, error: 500 }` in `.swiftlint.yml` (same limit at lint time).
+      - name: Check max file length (400 lines)
+        env:
+          MAX_LINES: "400"
+          EXCLUDE_REGEX: '(^|/)(generated|Generated|vendor|Vendor|\.build|build|DerivedData|SourcePackages|Pods|Carthage)/|\.generated\.swift$|\.pb\.swift$'
+        run: |
+          set -euo pipefail
+          FAILED=0
+          while IFS= read -r -d '' file; do
+            if [[ "$file" =~ $EXCLUDE_REGEX ]]; then continue; fi
+            [ -f "$file" ] || continue
+            lines=$(wc -l < "$file" | tr -d '[:space:]')
+            if [ "$lines" -gt "$MAX_LINES" ]; then
+              echo "::error file=${file}::File has ${lines} lines (limit: ${MAX_LINES}); split into smaller modules."
+              FAILED=1
+            fi
+          done < <(git ls-files -z -- '*.swift')
+          exit "$FAILED"
+
+  build-and-test:
+    name: Build & Test
+    runs-on: macos-15
+    # runs-on: [self-hosted, macos-latest]   # qtmleap self-hosted Mac (keep the fork-PR guard below!)
+    timeout-minutes: 40
+    # Fork-PR guard: fork PRs get no secrets and must never execute on self-hosted runners.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      HAS_QL_APP: ${{ secrets.QTMLEAP_APP_CLIENT_ID != '' && secrets.QTMLEAP_APP_PRIVATE_KEY != '' }}
+      SOURCE_PACKAGES_DIR: ${{ github.workspace }}/.build/SourcePackages
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # No persisted `http.https://github.com/.extraheader` — it would collide with the scoped
+          # QuantumLeap auth header below.
+          persist-credentials: false
+
+      - name: Select latest Xcode
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1)
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+          swift --version
+
+      - name: Mint short-lived QuantumLeap token (GitHub App)
+        id: quantumleap-token
+        if: env.HAS_QL_APP == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.QTMLEAP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.QTMLEAP_APP_PRIVATE_KEY }}
+          owner: qtmleap
+          repositories: QuantumLeap
+          permission-contents: read
+
+      # Job-scoped git config via GIT_CONFIG_COUNT — never `git config --global` (would leak into
+      # ~/.gitconfig on self-hosted runners).
+      - name: Configure QuantumLeap SPM access (scoped)
+        env:
+          SPM_TOKEN: ${{ steps.quantumleap-token.outputs.token || secrets.QUANTUMLEAP_READ_TOKEN || secrets.MATCH_GIT_TOKEN }}
+        run: |
+          if [ -z "$SPM_TOKEN" ]; then
+            echo "::notice::No QuantumLeap credentials configured; skipping private SPM auth."
+            exit 0
           fi
+          AUTH=$(printf 'x-access-token:%s' "$SPM_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$AUTH"
+          {
+            echo "GIT_CONFIG_COUNT=2"
+            echo "GIT_CONFIG_KEY_0=http.https://github.com/qtmleap/QuantumLeap.git.extraheader"
+            echo "GIT_CONFIG_VALUE_0=AUTHORIZATION: basic $AUTH"
+            echo "GIT_CONFIG_KEY_1=http.https://github.com/qtmleap/QuantumLeap.extraheader"
+            echo "GIT_CONFIG_VALUE_1=AUTHORIZATION: basic $AUTH"
+            echo "GIT_TERMINAL_PROMPT=0"
+          } >> "$GITHUB_ENV"
 
-      - name: Resolve Swift Packages
-        run: |
-          xcodebuild -resolvePackageDependencies \
-            -project Shiori.xcodeproj \
-            -scheme Shiori \
-            -skipPackagePluginValidation
+      - name: Cache SwiftPM
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            .build/SourcePackages
+            Packages/*/.build
+          key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved', '**/Package.swift') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
 
-      - name: Build & Run Tests
+      # `Packages/ShioriCore` is iOS-only (UIKit), so `swift test` on macOS cannot build it; build and test
+      # everything through the Xcode scheme on an iOS Simulator instead.
+      # `-scmProvider system` makes xcodebuild resolve packages with the git CLI so the scoped
+      # GIT_CONFIG_* auth above applies.
+      - name: Build & Test on iOS Simulator
         run: |
+          set -euo pipefail
           SIM_ID=$(xcrun simctl list devices available -j | python3 -c "
           import json, sys
           data = json.load(sys.stdin)['devices']
           for runtime, devices in sorted(data.items(), reverse=True):
-              if 'iOS' not in runtime: continue
+              if 'iOS' not in runtime:
+                  continue
               for d in devices:
                   if 'iPhone' in d['name'] and d.get('isAvailable'):
                       print(d['udid'])
                       sys.exit(0)
+          sys.exit(1)
           ")
           echo "Using Simulator: $SIM_ID"
           xcodebuild test \
-            -project Shiori.xcodeproj \
-            -scheme Shiori \
+            -project "Shiori.xcodeproj" \
+            -scheme "Shiori" \
             -destination "id=$SIM_ID" \
-            -derivedDataPath .build/DerivedData \
+            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
+            -scmProvider system \
             -skipPackagePluginValidation \
-            CODE_SIGNING_ALLOWED=NO
+            -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+
+      - name: Warning summary
+        if: always()
+        run: |
+          [ -f build.log ] || exit 0
+          WARNINGS=$(grep -E ': warning: ' build.log | sort -u || true)
+          COUNT=$(printf '%s' "$WARNINGS" | grep -c . || true)
+          {
+            echo "### Xcode build warnings: ${COUNT}"
+            if [ "$COUNT" -gt 0 ]; then
+              echo '```'
+              printf '%s\n' "$WARNINGS" | head -n 100
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-log-${{ github.run_id }}
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7

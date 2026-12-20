@@ -9,7 +9,7 @@ extension EPUBDocument {
     /// decode happens on the calling (background) thread instead of at first draw on the main thread.
     static func decodeImage(
         from data: Data,
-        maxPixelDimension: CGFloat
+        maxPixelDimension: CGFloat,
     ) -> (image: UIImage, sourceSize: CGSize?)? {
         let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else {
@@ -25,7 +25,7 @@ extension EPUBDocument {
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: target
+            kCGImageSourceThumbnailMaxPixelSize: target,
         ]
         if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) {
             return (UIImage(cgImage: cgImage), sourceSize)
@@ -43,11 +43,12 @@ extension EPUBDocument {
         guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
               let height = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
-              width > 0, height > 0 else {
+              width > 0, height > 0
+        else {
             return nil
         }
         let orientation = (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
-        if (5...8).contains(orientation) {
+        if (5 ... 8).contains(orientation) {
             return CGSize(width: height, height: width)
         }
         return CGSize(width: width, height: height)

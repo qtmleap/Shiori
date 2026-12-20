@@ -48,7 +48,10 @@ struct LoupeOverlayView: View {
         // Offset loupe slightly above finger so finger never hides the magnified text
         let loupeX = min(max(touchPoint.x, loupeDiameter / 2 + 12), containerSize.width - loupeDiameter / 2 - 12)
         let preferredY = touchPoint.y - loupeDiameter * 0.78
-        let loupeY = preferredY > loupeDiameter / 2 + 16 ? preferredY : min(touchPoint.y + loupeDiameter * 0.78, containerSize.height - loupeDiameter / 2 - 16)
+        let loupeY = preferredY > loupeDiameter / 2 + 16 ? preferredY : min(
+            touchPoint.y + loupeDiameter * 0.78,
+            containerSize.height - loupeDiameter / 2 - 16,
+        )
 
         // Compute normalized focal point inside the image
         let normX = (clampedX - fittedRect.minX) / max(fittedRect.width, 1)
@@ -69,18 +72,18 @@ struct LoupeOverlayView: View {
                 .clipShape(Circle())
                 .overlay(
                     Circle()
-                        .strokeBorder(.white.opacity(0.92), lineWidth: 3)
+                        .strokeBorder(.white.opacity(0.92), lineWidth: 3),
                 )
                 .overlay(
                     Circle()
                         .strokeBorder(Color.accentColor.opacity(0.85), lineWidth: 1.5)
-                        .padding(2)
+                        .padding(2),
                 )
                 .overlay(
                     // Subtle crosshair center dot
                     Circle()
                         .fill(Color.accentColor.opacity(0.55))
-                        .frame(width: 5, height: 5)
+                        .frame(width: 5, height: 5),
                 )
                 .shadow(color: .black.opacity(0.45), radius: 12, y: 6)
         }
@@ -93,13 +96,13 @@ struct LoupeOverlayView: View {
             return CGRect(origin: .zero, size: container)
         }
         let scale = min(container.width / imageSize.width, container.height / imageSize.height)
-        let w = imageSize.width * scale
-        let h = imageSize.height * scale
+        let width = imageSize.width * scale
+        let height = imageSize.height * scale
         return CGRect(
-            x: (container.width - w) / 2,
-            y: (container.height - h) / 2,
-            width: w,
-            height: h
+            x: (container.width - width) / 2,
+            y: (container.height - height) / 2,
+            width: width,
+            height: height,
         )
     }
 }

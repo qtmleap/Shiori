@@ -3,24 +3,27 @@ import SwiftSoup
 import ZIPFoundation
 
 extension EPUBParser {
+    // swiftlint:disable:next cyclomatic_complexity function_body_length
     static func parseEPUB(
         url: URL,
         archive: Archive,
         entryLookup: [String: Entry],
         allPaths: [String],
-        fingerprint: EPUBFileFingerprint?
+        fingerprint: EPUBFileFingerprint?,
     ) throws -> EPUBDocument {
         // 1. META-INF/container.xml via SwiftSoup XML parser
         guard let containerXML = extractString(from: archive, lookup: entryLookup, path: "META-INF/container.xml"),
               let containerDoc = try? SwiftSoup.parse(containerXML, "", Parser.xmlParser()),
               let opfRawPath = try? containerDoc.select("rootfile[full-path]").first()?.attr("full-path"),
-              !opfRawPath.isEmpty else {
+              !opfRawPath.isEmpty
+        else {
             throw EPUBParserError.missingContainer
         }
 
         let normalizedOPF = normalizePath(opfRawPath)
         guard let opfXML = extractString(from: archive, lookup: entryLookup, path: normalizedOPF),
-              let opfDoc = try? SwiftSoup.parse(opfXML, "", Parser.xmlParser()) else {
+              let opfDoc = try? SwiftSoup.parse(opfXML, "", Parser.xmlParser())
+        else {
             throw EPUBParserError.missingOPF
         }
 
@@ -44,7 +47,8 @@ extension EPUBParser {
                     coverMetaId = content
                 }
                 if (name == "fixed-layout" && content.lowercased() == "true") ||
-                    (property == "rendition:layout" && text == "pre-paginated") {
+                    (property == "rendition:layout" && text == "pre-paginated")
+                {
                     isFixedLayout = true
                 }
             }
@@ -66,7 +70,7 @@ extension EPUBParser {
                     id: id,
                     href: href,
                     mediaType: (try? el.attr("media-type")) ?? "",
-                    properties: (try? el.attr("properties")) ?? ""
+                    properties: (try? el.attr("properties")) ?? "",
                 )
             }
         }
@@ -104,7 +108,7 @@ extension EPUBParser {
                         id: pages.count,
                         content: .image(archivePath: resolvedPath),
                         sourceHref: resolvedPath,
-                        spreadHint: spreadHint?.isEmpty == true ? nil : spreadHint
+                        spreadHint: spreadHint?.isEmpty == true ? nil : spreadHint,
                     ))
                     continue
                 }
@@ -142,7 +146,7 @@ extension EPUBParser {
                             id: pages.count,
                             content: .image(archivePath: imgPath),
                             sourceHref: resolvedPath,
-                            spreadHint: effectiveSpreadHint
+                            spreadHint: effectiveSpreadHint,
                         ))
                     }
                 } else {
@@ -155,7 +159,7 @@ extension EPUBParser {
                                 id: pages.count,
                                 content: .text(title: heading, body: bodyText),
                                 sourceHref: resolvedPath,
-                                spreadHint: effectiveSpreadHint
+                                spreadHint: effectiveSpreadHint,
                             ))
                         }
                     }
@@ -183,7 +187,8 @@ extension EPUBParser {
             let navPath = resolveRelative(navItem.href, baseDir: opfDir)
             if let navHTML = extractString(from: archive, lookup: entryLookup, path: navPath),
                let navDoc = try? SwiftSoup.parse(navHTML),
-               let links = try? navDoc.select("nav a[href], a[href]").array() {
+               let links = try? navDoc.select("nav a[href], a[href]").array()
+            {
                 let navDir = (navPath as NSString).deletingLastPathComponent
                 var seen = Set<String>()
                 for link in links {
@@ -202,12 +207,14 @@ extension EPUBParser {
             let ncxPath = resolveRelative(ncxItem.href, baseDir: opfDir)
             if let ncxXML = extractString(from: archive, lookup: entryLookup, path: ncxPath),
                let ncxDoc = try? SwiftSoup.parse(ncxXML, "", Parser.xmlParser()),
-               let navPoints = try? ncxDoc.select("navPoint").array() {
+               let navPoints = try? ncxDoc.select("navPoint").array()
+            {
                 let ncxDir = (ncxPath as NSString).deletingLastPathComponent
                 for point in navPoints {
-                    guard let label = try? point.select("navLabel > text").first()?.text().trimmingCharacters(in: .whitespacesAndNewlines),
-                          let src = try? point.select("content[src]").first()?.attr("src"),
-                          !label.isEmpty else { continue }
+                    guard let label = try? point.select("navLabel > text").first()?.text()
+                        .trimmingCharacters(in: .whitespacesAndNewlines),
+                        let src = try? point.select("content[src]").first()?.attr("src"),
+                        !label.isEmpty else { continue }
                     let target = resolveRelative(src, baseDir: ncxDir)
                     if let pageIdx = hrefToFirstPage[target] {
                         tocEntries.append(EPUBTOCEntry(title: label, pageIndex: pageIdx))
@@ -216,13 +223,13 @@ extension EPUBParser {
             }
         }
 
-        if coverPath == nil, case .image(let firstImg) = pages.first?.content {
+        if coverPath == nil, case let .image(firstImg) = pages.first?.content {
             coverPath = firstImg
         }
         let coverPageIndex: Int? = coverPath.flatMap { path in
             let target = normalizePath(path).lowercased()
             return pages.firstIndex {
-                if case .image(let p) = $0.content { return normalizePath(p).lowercased() == target }
+                if case let .image(path) = $0.content { return normalizePath(path).lowercased() == target }
                 return false
             }
         }
@@ -236,7 +243,7 @@ extension EPUBParser {
                 if case .image = $0.content { return true }
                 return false
             },
-            coverImagePath: coverPath
+            coverImagePath: coverPath,
         )
 
         return EPUBDocument(
@@ -247,7 +254,7 @@ extension EPUBParser {
             pages: pages,
             toc: tocEntries,
             coverPageIndex: coverPageIndex,
-            fingerprint: fingerprint
+            fingerprint: fingerprint,
         )
     }
 
@@ -256,10 +263,12 @@ extension EPUBParser {
         archive: Archive,
         entryLookup: [String: Entry],
         allPaths: [String],
-        fingerprint: EPUBFileFingerprint?
+        fingerprint: EPUBFileFingerprint?,
     ) throws -> EPUBDocument {
         let imagePaths = allPaths
-            .filter { isImagePath($0) && !$0.lowercased().contains("__macosx") && !($0 as NSString).lastPathComponent.hasPrefix(".") }
+            .filter {
+                isImagePath($0) && !$0.lowercased().contains("__macosx") && !($0 as NSString).lastPathComponent.hasPrefix(".")
+            }
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
 
         guard !imagePaths.isEmpty else {
@@ -275,7 +284,7 @@ extension EPUBParser {
             language: "ja",
             pageProgressionDirection: .rtl,
             isFixedLayout: true,
-            coverImagePath: imagePaths.first
+            coverImagePath: imagePaths.first,
         )
         return EPUBDocument(
             url: url,
@@ -285,7 +294,7 @@ extension EPUBParser {
             pages: pages,
             toc: [],
             coverPageIndex: 0,
-            fingerprint: fingerprint
+            fingerprint: fingerprint,
         )
     }
 }

@@ -17,7 +17,7 @@ struct ShelfBookTile: View {
                 BookCoverView(
                     book: book,
                     readingState: reading,
-                    downloadProgress: download
+                    downloadProgress: download,
                 )
                 .shioriReaderZoomSource(id: sourceID)
                 .onTapGesture {
@@ -31,7 +31,7 @@ struct ShelfBookTile: View {
                         downloadProgress: download,
                         libraryStore: libraryStore,
                         allowsDelete: true,
-                        onShowDetail: onShowDetail
+                        onShowDetail: onShowDetail,
                     )
                 }
 
@@ -68,7 +68,7 @@ struct ShelfSeriesTile: View {
                         StackedSeriesCardView(
                             group: group,
                             primaryReadingState: reading,
-                            primaryDownloadProgress: download
+                            primaryDownloadProgress: download,
                         )
                     }
                     VStack(alignment: .leading, spacing: 4) {
@@ -93,7 +93,7 @@ struct ShelfSeriesTile: View {
                 book: onlyBook,
                 palette: palette,
                 onTap: { onTapBook(onlyBook) },
-                onShowDetail: { onShowDetail(onlyBook) }
+                onShowDetail: { onShowDetail(onlyBook) },
             )
         }
     }
@@ -162,7 +162,7 @@ struct CategoryBookTile: View {
                 BookCoverView(
                     book: book,
                     readingState: reading,
-                    downloadProgress: download
+                    downloadProgress: download,
                 )
                 .shioriReaderZoomSource(id: sourceID)
                 .onTapGesture {

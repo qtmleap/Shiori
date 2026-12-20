@@ -18,7 +18,8 @@ extension EPUBParser {
             entryLookup[norm] = entry
             entryLookup[norm.lowercased()] = entry
             if isImagePath(norm), !norm.lowercased().contains("__macosx"),
-               !(norm as NSString).lastPathComponent.hasPrefix(".") {
+               !(norm as NSString).lastPathComponent.hasPrefix(".")
+            {
                 imagePaths.append(norm)
             }
         }
@@ -46,6 +47,7 @@ extension EPUBParser {
         return nil
     }
 
+    // swiftlint:disable cyclomatic_complexity
     /// OPF-only cover lookup (no spine XHTML parsing).
     private static func fastCoverPath(archive: Archive, lookup: [String: Entry]) -> String? {
         guard let containerXML = extractString(from: archive, lookup: lookup, path: "META-INF/container.xml"),
@@ -87,4 +89,5 @@ extension EPUBParser {
         guard let href = coverByProperty ?? coverByMeta ?? coverByName ?? firstImageHref else { return nil }
         return resolveRelative(href, baseDir: opfDir)
     }
+    // swiftlint:enable cyclomatic_complexity
 }

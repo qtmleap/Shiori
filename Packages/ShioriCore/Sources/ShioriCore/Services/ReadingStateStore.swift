@@ -25,19 +25,19 @@ public final class BookReadingState: Identifiable {
     public internal(set) var bookmarkColor: BookmarkRibbonColor?
 
     public init(book: MangaItem) {
-        self.id = book.id
-        self.currentPage = book.currentPage
-        self.totalPages = book.totalPages
-        self.lastReadDate = book.lastReadDate
-        self.isCompleted = book.isCompleted
-        self.isFavorite = book.isFavorite
-        self.preferredDirection = book.preferredDirection
-        self.singleCoverOverride = book.singleCoverOverride
-        self.spreadShiftOverride = book.spreadShiftOverride
-        self.preferredSpreadMode = book.preferredSpreadMode
-        self.preferredVerticalMode = book.preferredVerticalMode
-        self.preferredMarginCrop = book.preferredMarginCrop
-        self.bookmarkColor = nil
+        id = book.id
+        currentPage = book.currentPage
+        totalPages = book.totalPages
+        lastReadDate = book.lastReadDate
+        isCompleted = book.isCompleted
+        isFavorite = book.isFavorite
+        preferredDirection = book.preferredDirection
+        singleCoverOverride = book.singleCoverOverride
+        spreadShiftOverride = book.spreadShiftOverride
+        preferredSpreadMode = book.preferredSpreadMode
+        preferredVerticalMode = book.preferredVerticalMode
+        preferredMarginCrop = book.preferredMarginCrop
+        bookmarkColor = nil
     }
 
     public var bookId: String { id }
@@ -52,7 +52,7 @@ public final class BookReadingState: Identifiable {
     public var isReading: Bool { !isUnread && !isCompleted }
 
     /// Copies reading-state fields from `book`, assigning only values that actually changed.
-    func apply(_ book: MangaItem) {
+    func apply(_ book: MangaItem) { // swiftlint:disable:this cyclomatic_complexity
         if currentPage != book.currentPage { currentPage = book.currentPage }
         if totalPages != book.totalPages { totalPages = book.totalPages }
         if lastReadDate != book.lastReadDate { lastReadDate = book.lastReadDate }

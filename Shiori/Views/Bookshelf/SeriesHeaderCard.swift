@@ -28,7 +28,7 @@ struct SeriesHeaderCard: View {
                     book: primary,
                     readingState: primaryState,
                     downloadProgress: downloadManager.progress(for: primary),
-                    showCloudBadge: false
+                    showCloudBadge: false,
                 )
                 .frame(width: isRegularWidth ? 108 : 82)
                 .shioriReaderZoomSource(id: headerSourceID)
@@ -94,7 +94,7 @@ struct SeriesHeaderCard: View {
                                 (primaryState.currentPage > 0 || primaryState.lastReadDate != nil)
                                     ? String(localized: "続きから読む")
                                     : String(localized: "1巻から読む"),
-                                systemImage: "book.fill"
+                                systemImage: "book.fill",
                             )
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 4)

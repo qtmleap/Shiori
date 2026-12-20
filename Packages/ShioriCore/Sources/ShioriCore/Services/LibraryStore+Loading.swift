@@ -25,6 +25,7 @@ extension LibraryStore {
         var fromLegacy: Bool
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     func loadPersistedState() async {
         defer {
             catalog.isLoaded = true
@@ -50,7 +51,8 @@ extension LibraryStore {
                 // One-time migration from the legacy JSON file.
                 guard let legacyURL,
                       let data = try? Data(contentsOf: legacyURL),
-                      let state = try? JSONDecoder().decode(PersistedShioriState.self, from: data) else {
+                      let state = try? JSONDecoder().decode(PersistedShioriState.self, from: data)
+                else {
                     return nil
                 }
                 books = state.books
@@ -75,7 +77,12 @@ extension LibraryStore {
             }
             let derived = CatalogComputation.derivedMap(for: books)
             // First derived snapshot is built here too, so the first frame after load already has groups.
-            let snapshot = CatalogComputation.buildSnapshot(books: books, derived: derived, unknownAuthor: unknownAuthor, generation: 0)
+            let snapshot = CatalogComputation.buildSnapshot(
+                books: books,
+                derived: derived,
+                unknownAuthor: unknownAuthor,
+                generation: 0,
+            )
             return LoadedState(
                 books: books,
                 derived: derived,
@@ -86,7 +93,7 @@ extension LibraryStore {
                 sanitizedChanges: fromLegacy ? books : changes,
                 legacySettings: legacySettings,
                 legacyDidSeed: legacyDidSeed,
-                fromLegacy: fromLegacy
+                fromLegacy: fromLegacy,
             )
         }.value
 
@@ -112,7 +119,8 @@ extension LibraryStore {
             catalog.replaceAll(mergedBooks, derived: mergedDerived)
         }
         catalog.shelves = loaded.shelves
-        let mergedBookmarks = loaded.bookmarks + readingState.bookmarks.filter { mark in !loaded.bookmarks.contains { $0.id == mark.id } }
+        let mergedBookmarks = loaded.bookmarks + readingState.bookmarks
+            .filter { mark in !loaded.bookmarks.contains { $0.id == mark.id } }
         readingState.load(books: mergedBooks, bookmarks: mergedBookmarks, history: loaded.history)
 
         if let legacySettings = loaded.legacySettings {

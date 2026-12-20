@@ -5,7 +5,9 @@ import UIKit
 extension PageCurlContainer {
     // MARK: Coordinator
 
-    final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
+    final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate,
+        UIGestureRecognizerDelegate
+    {
         var parent: PageCurlContainer
         weak var pageViewController: UIPageViewController?
         private var dismissPanGesture: UIPanGestureRecognizer?
@@ -40,26 +42,27 @@ extension PageCurlContainer {
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard gestureRecognizer === dismissPanGesture,
                   let pan = gestureRecognizer as? UIPanGestureRecognizer,
-                  let view = pageViewController?.view else {
+                  let view = pageViewController?.view
+            else {
                 return true
             }
-            guard parent.canSwipeDownToDismiss, parent.onSwipeDownDismiss != nil else { return false }
-            guard let current = currentController(), current.canBeginSwipeDownDismiss else { return false }
-            let v = pan.velocity(in: view)
+            guard parent.canSwipeDownToDismiss, parent.onSwipeDownDismiss != nil, let current = currentController(),
+                  current.canBeginSwipeDownDismiss else { return false }
+            let velocity = pan.velocity(in: view)
             // Require a clearly downward vertical swipe so horizontal page turns never get intercepted.
-            return v.y > 40 && v.y > abs(v.x) * 1.5
+            return velocity.y > 40 && velocity.y > abs(velocity.x) * 1.5
         }
 
         func gestureRecognizer(
             _ gestureRecognizer: UIGestureRecognizer,
-            shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+            shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer,
         ) -> Bool {
             gestureRecognizer === dismissPanGesture && otherGestureRecognizer is UIPanGestureRecognizer
         }
 
         func gestureRecognizer(
             _ gestureRecognizer: UIGestureRecognizer,
-            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer,
         ) -> Bool {
             false
         }
@@ -70,22 +73,22 @@ extension PageCurlContainer {
             let vy = gesture.velocity(in: view).y
 
             switch gesture.state {
-            case .began, .changed:
-                let progress = min(dy / 280.0, 1.0)
-                let scale = 1.0 - progress * 0.12
-                view.transform = CGAffineTransform(translationX: 0, y: dy).scaledBy(x: scale, y: scale)
-                view.layer.cornerRadius = progress * 28
-                view.layer.masksToBounds = dy > 0
-            case .ended:
-                if dy > 100 || vy > 750 {
-                    parent.onSwipeDownDismiss?()
-                } else {
+                case .began, .changed:
+                    let progress = min(dy / 280.0, 1.0)
+                    let scale = 1.0 - progress * 0.12
+                    view.transform = CGAffineTransform(translationX: 0, y: dy).scaledBy(x: scale, y: scale)
+                    view.layer.cornerRadius = progress * 28
+                    view.layer.masksToBounds = dy > 0
+                case .ended:
+                    if dy > 100 || vy > 750 {
+                        parent.onSwipeDownDismiss?()
+                    } else {
+                        resetDismissTransform(on: view)
+                    }
+                case .cancelled, .failed:
                     resetDismissTransform(on: view)
-                }
-            case .cancelled, .failed:
-                resetDismissTransform(on: view)
-            default:
-                break
+                default:
+                    break
             }
         }
 
@@ -95,7 +98,7 @@ extension PageCurlContainer {
                 delay: 0,
                 usingSpringWithDamping: 0.85,
                 initialSpringVelocity: 0.4,
-                options: [.allowUserInteraction, .beginFromCurrentState]
+                options: [.allowUserInteraction, .beginFromCurrentState],
             ) {
                 view.transform = .identity
                 view.layer.cornerRadius = 0
@@ -111,7 +114,7 @@ extension PageCurlContainer {
                 marginCropEnabled: parent.marginCropEnabled,
                 colorAdjustment: parent.colorAdjustment,
                 tapZonesEnabled: parent.tapZonesEnabled,
-                interactionMode: parent.interactionMode
+                interactionMode: parent.interactionMode,
             )
         }
 
@@ -153,7 +156,7 @@ extension PageCurlContainer {
                 slotIndex: index,
                 slot: parent.slots[index],
                 document: parent.document,
-                configuration: makeConfiguration()
+                configuration: makeConfiguration(),
             )
             wire(controller)
             cache[index] = controller
@@ -169,8 +172,8 @@ extension PageCurlContainer {
             }
             controller.onLongPressEnded = { [weak self] in self?.parent.onLongPressEnded?() }
             controller.onZoomStateChanged = { [weak self] index, zoomed in
-                guard let self, index == self.displayedSlotIndex || !zoomed else { return }
-                self.parent.onZoomStateChanged?(zoomed)
+                guard let self, index == displayedSlotIndex || !zoomed else { return }
+                parent.onZoomStateChanged?(zoomed)
             }
         }
 
@@ -211,22 +214,22 @@ extension PageCurlContainer {
 
         // MARK: UIPageViewControllerDataSource
 
-        // UIKit calls "Before" when swiping left-to-right (towards visual left).
-        // In RTL manga, visual left = NEXT page (+1). In LTR, visual left = PREVIOUS page (-1).
+        /// UIKit calls "Before" when swiping left-to-right (towards visual left).
+        /// In RTL manga, visual left = NEXT page (+1). In LTR, visual left = PREVIOUS page (-1).
         func pageViewController(
             _ pageViewController: UIPageViewController,
-            viewControllerBefore viewController: UIViewController
+            viewControllerBefore viewController: UIViewController,
         ) -> UIViewController? {
             guard let slotVC = viewController as? ReaderSlotViewController else { return nil }
             let target = (parent.direction == .rtl) ? (slotVC.slotIndex + 1) : (slotVC.slotIndex - 1)
             return self.viewController(forSlotIndex: target)
         }
 
-        // UIKit calls "After" when swiping right-to-left (towards visual right).
-        // In RTL manga, visual right = PREVIOUS page (-1). In LTR, visual right = NEXT page (+1).
+        /// UIKit calls "After" when swiping right-to-left (towards visual right).
+        /// In RTL manga, visual right = PREVIOUS page (-1). In LTR, visual right = NEXT page (+1).
         func pageViewController(
             _ pageViewController: UIPageViewController,
-            viewControllerAfter viewController: UIViewController
+            viewControllerAfter viewController: UIViewController,
         ) -> UIViewController? {
             guard let slotVC = viewController as? ReaderSlotViewController else { return nil }
             let target = (parent.direction == .rtl) ? (slotVC.slotIndex - 1) : (slotVC.slotIndex + 1)
@@ -237,7 +240,7 @@ extension PageCurlContainer {
 
         func pageViewController(
             _ pageViewController: UIPageViewController,
-            willTransitionTo pendingViewControllers: [UIViewController]
+            willTransitionTo pendingViewControllers: [UIViewController],
         ) {
             // Promote the page we are turning to so its decode jumps ahead of prefetch work.
             for case let pending as ReaderSlotViewController in pendingViewControllers {
@@ -249,10 +252,11 @@ extension PageCurlContainer {
             _ pageViewController: UIPageViewController,
             didFinishAnimating finished: Bool,
             previousViewControllers: [UIViewController],
-            transitionCompleted completed: Bool
+            transitionCompleted completed: Bool,
         ) {
             guard completed,
-                  let current = pageViewController.viewControllers?.first as? ReaderSlotViewController else {
+                  let current = pageViewController.viewControllers?.first as? ReaderSlotViewController
+            else {
                 return
             }
             displayedSlotIndex = current.slotIndex

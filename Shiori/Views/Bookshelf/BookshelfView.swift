@@ -12,7 +12,7 @@ struct BookshelfView: View {
     @Environment(JellyfinClient.self) var jellyfinClient
     @Environment(\.horizontalSizeClass) var sizeClass
 
-    @State var selectedShelfId: String? = nil
+    @State var selectedShelfId: String?
     @State var selectedFilter: ShelfFilter = .all
     @State var selectedGrouping: ShelfGrouping = .series
     @State var sortOrder: ShelfSortOrder = .recentlyRead
@@ -36,7 +36,8 @@ struct BookshelfView: View {
     var activeAppearance: ShelfAppearance {
         if let sid = selectedShelfId,
            let shelf = catalog.shelves.first(where: { $0.id == sid }),
-           let override = shelf.appearanceOverride {
+           let override = shelf.appearanceOverride
+        {
             return override
         }
         return settingsStore.shelfAppearance
@@ -75,7 +76,7 @@ struct BookshelfView: View {
             searchText: trimmedQuery,
             sortOrder: sortOrder,
             grouping: selectedGrouping,
-            stackSeries: settingsStore.stackSeriesOnShelf
+            stackSeries: settingsStore.stackSeriesOnShelf,
         )
     }
 
@@ -85,7 +86,7 @@ struct BookshelfView: View {
                 shelfId: selectedShelfId,
                 filter: selectedFilter,
                 searchText: trimmedQuery,
-                sortOrder: sortOrder
+                sortOrder: sortOrder,
             )
         }
     }
@@ -129,7 +130,7 @@ struct BookshelfView: View {
                                     withAnimation(.snappy(duration: 0.22)) {
                                         isSearchRevealed = false
                                     }
-                                }
+                                },
                             )
                             .padding(.horizontal, 16)
                             .transition(.move(edge: .top).combined(with: .opacity))
@@ -189,7 +190,7 @@ struct BookshelfView: View {
                 .shioriPullToRevealSearch(
                     isRevealed: $isSearchRevealed,
                     isFocused: isSearchFocused,
-                    searchText: searchText
+                    searchText: searchText,
                 )
             }
             .task(id: searchText) {

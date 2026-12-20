@@ -11,7 +11,7 @@ struct DiscoverView: View {
     @Environment(DownloadManager.self) private var downloadManager
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    @State private var randomSeed: UInt64 = UInt64(Date().timeIntervalSince1970)
+    @State private var randomSeed: UInt64 = .init(Date().timeIntervalSince1970)
     @State private var detailBook: MangaItem?
 
     private var isRegularWidth: Bool {
@@ -52,7 +52,7 @@ struct DiscoverView: View {
                             if !recommended.isEmpty {
                                 shelfCarouselSection(
                                     title: String(localized: "おすすめ"),
-                                    groups: recommended
+                                    groups: recommended,
                                 ) {
                                     // P0-3: value-based link; the 60-item list is resolved lazily by the destination.
                                     NavigationLink(value: DiscoverSeeAllRoute.recommended) {
@@ -66,7 +66,7 @@ struct DiscoverView: View {
                             if !recentlyAdded.isEmpty {
                                 shelfCarouselSection(
                                     title: String(localized: "最近追加"),
-                                    groups: recentlyAdded
+                                    groups: recentlyAdded,
                                 ) {
                                     NavigationLink(value: DiscoverSeeAllRoute.recentlyAdded) {
                                         seeAllLabel
@@ -79,11 +79,11 @@ struct DiscoverView: View {
                             if !randomPicks.isEmpty {
                                 shelfCarouselSection(
                                     title: String(localized: "ランダム"),
-                                    groups: randomPicks
+                                    groups: randomPicks,
                                 ) {
                                     Button {
                                         withAnimation(.easeInOut(duration: 0.25)) {
-                                            randomSeed = UInt64.random(in: 1...UInt64.max)
+                                            randomSeed = UInt64.random(in: 1 ... UInt64.max)
                                         }
                                     } label: {
                                         HStack(spacing: 4) {
@@ -126,7 +126,7 @@ struct DiscoverView: View {
                 browseCard(
                     title: String(localized: "著者"),
                     subtitle: String(localized: "\(catalog.discoverAuthorGroups.count)名"),
-                    systemImage: "person.2.fill"
+                    systemImage: "person.2.fill",
                 )
             }
             .buttonStyle(.plain)
@@ -137,7 +137,7 @@ struct DiscoverView: View {
                 browseCard(
                     title: String(localized: "タイトル別"),
                     subtitle: String(localized: "\(catalog.discoverTitleGroups.count)作品"),
-                    systemImage: "textformat.abc"
+                    systemImage: "textformat.abc",
                 )
             }
             .buttonStyle(.plain)
@@ -189,10 +189,10 @@ struct DiscoverView: View {
         .foregroundStyle(palette.secondaryText)
     }
 
-    private func shelfCarouselSection<Trailing: View>(
+    private func shelfCarouselSection(
         title: String,
         groups: [MangaSeriesGroup],
-        @ViewBuilder trailing: () -> Trailing
+        @ViewBuilder trailing: () -> some View,
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -244,7 +244,7 @@ struct DiscoverView: View {
                 showsContextMenu: true,
                 zoomSourcePrefix: "discover",
                 onTap: { handleTap(book) },
-                onShowDetail: { detailBook = libraryStore.live(book) }
+                onShowDetail: { detailBook = libraryStore.live(book) },
             )
         }
     }
@@ -268,8 +268,8 @@ enum DiscoverSeeAllRoute: Hashable {
 
     var title: String {
         switch self {
-        case .recommended: return String(localized: "おすすめ")
-        case .recentlyAdded: return String(localized: "最近追加")
+            case .recommended: String(localized: "おすすめ")
+            case .recentlyAdded: String(localized: "最近追加")
         }
     }
 }

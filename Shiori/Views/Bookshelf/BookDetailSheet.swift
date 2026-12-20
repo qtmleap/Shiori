@@ -25,7 +25,7 @@ struct BookDetailSheet: View {
                         BookCoverView(
                             book: liveBook,
                             readingState: reading,
-                            downloadProgress: download
+                            downloadProgress: download,
                         )
                         .frame(width: 108)
 
@@ -49,7 +49,9 @@ struct BookDetailSheet: View {
                             }
                             ProgressView(value: reading.progress)
                                 .tint(Color.accentColor)
-                            Text(reading.isCompleted ? String(localized: "読了済み") : String(localized: "読書進捗: \(Int(reading.progress * 100))%"))
+                            Text(reading
+                                .isCompleted ? String(localized: "読了済み") :
+                                String(localized: "読書進捗: \(Int(reading.progress * 100))%"))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -63,8 +65,13 @@ struct BookDetailSheet: View {
                             dismiss()
                             onRead(libraryStore.live(book), nil)
                         } label: {
-                            Label(reading.currentPage > 0 ? String(localized: "続きから読む (P.\(reading.currentPage + 1))") : String(localized: "最初から読む"), systemImage: "book.fill")
-                                .font(.headline)
+                            Label(
+                                reading
+                                    .currentPage > 0 ? String(localized: "続きから読む (P.\(reading.currentPage + 1))") :
+                                    String(localized: "最初から読む"),
+                                systemImage: "book.fill",
+                            )
+                            .font(.headline)
                         }
                     } else if liveBook.source == .jellyfin {
                         Button {
@@ -80,7 +87,7 @@ struct BookDetailSheet: View {
                     } label: {
                         Label(
                             reading.isFavorite ? String(localized: "お気に入り解除") : String(localized: "お気に入り"),
-                            systemImage: reading.isFavorite ? "heart.slash" : "heart"
+                            systemImage: reading.isFavorite ? "heart.slash" : "heart",
                         )
                     }
                 }

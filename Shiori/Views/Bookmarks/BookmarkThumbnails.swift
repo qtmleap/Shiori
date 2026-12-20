@@ -25,7 +25,7 @@ struct BookmarkPageThumbView: View {
         }
         .overlay(
             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .stroke(.primary.opacity(0.14), lineWidth: 0.6)
+                .stroke(.primary.opacity(0.14), lineWidth: 0.6),
         )
         .task(id: "\(book?.id ?? "")-\(pageIndex)-\(book?.localFileName ?? "")") {
             guard let book else { return }
@@ -35,11 +35,11 @@ struct BookmarkPageThumbView: View {
                 let pageThumb = await BookmarkThumbnailCache.thumbnail(
                     bookId: book.id,
                     pageIndex: pageIndex,
-                    epubURL: localURL
+                    epubURL: localURL,
                 )
                 guard !Task.isCancelled else { return }
                 if let pageThumb {
-                    self.image = pageThumb
+                    image = pageThumb
                     return
                 }
             }
@@ -47,10 +47,10 @@ struct BookmarkPageThumbView: View {
                 bookId: cover.bookId,
                 imageTag: cover.imageTag,
                 localFileURL: coverSources?.localFileURL(for: cover),
-                remoteURL: coverSources?.remoteURL(for: cover)
+                remoteURL: coverSources?.remoteURL(for: cover),
             )
             guard !Task.isCancelled, let coverImage else { return }
-            self.image = coverImage
+            image = coverImage
         }
     }
 }
@@ -81,7 +81,8 @@ enum BookmarkThumbnailCache {
         let cacheURL = fileURL(bookId: bookId, pageIndex: pageIndex)
         if let cacheURL,
            let data = try? Data(contentsOf: cacheURL),
-           let cached = UIImage(data: data) {
+           let cached = UIImage(data: data)
+        {
             return cached.preparingForDisplay() ?? cached
         }
         if Task.isCancelled { return nil }

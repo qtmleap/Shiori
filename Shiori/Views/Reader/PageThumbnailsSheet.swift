@@ -45,12 +45,12 @@ struct PageThumbnailsSheet: View {
                 .padding(.vertical, 8)
 
                 switch selectedTab {
-                case .thumbnails:
-                    thumbnailGrid
-                case .bookmarks:
-                    bookmarksList
-                case .toc:
-                    tocList
+                    case .thumbnails:
+                        thumbnailGrid
+                    case .bookmarks:
+                        bookmarksList
+                    case .toc:
+                        tocList
                 }
             }
             .navigationTitle(book.displayTitle.isEmpty ? String(localized: "ページ") : book.displayTitle)
@@ -69,7 +69,7 @@ struct PageThumbnailsSheet: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 14) {
-                    ForEach(0..<document.pageCount, id: \.self) { index in
+                    ForEach(0 ..< document.pageCount, id: \.self) { index in
                         let isCurrent = (index == currentPage)
                         let isWide = widePageIndices.contains(index)
                         let mark = readingState.bookmark(forBookId: book.id, pageIndex: index)
@@ -91,8 +91,8 @@ struct PageThumbnailsSheet: View {
                                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                                 .stroke(
                                                     isCurrent ? Color.accentColor : Color.primary.opacity(0.18),
-                                                    lineWidth: isCurrent ? 2.5 : 0.8
-                                                )
+                                                    lineWidth: isCurrent ? 2.5 : 0.8,
+                                                ),
                                         )
 
                                     if let mark {
@@ -175,28 +175,27 @@ struct PageThumbnailsSheet: View {
         }
     }
 
+    @ViewBuilder
     private var tocList: some View {
-        Group {
-            if document.toc.isEmpty {
-                ContentUnavailableView("目次なし", systemImage: "list.bullet.rectangle")
-            } else {
-                List(document.toc) { entry in
-                    Button {
-                        onSelectPage(entry.pageIndex)
-                        dismiss()
-                    } label: {
-                        HStack {
-                            Text(entry.title)
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Text("P.\(entry.pageIndex + 1)")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
+        if document.toc.isEmpty {
+            ContentUnavailableView("目次なし", systemImage: "list.bullet.rectangle")
+        } else {
+            List(document.toc) { entry in
+                Button {
+                    onSelectPage(entry.pageIndex)
+                    dismiss()
+                } label: {
+                    HStack {
+                        Text(entry.title)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Text("P.\(entry.pageIndex + 1)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
-                    .shioriCardRow(appearance)
                 }
+                .buttonStyle(.plain)
+                .shioriCardRow(appearance)
             }
         }
     }

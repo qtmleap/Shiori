@@ -39,6 +39,7 @@ struct StatusBarHidingBridge: UIViewControllerRepresentable {
             view.backgroundColor = .clear
             view.isUserInteractionEnabled = false
         }
+
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
             setNeedsStatusBarAppearanceUpdate()

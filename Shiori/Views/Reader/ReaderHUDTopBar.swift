@@ -5,7 +5,7 @@ import UIKit
 struct HUDIconButton: View {
     let systemName: String
     var isActive: Bool = false
-    var tint: Color? = nil
+    var tint: Color?
     let label: LocalizedStringKey
     let action: () -> Void
 
@@ -45,12 +45,12 @@ struct ReaderTopBar<PopoverContent: View>: View {
 
     var body: some View {
         switch interactionMode {
-        case .books:
-            booksFloatingTopBar
-        case .kindle:
-            kindleTopBar
-        case .iBunkoS:
-            iBunkoTopBar
+            case .books:
+                booksFloatingTopBar
+            case .kindle:
+                kindleTopBar
+            case .iBunkoS:
+                iBunkoTopBar
         }
     }
 
@@ -76,7 +76,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
                             systemName: "rectangle.2.swap",
                             isActive: spreadShift,
                             label: "見開きズレ補正",
-                            action: onToggleSpreadShift
+                            action: onToggleSpreadShift,
                         )
                         .help("見開きズレ補正")
                     }
@@ -86,7 +86,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
                     }
                     .popover(isPresented: Binding(
                         get: { showingSettings && isRegularWidth },
-                        set: { showingSettings = $0 }
+                        set: { showingSettings = $0 },
                     ), arrowEdge: .top) {
                         popoverContent()
                     }
@@ -95,14 +95,14 @@ struct ReaderTopBar<PopoverContent: View>: View {
                         systemName: "magnifyingglass",
                         isActive: loupeModeActive,
                         label: "ルーペ",
-                        action: onToggleLoupe
+                        action: onToggleLoupe,
                     )
 
                     glassCapsuleIcon(
                         systemName: hasBookmark ? "bookmark.fill" : "bookmark",
                         tint: bookmarkColor,
                         label: "しおり",
-                        action: onBookmark
+                        action: onBookmark,
                     )
                 }
                 .padding(.horizontal, 4)
@@ -116,10 +116,10 @@ struct ReaderTopBar<PopoverContent: View>: View {
             LinearGradient(
                 colors: [
                     (darkBackground ? Color.black : Color(uiColor: .systemBackground)).opacity(0.42),
-                    .clear
+                    .clear,
                 ],
                 startPoint: .top,
-                endPoint: .bottom
+                endPoint: .bottom,
             )
             .ignoresSafeArea(edges: .top)
             .allowsHitTesting(false)
@@ -131,7 +131,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
         isActive: Bool = false,
         tint: Color? = nil,
         label: LocalizedStringKey,
-        action: @escaping () -> Void
+        action: @escaping () -> Void,
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
@@ -168,7 +168,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
                     systemName: "rectangle.2.swap",
                     isActive: spreadShift,
                     label: "見開きズレ補正",
-                    action: onToggleSpreadShift
+                    action: onToggleSpreadShift,
                 )
                 .help("見開きズレ補正")
             }
@@ -178,7 +178,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
             }
             .popover(isPresented: Binding(
                 get: { showingSettings && isRegularWidth },
-                set: { showingSettings = $0 }
+                set: { showingSettings = $0 },
             ), arrowEdge: .top) {
                 popoverContent()
             }
@@ -187,7 +187,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
                 systemName: hasBookmark ? "bookmark.fill" : "bookmark",
                 tint: bookmarkColor,
                 label: "しおり",
-                action: onBookmark
+                action: onBookmark,
             )
         }
         .padding(.horizontal, 8)
@@ -222,7 +222,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
                     systemName: "rectangle.2.swap",
                     isActive: spreadShift,
                     label: "見開きズレ補正",
-                    action: onToggleSpreadShift
+                    action: onToggleSpreadShift,
                 )
                 .help("見開きズレ補正")
             }
@@ -231,14 +231,14 @@ struct ReaderTopBar<PopoverContent: View>: View {
                 systemName: "plus.magnifyingglass",
                 isActive: loupeModeActive,
                 label: "ルーペ",
-                action: onToggleLoupe
+                action: onToggleLoupe,
             )
 
             HUDIconButton(
                 systemName: hasBookmark ? "bookmark.fill" : "bookmark",
                 tint: bookmarkColor,
                 label: "しおり",
-                action: onBookmark
+                action: onBookmark,
             )
 
             HUDIconButton(systemName: "slider.horizontal.3", label: "リーダー設定") {
@@ -246,7 +246,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
             }
             .popover(isPresented: Binding(
                 get: { showingSettings && isRegularWidth },
-                set: { showingSettings = $0 }
+                set: { showingSettings = $0 },
             ), arrowEdge: .top) {
                 popoverContent()
             }

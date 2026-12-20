@@ -1,6 +1,6 @@
-import XCTest
-import ShioriCore
 @testable import Shiori
+import ShioriCore
+import XCTest
 
 extension ShioriTests {
     func testFastCoverHeaderWideDetectionAndNormalizedCropRect() async throws {
@@ -54,7 +54,7 @@ extension ShioriTests {
         XCTAssertLessThan(DownloadQuality.compact.compressionRank, DownloadQuality.ultraCompact.compressionRank)
         XCTAssertGreaterThan(
             iPhonePro.targetMaxPixel(forImageWidth: 2714, height: 1920, quality: .standard),
-            iPhonePro.targetMaxPixel(forImageWidth: 1357, height: 1920, quality: .standard)
+            iPhonePro.targetMaxPixel(forImageWidth: 1357, height: 1920, quality: .standard),
         )
 
         // 2. Real EPUB compression & readability check
@@ -77,7 +77,7 @@ extension ShioriTests {
             inputURL: sourceURL,
             outputURL: compactURL,
             quality: .compact,
-            displayProfile: iPhonePro
+            displayProfile: iPhonePro,
         )
         XCTAssertGreaterThan(compactResult.processedImageCount, 0)
         XCTAssertGreaterThan(compactResult.compressedBytes, 0)
@@ -87,7 +87,7 @@ extension ShioriTests {
             inputURL: sourceURL,
             outputURL: ultraURL,
             quality: .ultraCompact,
-            displayProfile: iPhonePro
+            displayProfile: iPhonePro,
         )
         XCTAssertLessThanOrEqual(ultraResult.compressedBytes, compactResult.compressedBytes)
 
@@ -102,7 +102,7 @@ extension ShioriTests {
             inputURL: sourceURL,
             outputURL: origURL,
             quality: .original,
-            displayProfile: iPhonePro
+            displayProfile: iPhonePro,
         )
         XCTAssertEqual(origResult.compressedBytes, origResult.originalBytes)
         XCTAssertEqual(origResult.reencodedImageCount, 0)
@@ -124,13 +124,13 @@ extension ShioriTests {
         let fileName = "\(bookId).epub"
         let epubURL = booksDir.appendingPathComponent(fileName)
         try SampleEPUBGenerator.generateEPUB(spec: SampleEPUBGenerator.defaultSamples[0], at: epubURL)
-        let originalSize = Int64((try epubURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        let originalSize = try Int64((epubURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
 
         let dm = DownloadManager(booksDirectory: booksDir)
         let store = LibraryStore(
             jellyfinClient: JellyfinClient(),
             downloadManager: dm,
-            inMemoryStore: true
+            inMemoryStore: true,
         )
         let item = MangaItem(
             id: bookId,
@@ -138,7 +138,7 @@ extension ShioriTests {
             source: .jellyfin,
             jellyfinItemId: "jf-1",
             localFileName: fileName,
-            fileSizeBytes: originalSize
+            fileSizeBytes: originalSize,
         )
         store.books = [item]
         dm.registerLocalFile(named: fileName, bookId: bookId, sizeBytes: originalSize)

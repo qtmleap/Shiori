@@ -55,7 +55,7 @@ extension LibraryStore {
                 isFavorite: spec.volumeNumber == 1,
                 preferredDirection: .rtl,
                 shelfIds: spec.volumeNumber == 1 ? [] : ["shelf-tsundoku"],
-                tags: ["サンプル", "EPUB 3.0", "右開き"]
+                tags: ["サンプル", "EPUB 3.0", "右開き"],
             )
             created.append((item, nil))
         }
@@ -84,7 +84,8 @@ extension LibraryStore {
         let booksDirectory = downloadManager.booksDirectory
 
         let imported: ImportedEPUB = try await Task.detached(priority: .userInitiated) {
-            let ext = securityScopedURL.pathExtension.lowercased().isEmpty ? "epub" : securityScopedURL.pathExtension.lowercased()
+            let ext = securityScopedURL.pathExtension.lowercased().isEmpty ? "epub" : securityScopedURL.pathExtension
+                .lowercased()
             let bookId = UUID().uuidString
             let destFileName = "\(bookId).\(ext)"
             let destURL = booksDirectory.appendingPathComponent(destFileName)
@@ -114,7 +115,7 @@ extension LibraryStore {
                 fileSizeBytes: size,
                 currentPage: 0,
                 totalPages: doc.pageCount,
-                preferredDirection: doc.metadata.pageProgressionDirection
+                preferredDirection: doc.metadata.pageProgressionDirection,
             ))
             return ImportedEPUB(item: item, derived: BookDerived(book: item), sizeBytes: size)
         }.value
@@ -149,7 +150,11 @@ extension LibraryStore {
             var changed: [MangaItem] = []
             changed.reserveCapacity(plan.updates.count + plan.insertions.count)
             for update in plan.updates {
-                guard let result = catalog.update(id: update.patch.bookId, derived: update.derived, { update.patch.apply(to: &$0) }),
+                guard let result = catalog.update(
+                          id: update.patch.bookId,
+                          derived: update.derived,
+                          { update.patch.apply(to: &$0) },
+                      ),
                       result.impact != .none else { continue }
                 impact = max(impact, result.impact)
                 changed.append(result.book)

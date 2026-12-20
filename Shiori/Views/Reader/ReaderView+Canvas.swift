@@ -7,22 +7,22 @@ extension ReaderView {
 
     @ViewBuilder
     func readerCanvas(document: EPUBDocument) -> some View {
-        let s = settings
+        let config = settings
         ZStack {
-            if s.layoutMode == .webtoon {
+            if config.layoutMode == .webtoon {
                 WebtoonReaderView(
                     document: document,
                     currentPage: $currentPage,
-                    marginCropEnabled: s.marginCropEnabled,
-                    colorAdjustment: s.colorAdjustment,
-                    darkBackground: s.backgroundBrightnessDark,
+                    marginCropEnabled: config.marginCropEnabled,
+                    colorAdjustment: config.colorAdjustment,
+                    darkBackground: config.backgroundBrightnessDark,
                     onToggleHUD: {
                         guard !showingSettingsSheet else { return }
                         withAnimation(.easeInOut(duration: 0.2)) { showHUD.toggle() }
                     },
                     onUserScroll: {
                         hideHUDIfVisible()
-                    }
+                    },
                 )
             } else {
                 // Pure UIKit page container for curl / slide / fade: bitmaps are drawn straight by image views
@@ -33,14 +33,14 @@ extension ReaderView {
                     slotsRevision: slotsRevision,
                     currentSlotIndex: $currentSlotIndex,
                     direction: direction,
-                    transitionStyle: s.transitionStyle,
-                    darkBackground: s.backgroundBrightnessDark,
+                    transitionStyle: config.transitionStyle,
+                    darkBackground: config.backgroundBrightnessDark,
                     hidesSystemBars: !showHUD,
                     canSwipeDownToDismiss: !loupeModeActive && !showingSettingsSheet && !isScrubbing,
-                    marginCropEnabled: s.marginCropEnabled,
-                    colorAdjustment: s.colorAdjustment,
-                    tapZonesEnabled: s.tapZonesEnabled,
-                    interactionMode: s.interactionMode,
+                    marginCropEnabled: config.marginCropEnabled,
+                    colorAdjustment: config.colorAdjustment,
+                    tapZonesEnabled: config.tapZonesEnabled,
+                    interactionMode: config.interactionMode,
                     onTapAction: { action in handleTap(action: action) },
                     onLongPressChanged: { point, size, image in
                         loupe.update(point: point, size: size, image: image)
@@ -57,11 +57,11 @@ extension ReaderView {
                     },
                     onControllerReady: { controller in
                         controllerBox.controller = controller
-                    }
+                    },
                 )
                 // Recreate UIPageViewController only when transition style or single/double-page mode changes
                 // (prevents UIKit .pageCurl from retaining a stale 2-page spread across iPad rotation).
-                .id("pvc-\(s.transitionStyle.rawValue)-\(isDoublePageActive)")
+                .id("pvc-\(config.transitionStyle.rawValue)-\(isDoublePageActive)")
                 .ignoresSafeArea()
             }
 
@@ -77,7 +77,7 @@ extension ReaderView {
                                 }
                                 .onEnded { _ in
                                     loupe.end()
-                                }
+                                },
                         )
                 }
             }
@@ -92,67 +92,68 @@ extension ReaderView {
         let fg: Color = darkBackground ? .white.opacity(0.65) : .secondary
 
         switch settings.interactionMode {
-        case .kindle:
-            // Kindle-style minimal bottom footer: page left, percent right, hairline progress bar
-            VStack(spacing: 4) {
-                Spacer()
-                HStack {
-                    Text("P.\(label)")
+            case .kindle:
+                // Kindle-style minimal bottom footer: page left, percent right, hairline progress bar
+                VStack(spacing: 4) {
                     Spacer()
-                    Text("\(percent)%")
-                }
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(fg)
-                .padding(.horizontal, 18)
-
-                GeometryReader { barGeo in
-                    let ratio = doc.pageCount > 1 ? CGFloat(currentPage + 1) / CGFloat(doc.pageCount) : 1
-                    ZStack(alignment: direction == .rtl ? .trailing : .leading) {
-                        Capsule()
-                            .fill(fg.opacity(0.22))
-                        Capsule()
-                            .fill(fg.opacity(0.72))
-                            .frame(width: max(4, barGeo.size.width * ratio))
+                    HStack {
+                        Text("P.\(label)")
+                        Spacer()
+                        Text("\(percent)%")
                     }
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(fg)
+                    .padding(.horizontal, 18)
+
+                    GeometryReader { barGeo in
+                        let ratio = doc.pageCount > 1 ? CGFloat(currentPage + 1) / CGFloat(doc.pageCount) : 1
+                        ZStack(alignment: direction == .rtl ? .trailing : .leading) {
+                            Capsule()
+                                .fill(fg.opacity(0.22))
+                            Capsule()
+                                .fill(fg.opacity(0.72))
+                                .frame(width: max(4, barGeo.size.width * ratio))
+                        }
+                    }
+                    .frame(height: 2)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 6)
                 }
-                .frame(height: 2)
-                .padding(.horizontal, 18)
-                .padding(.bottom, 6)
-            }
-        case .books:
-            // Apple Books-style centered subtle page number with translucent pill backing so it stays readable over full-bleed manga pages
-            VStack {
-                Spacer()
-                Text(label)
-                    .font(.caption2.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(darkBackground ? Color.white.opacity(0.88) : Color.primary.opacity(0.78))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 3)
-                    .background(
-                        darkBackground
-                            ? Color.black.opacity(0.55)
-                            : Color(uiColor: .systemBackground).opacity(0.82),
-                        in: Capsule()
-                    )
-                    .padding(.bottom, 8)
-            }
-            .frame(maxWidth: .infinity)
-        case .iBunkoS:
-            // Classic iBunkoS compact corner pill
-            VStack {
-                Spacer()
-                HStack {
+            case .books:
+                // Apple Books-style centered subtle page number with translucent pill backing so it stays readable over
+                // full-bleed manga pages
+                VStack {
                     Spacer()
                     Text(label)
                         .font(.caption2.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(darkBackground ? Color.white.opacity(0.88) : Color.primary.opacity(0.78))
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(.black.opacity(0.55), in: Capsule())
-                        .padding(.trailing, 14)
-                        .padding(.bottom, 10)
+                        .padding(.vertical, 3)
+                        .background(
+                            darkBackground
+                                ? Color.black.opacity(0.55)
+                                : Color(uiColor: .systemBackground).opacity(0.82),
+                            in: Capsule(),
+                        )
+                        .padding(.bottom, 8)
                 }
-            }
+                .frame(maxWidth: .infinity)
+            case .iBunkoS:
+                // Classic iBunkoS compact corner pill
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        Text(label)
+                            .font(.caption2.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(.black.opacity(0.55), in: Capsule())
+                            .padding(.trailing, 14)
+                            .padding(.bottom, 10)
+                    }
+                }
         }
     }
 

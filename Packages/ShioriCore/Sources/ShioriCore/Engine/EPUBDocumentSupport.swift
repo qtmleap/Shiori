@@ -46,8 +46,8 @@ final class ArchivePool: @unchecked Sendable {
 
     init(url: URL, primary: Archive, maxCount: Int = 3) {
         self.url = url
-        self.idle = [primary]
-        self.created = 1
+        idle = [primary]
+        created = 1
         self.maxCount = max(1, maxCount)
     }
 
@@ -115,7 +115,7 @@ actor PageImageLoader {
         _ key: LoadKey,
         isForeground: Bool,
         isPrefetch: Bool = false,
-        expectedGeneration: UInt64? = nil
+        expectedGeneration: UInt64? = nil,
     ) async -> UIImage? {
         if let existing = inflight[key] {
             if isForeground && existing.isPrefetch {

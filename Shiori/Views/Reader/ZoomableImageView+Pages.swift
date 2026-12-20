@@ -20,7 +20,7 @@ extension ReaderSlotViewController {
         }
 
         let pair = slot.visualPair(direction: configuration.direction)
-        let visual: [Int] = [pair.left, pair.right].compactMap { $0 }
+        let visual: [Int] = [pair.left, pair.right].compactMap(\.self)
         for pageIndex in visual {
             let state = PageState(pageIndex: pageIndex, isText: false)
             if let cached = document.cachedBestPageImage(at: pageIndex) {
@@ -60,19 +60,19 @@ extension ReaderSlotViewController {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 state.cropRequested = false
-                guard self.configuration.marginCropEnabled, state.crop != rect else { return }
+                guard configuration.marginCropEnabled, state.crop != rect else { return }
                 state.crop = rect
                 state.surface.setNormalizedCrop(rect)
-                self.layoutPages()
+                layoutPages()
             }
         }
     }
 
     func aspect(of state: PageState) -> CGFloat {
         if let image = state.image, image.size.width > 0, image.size.height > 0 {
-            let w = image.size.width * state.crop.width
-            let h = image.size.height * state.crop.height
-            if w > 0, h > 0 { return w / h }
+            let width = image.size.width * state.crop.width
+            let height = image.size.height * state.crop.height
+            if width > 0, height > 0 { return width / height }
         }
         if let known = document.pageAspectRatio(at: state.pageIndex), known > 0.05 { return known }
         return 0.7
@@ -109,7 +109,12 @@ extension ReaderSlotViewController {
         }
         if pageStates.count == 2 {
             let gutterWidth = max(8, width * 0.016)
-            gutterLayer.frame = CGRect(x: pageStates[0].surface.frame.maxX - gutterWidth / 2, y: 0, width: gutterWidth, height: height)
+            gutterLayer.frame = CGRect(
+                x: pageStates[0].surface.frame.maxX - gutterWidth / 2,
+                y: 0,
+                width: gutterWidth,
+                height: height,
+            )
         }
         CATransaction.commit()
         centerContent()
@@ -145,7 +150,11 @@ extension ReaderSlotViewController {
             let task = Task { @MainActor [weak self] in
                 guard let self else { return }
                 let maxPixel = EPUBDocument.defaultPageMaxPixelDimension
-                var image = await self.document.loadPageImage(at: pageIndex, maxPixelDimension: maxPixel, isForeground: foreground)
+                var image = await self.document.loadPageImage(
+                    at: pageIndex,
+                    maxPixelDimension: maxPixel,
+                    isForeground: foreground,
+                )
                 if image == nil, !Task.isCancelled, self.isVisible {
                     image = await self.document.loadPageImage(at: pageIndex, maxPixelDimension: maxPixel, isForeground: true)
                 }
@@ -192,7 +201,7 @@ extension ReaderSlotViewController {
         hiResTask = Task { @MainActor [weak self] in
             for state in pending {
                 guard let self, !Task.isCancelled else { return }
-                let image = await self.document.loadPageImage(at: state.pageIndex, maxPixelDimension: target, isForeground: true)
+                let image = await document.loadPageImage(at: state.pageIndex, maxPixelDimension: target, isForeground: true)
                 guard !Task.isCancelled, let image else { continue }
                 state.isHiRes = true
                 if let current = state.image?.cgImage, let new = image.cgImage, new.width > current.width {
@@ -203,5 +212,4 @@ extension ReaderSlotViewController {
             self?.hiResTask = nil
         }
     }
-
 }

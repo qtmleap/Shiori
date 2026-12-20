@@ -9,15 +9,14 @@ public enum ShioriPersistenceSchema {
         CachedBookmarkEntity.self,
         CachedReadingHistoryEntity.self,
         CachedCustomShelfEntity.self,
-        CachedJellyfinFolderEntity.self
+        CachedJellyfinFolderEntity.self,
     ])
 
     public static func makeContainer(inMemory: Bool) throws -> ModelContainer {
-        let config: ModelConfiguration
-        if inMemory {
-            config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        let config = if inMemory {
+            ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         } else {
-            config = ModelConfiguration("ShioriStore", schema: schema, isStoredInMemoryOnly: false)
+            ModelConfiguration("ShioriStore", schema: schema, isStoredInMemoryOnly: false)
         }
         return try ModelContainer(for: schema, configurations: [config])
     }
@@ -30,7 +29,12 @@ public struct PersistedLibrarySnapshot: Sendable {
     public var history: [ReadingHistoryEntry]
     public var shelves: [CustomShelf]
 
-    public init(books: [MangaItem] = [], bookmarks: [ShioriBookmark] = [], history: [ReadingHistoryEntry] = [], shelves: [CustomShelf] = []) {
+    public init(
+        books: [MangaItem] = [],
+        bookmarks: [ShioriBookmark] = [],
+        history: [ReadingHistoryEntry] = [],
+        shelves: [CustomShelf] = [],
+    ) {
         self.books = books
         self.bookmarks = bookmarks
         self.history = history
@@ -63,9 +67,9 @@ public struct PersistenceBatch: Sendable {
 
     public var isEmpty: Bool {
         bookUpserts.isEmpty && bookDeletes.isEmpty &&
-        bookmarkUpserts.isEmpty && bookmarkDeletes.isEmpty && bookmarkDeletesForBooks.isEmpty &&
-        historyUpserts.isEmpty && historyDeletesForBooks.isEmpty && historyReplacement == nil &&
-        shelvesReplacement == nil && folderSaves.isEmpty
+            bookmarkUpserts.isEmpty && bookmarkDeletes.isEmpty && bookmarkDeletesForBooks.isEmpty &&
+            historyUpserts.isEmpty && historyDeletesForBooks.isEmpty && historyReplacement == nil &&
+            shelvesReplacement == nil && folderSaves.isEmpty
     }
 
     public mutating func upsertBook(_ item: MangaItem) {

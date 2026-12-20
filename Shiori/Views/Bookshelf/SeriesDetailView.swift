@@ -42,7 +42,7 @@ struct SeriesDetailView: View {
                         isRegularWidth: isRegularWidth,
                         palette: palette,
                         onOpenBook: onOpenBook,
-                        onTapBook: handleTap
+                        onTapBook: handleTap,
                     )
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(isRegularWidth ? 18 : 14)
@@ -61,7 +61,7 @@ struct SeriesDetailView: View {
                             totalVolumes: booksInSeries.count,
                             palette: palette,
                             onTap: { handleTap(book) },
-                            onShowDetail: { detailBook = libraryStore.live(book) }
+                            onShowDetail: { detailBook = libraryStore.live(book) },
                         )
                     }
                 }
@@ -86,7 +86,7 @@ struct SeriesDetailView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
-                            for b in downloadable { libraryStore.downloadBook(b) }
+                            for book in downloadable { libraryStore.downloadBook(book) }
                         } label: {
                             Label("全\(downloadable.count)巻をダウンロード", systemImage: "arrow.down.circle")
                         }

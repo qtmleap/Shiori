@@ -10,9 +10,9 @@ struct EPUBFileFingerprint: Sendable {
     init?(url: URL) {
         guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
               let size = values.fileSize else { return nil }
-        self.name = url.lastPathComponent
+        name = url.lastPathComponent
         self.size = Int64(size)
-        self.modifiedAt = (values.contentModificationDate ?? .distantPast).timeIntervalSince1970
+        modifiedAt = (values.contentModificationDate ?? .distantPast).timeIntervalSince1970
     }
 
     var cacheFileName: String {
@@ -95,12 +95,12 @@ enum EPUBMetaStore {
         guard let files = try? fm.contentsOfDirectory(
             at: dir,
             includingPropertiesForKeys: [.contentModificationDateKey],
-            options: [.skipsHiddenFiles]
+            options: [.skipsHiddenFiles],
         ), files.count > maxEntries else { return }
         let sorted = files.sorted {
-            let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return a < b
+            let lhs = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let rhs = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return lhs < rhs
         }
         for file in sorted.prefix(files.count - maxEntries + 100) {
             try? fm.removeItem(at: file)

@@ -26,7 +26,7 @@ public actor ShioriPersistenceActor: ModelActor {
         }
         self.queue = queue
         self.modelContainer = modelContainer
-        self.modelExecutor = DefaultSerialModelExecutor(modelContext: context)
+        modelExecutor = DefaultSerialModelExecutor(modelContext: context)
     }
 
     public static func makeInBackground(container: ModelContainer) async -> ShioriPersistenceActor {
@@ -38,13 +38,13 @@ public actor ShioriPersistenceActor: ModelActor {
     public func loadSnapshot() -> PersistedLibrarySnapshot {
         let books = ((try? modelContext.fetch(FetchDescriptor<CachedBookEntity>())) ?? []).map { $0.toMangaItem() }
         let bookmarks = ((try? modelContext.fetch(FetchDescriptor<CachedBookmarkEntity>(
-            sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]
+            sortBy: [SortDescriptor(\.updatedAt, order: .reverse)],
         ))) ?? []).map { $0.toBookmark() }
         let history = ((try? modelContext.fetch(FetchDescriptor<CachedReadingHistoryEntity>(
-            sortBy: [SortDescriptor(\.readAt, order: .reverse)]
+            sortBy: [SortDescriptor(\.readAt, order: .reverse)],
         ))) ?? []).map { $0.toEntry() }
         let shelves = ((try? modelContext.fetch(FetchDescriptor<CachedCustomShelfEntity>(
-            sortBy: [SortDescriptor(\.sortOrder)]
+            sortBy: [SortDescriptor(\.sortOrder)],
         ))) ?? []).map { $0.toShelf() }
         return PersistedLibrarySnapshot(books: books, bookmarks: bookmarks, history: history, shelves: shelves)
     }
@@ -52,7 +52,7 @@ public actor ShioriPersistenceActor: ModelActor {
     public func fetchCachedJellyfinFolder(serverId: String, parentId: String) -> [JellyfinBaseItem] {
         let descriptor = FetchDescriptor<CachedJellyfinFolderEntity>(
             predicate: #Predicate { $0.serverId == serverId && $0.parentId == parentId },
-            sortBy: [SortDescriptor(\.sortIndex)]
+            sortBy: [SortDescriptor(\.sortIndex)],
         )
         return ((try? modelContext.fetch(descriptor)) ?? []).map { $0.toJellyfinItem() }
     }
@@ -68,6 +68,7 @@ public actor ShioriPersistenceActor: ModelActor {
         return changed
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     public func apply(_ batch: PersistenceBatch) {
         guard !batch.isEmpty else { return }
         let context = modelContext
@@ -139,7 +140,7 @@ public actor ShioriPersistenceActor: ModelActor {
             let serverId = save.serverId
             let parentId = save.parentId
             let descriptor = FetchDescriptor<CachedJellyfinFolderEntity>(
-                predicate: #Predicate { $0.serverId == serverId && $0.parentId == parentId }
+                predicate: #Predicate { $0.serverId == serverId && $0.parentId == parentId },
             )
             for existing in (try? context.fetch(descriptor)) ?? [] { context.delete(existing) }
             for (idx, item) in save.items.enumerated() {

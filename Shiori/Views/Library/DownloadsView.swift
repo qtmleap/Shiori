@@ -72,7 +72,7 @@ private struct DownloadedBookRow: View {
                 BookCoverView(
                     book: book,
                     readingState: reading,
-                    downloadProgress: download
+                    downloadProgress: download,
                 )
                 .frame(width: 44)
 
@@ -84,7 +84,7 @@ private struct DownloadedBookRow: View {
                     DownloadedBookDetails(
                         fileSizeBytes: book.fileSizeBytes,
                         optimizedQuality: book.optimizedQuality,
-                        reading: reading
+                        reading: reading,
                     )
                 }
                 Spacer()

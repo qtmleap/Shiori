@@ -66,12 +66,13 @@ public final class DownloadManager: NSObject {
         refreshTask = Task { [weak self] in
             let scan = await Self.scanDirectory(directory)
             guard !Task.isCancelled, let self else { return }
-            self.applyFileNames(scan.names)
-            if self.downloadedBytes != scan.totalBytes { self.downloadedBytes = scan.totalBytes }
-            self.localFilesRevision &+= 1
-            for (bookId, progress) in self.progressById where self.activeTasks[bookId] == nil && self.activeCompressionTasks[bookId] == nil {
+            applyFileNames(scan.names)
+            if downloadedBytes != scan.totalBytes { downloadedBytes = scan.totalBytes }
+            localFilesRevision &+= 1
+            for (bookId, progress) in progressById where activeTasks[bookId] == nil && activeCompressionTasks[bookId] == nil {
                 if case .failed = progress.state { continue }
-                let onDisk = self.expectedFileNameById[bookId].map(self.cachedFileNames.contains) ?? self.cachedFileStems.contains(bookId)
+                let onDisk = self.expectedFileNameById[bookId].map(self.cachedFileNames.contains) ?? self.cachedFileStems
+                    .contains(bookId)
                 progress.set(onDisk ? .downloaded : .notDownloaded)
             }
         }
@@ -86,7 +87,7 @@ public final class DownloadManager: NSObject {
         let urls = (try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.fileSizeKey],
-            options: [.skipsHiddenFiles]
+            options: [.skipsHiddenFiles],
         )) ?? []
         var names = Set<String>()
         var total: Int64 = 0
@@ -158,7 +159,8 @@ public final class DownloadManager: NSObject {
         if let existing = progressById[item.id] {
             if let fileName = item.localFileName, expectedFileNameById[item.id] != fileName {
                 expectedFileNameById[item.id] = fileName
-                if activeTasks[item.id] == nil, activeCompressionTasks[item.id] == nil, cachedFileNames.contains(fileName) { existing.set(.downloaded) }
+                if activeTasks[item.id] == nil, activeCompressionTasks[item.id] == nil,
+                   cachedFileNames.contains(fileName) { existing.set(.downloaded) }
             }
             return existing
         }
@@ -172,7 +174,10 @@ public final class DownloadManager: NSObject {
     /// available (it resolves custom `localFileName`s precisely).
     public func progress(for bookId: String) -> BookDownloadProgress {
         if let existing = progressById[bookId] { return existing }
-        let created = BookDownloadProgress(bookId: bookId, state: cachedFileStems.contains(bookId) ? .downloaded : .notDownloaded)
+        let created = BookDownloadProgress(
+            bookId: bookId,
+            state: cachedFileStems.contains(bookId) ? .downloaded : .notDownloaded,
+        )
         progressById[bookId] = created
         return created
     }
@@ -213,7 +218,7 @@ public final class DownloadManager: NSObject {
         item: MangaItem,
         jellyfinClient: JellyfinClient,
         quality: DownloadQuality = .original,
-        onComplete: @escaping (Result<URL, Error>) -> Void
+        onComplete: @escaping (Result<URL, Error>) -> Void,
     ) {
         let progress = progress(for: item)
         guard let jfItemId = item.jellyfinItemId else {
@@ -265,7 +270,7 @@ public final class DownloadManager: NSObject {
                     let size = await Self.removeFile(at: url)
                     guard let self else { return }
                     let delta = size ?? knownSize ?? 0
-                    self.downloadedBytes = max(0, self.downloadedBytes - delta)
+                    downloadedBytes = max(0, downloadedBytes - delta)
                 }
             }
         }

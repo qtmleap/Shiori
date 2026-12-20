@@ -27,7 +27,7 @@ public final class ImageProcessor {
     /// Weakly keyed by the decoded `CGImage` so a page's rect is computed once per bitmap and released with it.
     private static let contentRectByImage = NSMapTable<AnyObject, NSValue>(
         keyOptions: .weakMemory,
-        valueOptions: .strongMemory
+        valueOptions: .strongMemory,
     )
 
     /// Normalized (0...1, top-left origin) rectangle of the page content with blank margins removed. The value is
@@ -91,7 +91,7 @@ public final class ImageProcessor {
             bitsPerComponent: 8,
             bytesPerRow: sampleWidth,
             space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.none.rawValue
+            bitmapInfo: CGImageAlphaInfo.none.rawValue,
         ) else {
             return CGRect(x: 0, y: 0, width: 1, height: 1)
         }
@@ -102,7 +102,7 @@ public final class ImageProcessor {
             pixels[0],
             pixels[sampleWidth - 1],
             pixels[(sampleHeight - 1) * sampleWidth],
-            pixels[sampleHeight * sampleWidth - 1]
+            pixels[sampleHeight * sampleWidth - 1],
         ]
         let avgCorner = cornerSamples.reduce(0) { $0 + Int($1) } / cornerSamples.count
         let isLightBorder = avgCorner > 127
@@ -116,11 +116,9 @@ public final class ImageProcessor {
             let offset = y * sampleWidth
             var contentCount = 0
             let minPixels = max(2, sampleWidth / 60)
-            for x in 0..<sampleWidth {
-                if isContentPixel(pixels[offset + x]) {
-                    contentCount += 1
-                    if contentCount >= minPixels { return true }
-                }
+            for x in 0 ..< sampleWidth where isContentPixel(pixels[offset + x]) {
+                contentCount += 1
+                if contentCount >= minPixels { return true }
             }
             return false
         }
@@ -129,11 +127,9 @@ public final class ImageProcessor {
             var contentCount = 0
             let span = max(1, bottom - top + 1)
             let minPixels = max(2, span / 60)
-            for y in top...bottom {
-                if isContentPixel(pixels[y * sampleWidth + x]) {
-                    contentCount += 1
-                    if contentCount >= minPixels { return true }
-                }
+            for y in top ... bottom where isContentPixel(pixels[y * sampleWidth + x]) {
+                contentCount += 1
+                if contentCount >= minPixels { return true }
             }
             return false
         }
@@ -162,11 +158,10 @@ public final class ImageProcessor {
         let normW = CGFloat(max(1, right - left + 1)) / CGFloat(sampleWidth)
         let normH = CGFloat(max(1, bottom - top + 1)) / CGFloat(sampleHeight)
 
-        let result: CGRect
-        if normW < 0.45 || normH < 0.45 {
-            result = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let result = if normW < 0.45 || normH < 0.45 {
+            CGRect(x: 0, y: 0, width: 1, height: 1)
         } else {
-            result = CGRect(x: normX, y: normY, width: normW, height: normH)
+            CGRect(x: normX, y: normY, width: normW, height: normH)
         }
 
         if let cacheKey {
@@ -185,7 +180,7 @@ public final class ImageProcessor {
             x: normalized.origin.x * CGFloat(cgImage.width),
             y: normalized.origin.y * CGFloat(cgImage.height),
             width: normalized.width * CGFloat(cgImage.width),
-            height: normalized.height * CGFloat(cgImage.height)
+            height: normalized.height * CGFloat(cgImage.height),
         ).integral
         guard let cropped = cgImage.cropping(to: pixelRect) else { return image }
         return UIImage(cgImage: cropped, scale: image.scale, orientation: image.imageOrientation)
@@ -217,14 +212,14 @@ public final class ImageProcessor {
 
         if adjustment.warmth > 0.01 {
             let strength = CGFloat(min(max(adjustment.warmth, 0), 0.85))
-            let r: CGFloat = 1.0
-            let g: CGFloat = 1.0 - (0.12 * strength)
-            let b: CGFloat = 1.0 - (0.38 * strength)
+            let red: CGFloat = 1.0
+            let green: CGFloat = 1.0 - (0.12 * strength)
+            let blue: CGFloat = 1.0 - (0.38 * strength)
             let matrix = CIFilter.colorMatrix()
             matrix.inputImage = output
-            matrix.rVector = CIVector(x: r, y: 0, z: 0, w: 0)
-            matrix.gVector = CIVector(x: 0, y: g, z: 0, w: 0)
-            matrix.bVector = CIVector(x: 0, y: 0, z: b, w: 0)
+            matrix.rVector = CIVector(x: red, y: 0, z: 0, w: 0)
+            matrix.gVector = CIVector(x: 0, y: green, z: 0, w: 0)
+            matrix.bVector = CIVector(x: 0, y: 0, z: blue, w: 0)
             matrix.aVector = CIVector(x: 0, y: 0, z: 0, w: 1)
             if let result = matrix.outputImage {
                 output = result

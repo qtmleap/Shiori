@@ -5,13 +5,13 @@ let package = Package(
     name: "ShioriCore",
     defaultLocalization: "ja",
     platforms: [
-        .iOS(.v17)
+        .iOS(.v17),
     ],
     products: [
         .library(
             name: "ShioriCore",
-            targets: ["ShioriCore"]
-        )
+            targets: ["ShioriCore"],
+        ),
     ],
     dependencies: [
         // All dependencies are strictly MIT-licensed
@@ -19,7 +19,7 @@ let package = Package(
         .package(url: "https://github.com/scinfu/SwiftSoup.git", from: "2.7.0"),
         .package(url: "https://github.com/kishikawakatsumi/KeychainAccess.git", from: "4.2.2"),
         .package(url: "https://github.com/kean/Nuke.git", from: "13.0.0"),
-        .package(url: "https://github.com/kean/Get.git", from: "2.2.0")
+        .package(url: "https://github.com/kean/Get.git", from: "2.2.0"),
     ],
     targets: [
         .target(
@@ -29,12 +29,12 @@ let package = Package(
                 .product(name: "SwiftSoup", package: "SwiftSoup"),
                 .product(name: "KeychainAccess", package: "KeychainAccess"),
                 .product(name: "Nuke", package: "Nuke"),
-                .product(name: "Get", package: "Get")
-            ]
+                .product(name: "Get", package: "Get"),
+            ],
         ),
         .testTarget(
             name: "ShioriCoreTests",
-            dependencies: ["ShioriCore"]
-        )
-    ]
+            dependencies: ["ShioriCore"],
+        ),
+    ],
 )

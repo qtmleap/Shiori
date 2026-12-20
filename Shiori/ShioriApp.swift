@@ -15,7 +15,8 @@ struct ShioriApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        // Ensure UIKit-backed Menus, Alerts, TextFields, and TabBars inherit Shiori's vermilion AccentColor instead of system blue
+        // Ensure UIKit-backed Menus, Alerts, TextFields, and TabBars inherit Shiori's vermilion AccentColor instead of system
+        // blue
         if let accent = UIColor(named: "AccentColor") {
             UIView.appearance().tintColor = accent
         }
@@ -50,19 +51,19 @@ struct ShioriApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .background:
-                didEnterBackground = true
-                libraryStore.flushPendingWritesNow()
-                jellyfinClient.flushPendingProgressSync()
-            case .active:
-                // Only re-scan local files after a real background round-trip, not on inactive ⇄ active
-                // bounces such as the Face ID prompt (App Lock handling lives in `RootView`).
-                if didEnterBackground {
-                    didEnterBackground = false
-                    libraryStore.handleAppDidBecomeActive()
-                }
-            default:
-                break
+                case .background:
+                    didEnterBackground = true
+                    libraryStore.flushPendingWritesNow()
+                    jellyfinClient.flushPendingProgressSync()
+                case .active:
+                    // Only re-scan local files after a real background round-trip, not on inactive ⇄ active
+                    // bounces such as the Face ID prompt (App Lock handling lives in `RootView`).
+                    if didEnterBackground {
+                        didEnterBackground = false
+                        libraryStore.handleAppDidBecomeActive()
+                    }
+                default:
+                    break
             }
         }
     }

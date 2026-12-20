@@ -11,7 +11,7 @@ extension BookshelfView {
             return groups.map { group in
                 CategorizedShelf(
                     group: group,
-                    seriesPreview: isAuthor ? Array(libraryStore.groupIntoSeries(group.books).prefix(20)) : nil
+                    seriesPreview: isAuthor ? Array(libraryStore.groupIntoSeries(group.books).prefix(20)) : nil,
                 )
             }
         }
@@ -27,7 +27,7 @@ extension BookshelfView {
                             CategoryBooksGridView(
                                 title: group.name,
                                 books: group.books,
-                                onOpenBook: onOpenBook
+                                onOpenBook: onOpenBook,
                             )
                         }
                     } label: {
@@ -54,12 +54,18 @@ extension BookshelfView {
                                 if let seriesPreview = shelf.seriesPreview {
                                     ForEach(seriesPreview) { seriesGroup in
                                         seriesOrBookTile(group: seriesGroup)
-                                            .frame(width: ShioriLayout.carouselCoverWidth(isRegular: isRegularWidth, compactWidth: 102))
+                                            .frame(width: ShioriLayout.carouselCoverWidth(
+                                                isRegular: isRegularWidth,
+                                                compactWidth: 102,
+                                            ))
                                     }
                                 } else {
                                     ForEach(group.books.prefix(20)) { book in
                                         singleBookTile(book: book)
-                                            .frame(width: ShioriLayout.carouselCoverWidth(isRegular: isRegularWidth, compactWidth: 102))
+                                            .frame(width: ShioriLayout.carouselCoverWidth(
+                                                isRegular: isRegularWidth,
+                                                compactWidth: 102,
+                                            ))
                                     }
                                 }
                             }
@@ -93,7 +99,7 @@ extension BookshelfView {
                                 seriesOrBookTile(group: group)
                                     .frame(maxWidth: .infinity)
                             }
-                            ForEach(0..<max(0, columns - row.items.count), id: \.self) { _ in
+                            ForEach(0 ..< max(0, columns - row.items.count), id: \.self) { _ in
                                 Color.clear.frame(maxWidth: .infinity)
                             }
                         }
@@ -112,7 +118,7 @@ extension BookshelfView {
                                 singleBookTile(book: book)
                                     .frame(maxWidth: .infinity)
                             }
-                            ForEach(0..<max(0, columns - row.items.count), id: \.self) { _ in
+                            ForEach(0 ..< max(0, columns - row.items.count), id: \.self) { _ in
                                 Color.clear.frame(maxWidth: .infinity)
                             }
                         }
@@ -151,7 +157,7 @@ extension BookshelfView {
                     book: book,
                     palette: palette,
                     onTap: { handleBookTap(book) },
-                    onShowDetail: { detailBook = libraryStore.live(book) }
+                    onShowDetail: { detailBook = libraryStore.live(book) },
                 )
             }
         }
@@ -166,7 +172,7 @@ extension BookshelfView {
             palette: palette,
             onOpenBook: onOpenBook,
             onTapBook: { handleBookTap($0) },
-            onShowDetail: { detailBook = libraryStore.live($0) }
+            onShowDetail: { detailBook = libraryStore.live($0) },
         )
     }
 
@@ -175,7 +181,7 @@ extension BookshelfView {
             book: book,
             palette: palette,
             onTap: { handleBookTap(book) },
-            onShowDetail: { detailBook = libraryStore.live(book) }
+            onShowDetail: { detailBook = libraryStore.live(book) },
         )
     }
 }

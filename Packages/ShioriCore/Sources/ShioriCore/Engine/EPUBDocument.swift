@@ -1,8 +1,8 @@
 import Foundation
 import ImageIO
+import os
 import UIKit
 import ZIPFoundation
-import os
 
 // MARK: - Document
 
@@ -57,24 +57,24 @@ public final class EPUBDocument: @unchecked Sendable {
         coverPageIndex: Int? = nil,
         fingerprint: EPUBFileFingerprint? = nil,
         wideIndices: Set<Int>? = nil,
-        aspectRatios: [Int: CGFloat] = [:]
+        aspectRatios: [Int: CGFloat] = [:],
     ) {
         self.url = url
-        self.pool = ArchivePool(url: url, primary: archive)
+        pool = ArchivePool(url: url, primary: archive)
         self.entryLookup = entryLookup
         self.metadata = metadata
         self.pages = pages
         self.toc = toc
         self.coverPageIndex = coverPageIndex
         self.fingerprint = fingerprint
-        self.sortedTOC = toc.sorted(by: { $0.pageIndex < $1.pageIndex })
-        self.wideState.withLock {
+        sortedTOC = toc.sorted(by: { $0.pageIndex < $1.pageIndex })
+        wideState.withLock {
             if let wideIndices {
                 $0.indices = wideIndices
                 $0.isComplete = true
             }
         }
-        self.aspectState.withLock { $0 = aspectRatios }
+        aspectState.withLock { $0 = aspectRatios }
 
         imageCache.countLimit = 16
         imageCache.totalCostLimit = 192 * 1024 * 1024
@@ -157,7 +157,8 @@ public final class EPUBDocument: @unchecked Sendable {
     public func coverImage() -> UIImage? {
         if let coverPath = metadata.coverImagePath,
            let data = extractData(at: coverPath, isForeground: true),
-           let decoded = Self.decodeImage(from: data, maxPixelDimension: Self.defaultPageMaxPixelDimension) {
+           let decoded = Self.decodeImage(from: data, maxPixelDimension: Self.defaultPageMaxPixelDimension)
+        {
             return decoded.image
         }
         return pageImage(at: 0)
@@ -167,9 +168,9 @@ public final class EPUBDocument: @unchecked Sendable {
 
     private func cache(for tier: LoadKey.Tier) -> NSCache<NSNumber, CachedImage> {
         switch tier {
-        case .page: return imageCache
-        case .hiRes: return hiResCache
-        case .thumbnail: return thumbnailCache
+            case .page: imageCache
+            case .hiRes: hiResCache
+            case .thumbnail: thumbnailCache
         }
     }
 
@@ -208,7 +209,7 @@ public final class EPUBDocument: @unchecked Sendable {
     public func loadPageImage(
         at index: Int,
         maxPixelDimension: CGFloat = EPUBDocument.defaultPageMaxPixelDimension,
-        isForeground: Bool = true
+        isForeground: Bool = true,
     ) async -> UIImage? {
         guard pages.indices.contains(index), case .image = pages[index].content else { return nil }
         let key = pageKey(index: index, maxPixelDimension: maxPixelDimension)
@@ -232,8 +233,8 @@ public final class EPUBDocument: @unchecked Sendable {
             return
         }
         var ordered: [Int] = []
-        if index + 1 <= upper { ordered.append(contentsOf: (index + 1)...upper) }
-        ordered.append(contentsOf: (lower...min(index, upper)).reversed())
+        if index + 1 <= upper { ordered.append(contentsOf: (index + 1) ... upper) }
+        ordered.append(contentsOf: (lower ... min(index, upper)).reversed())
         prefetchPages(ordered)
     }
 
@@ -252,7 +253,7 @@ public final class EPUBDocument: @unchecked Sendable {
             let key = pageKey(index: index, maxPixelDimension: Self.defaultPageMaxPixelDimension)
             return cachedImage(for: key) == nil ? key : nil
         }
-        let loader = self.loader
+        let loader = loader
         Task.detached(priority: .utility) {
             await loader.prefetch(keys: keys, generation: generation)
         }
@@ -277,7 +278,7 @@ public final class EPUBDocument: @unchecked Sendable {
     func decodeBlocking(key: LoadKey, isForeground: Bool) -> UIImage? {
         if Task.isCancelled { return nil }
         guard pages.indices.contains(key.index),
-              case .image(let archivePath) = pages[key.index].content else { return nil }
+              case let .image(archivePath) = pages[key.index].content else { return nil }
         if let hit = cachedImage(for: key) { return hit }
         guard let data = extractData(at: archivePath, isForeground: isForeground),
               !Task.isCancelled,
@@ -292,7 +293,7 @@ public final class EPUBDocument: @unchecked Sendable {
         cache(for: key.tier).setObject(
             CachedImage(image: decoded.image, requestedMaxPixel: key.maxPixel),
             forKey: NSNumber(value: key.index),
-            cost: cost
+            cost: cost,
         )
         return decoded.image
     }

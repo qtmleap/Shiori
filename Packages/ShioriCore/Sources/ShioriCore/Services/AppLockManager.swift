@@ -13,6 +13,7 @@ public final class AppLockManager {
     public private(set) var isLockEnabled: Bool {
         didSet { UserDefaults.standard.set(isLockEnabled, forKey: Self.enabledKey) }
     }
+
     public private(set) var isLocked: Bool = false
     public private(set) var isAuthenticating: Bool = false
     public var lastAuthError: String?
@@ -30,8 +31,8 @@ public final class AppLockManager {
         UserDefaults.standard.removeObject(forKey: Self.legacyBiometricsKey)
 
         let enabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
-        self.isLockEnabled = enabled
-        self.isLocked = enabled
+        isLockEnabled = enabled
+        isLocked = enabled
     }
 
     public var biometryType: LABiometryType {
@@ -40,19 +41,19 @@ public final class AppLockManager {
 
     public var biometricTypeName: String {
         switch biometryType {
-        case .faceID: return "Face ID"
-        case .touchID: return "Touch ID"
-        case .opticID: return "Optic ID"
-        default: return ShioriL10n.text("生体認証")
+            case .faceID: "Face ID"
+            case .touchID: "Touch ID"
+            case .opticID: "Optic ID"
+            default: ShioriL10n.text("生体認証")
         }
     }
 
     public var biometricIconName: String {
         switch biometryType {
-        case .faceID: return "faceid"
-        case .touchID: return "touchid"
-        case .opticID: return "opticid"
-        default: return "lock.shield"
+            case .faceID: "faceid"
+            case .touchID: "touchid"
+            case .opticID: "opticid"
+            default: "lock.shield"
         }
     }
 
@@ -92,12 +93,16 @@ public final class AppLockManager {
                 return true
             }
             return false
-        } catch let laError as LAError where laError.code == .userCancel || laError.code == .appCancel || laError.code == .systemCancel {
+        } catch let laError as LAError where Self.isUserCancellation(laError) {
             return false
         } catch {
             lastAuthError = error.localizedDescription
             return false
         }
+    }
+
+    private static func isUserCancellation(_ error: LAError) -> Bool {
+        error.code == .userCancel || error.code == .appCancel || error.code == .systemCancel
     }
 
     public func lockIfNeeded() {
@@ -122,13 +127,13 @@ public final class AppLockManager {
         do {
             let success = try await context.evaluatePolicy(
                 .deviceOwnerAuthentication,
-                localizedReason: ShioriL10n.text("Shiori の本棚をロック解除します")
+                localizedReason: ShioriL10n.text("Shiori の本棚をロック解除します"),
             )
             if success {
                 isLocked = false
                 lastAuthError = nil
             }
-        } catch let laError as LAError where laError.code == .userCancel || laError.code == .appCancel || laError.code == .systemCancel {
+        } catch let laError as LAError where Self.isUserCancellation(laError) {
             lastAuthError = nil
         } catch {
             lastAuthError = error.localizedDescription

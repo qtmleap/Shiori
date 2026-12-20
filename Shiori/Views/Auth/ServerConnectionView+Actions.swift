@@ -37,7 +37,7 @@ extension ServerConnectionView {
         } label: {
             Label(
                 copiedToast ? String(localized: "コピー済") : String(localized: "コピー"),
-                systemImage: copiedToast ? "checkmark" : "doc.on.doc"
+                systemImage: copiedToast ? "checkmark" : "doc.on.doc",
             )
         }
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
@@ -67,10 +67,10 @@ extension ServerConnectionView {
             Button {
                 Task {
                     switch authMethod {
-                    case .quickConnect:
-                        await connectWithQuickConnect()
-                    case .password:
-                        await loginWithPassword()
+                        case .quickConnect:
+                            await connectWithQuickConnect()
+                        case .password:
+                            await loginWithPassword()
                     }
                 }
             } label: {
@@ -89,7 +89,7 @@ extension ServerConnectionView {
                 .frame(height: 50)
                 .background(
                     canSubmit ? Color.accentColor : Color.secondary.opacity(0.35),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous),
                 )
             }
             .disabled(!canSubmit)
@@ -130,7 +130,7 @@ extension ServerConnectionView {
     func beginPolling(url: String, info: JellyfinPublicInfo, secret: String) {
         isPolling = true
         pollingTask = Task {
-            for _ in 0..<120 {
+            for _ in 0 ..< 120 {
                 if Task.isCancelled { return }
                 try? await Task.sleep(for: .seconds(2))
                 if Task.isCancelled { return }
@@ -141,7 +141,7 @@ extension ServerConnectionView {
                         _ = try await jellyfinClient.authenticateWithQuickConnect(
                             serverURL: url,
                             serverInfo: info,
-                            secret: secret
+                            secret: secret,
                         )
                         isPolling = false
                         await libraryStore.syncBooksFromJellyfin()
@@ -177,7 +177,7 @@ extension ServerConnectionView {
                 serverURL: normalized,
                 serverInfo: info,
                 username: username.trimmingCharacters(in: .whitespaces),
-                password: password
+                password: password,
             )
             await libraryStore.syncBooksFromJellyfin()
             onComplete?()

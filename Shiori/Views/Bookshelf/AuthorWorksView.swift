@@ -47,7 +47,7 @@ struct AuthorWorksView: View {
                             palette: palette,
                             showsContextMenu: true,
                             onTap: { handleTap(book) },
-                            onShowDetail: { detailBook = libraryStore.live(book) }
+                            onShowDetail: { detailBook = libraryStore.live(book) },
                         )
                     }
                 }

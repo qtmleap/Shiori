@@ -9,14 +9,14 @@ extension EPUBCompressor {
     /// - `.compact` / `.ultraCompact`: fits to 100% native device display width (never upscaling,
     ///   with 1.42× width protection for landscape two-page spreads).
     /// Automatically keeps higher quality on color pages (covers / opening color spreads).
-    static func optimizeImageData(
+    static func optimizeImageData( // swiftlint:disable:this cyclomatic_complexity function_parameter_count
         _ data: Data,
         quality: DownloadQuality,
         displayProfile: DeviceDisplayProfile?,
         heicQuality: Double,
         colorHeicQuality: Double,
         jpegQuality: Double,
-        preferHEIC: Bool
+        preferHEIC: Bool,
     ) -> Data? {
         let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else {
@@ -41,7 +41,7 @@ extension EPUBCompressor {
                 desiredMaxPixel = displayProfile.targetMaxPixel(
                     forImageWidth: oriented.width,
                     height: oriented.height,
-                    quality: quality
+                    quality: quality,
                 )
             } else {
                 let isSpread = Double(oriented.width) > Double(oriented.height) * 1.1
@@ -63,21 +63,22 @@ extension EPUBCompressor {
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceThumbnailMaxPixelSize: targetMax
+                kCGImageSourceThumbnailMaxPixelSize: targetMax,
             ]
             guard let scaled = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) else {
                 return nil
             }
             cgImage = scaled
         } else if orientation == 1,
-                  let direct = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) {
+                  let direct = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary)
+        {
             cgImage = direct
         } else if let maxSide = sourceMaxSide {
             let thumbOptions: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceThumbnailMaxPixelSize: maxSide
+                kCGImageSourceThumbnailMaxPixelSize: maxSide,
             ]
             guard let rotated = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) else {
                 return nil
@@ -111,20 +112,20 @@ extension EPUBCompressor {
 
     private static func convertToRGBIfNeeded(_ cg: CGImage) -> CGImage? {
         guard cg.colorSpace?.model == .monochrome else { return cg }
-        let w = cg.width
-        let h = cg.height
+        let width = cg.width
+        let height = cg.height
         guard let ctx = CGContext(
             data: nil,
-            width: w,
-            height: h,
+            width: width,
+            height: height,
             bitsPerComponent: 8,
-            bytesPerRow: w * 4,
+            bytesPerRow: width * 4,
             space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue,
         ) else {
             return nil
         }
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
         return ctx.makeImage()
     }
 
@@ -139,7 +140,7 @@ extension EPUBCompressor {
             bitsPerComponent: 8,
             bytesPerRow: side * 4,
             space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue,
         ) else {
             return true
         }
@@ -147,10 +148,10 @@ extension EPUBCompressor {
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
         var coloredPixels = 0
         for i in stride(from: 0, to: buf.count, by: 4) {
-            let r = Int(buf[i])
-            let g = Int(buf[i + 1])
-            let b = Int(buf[i + 2])
-            if max(abs(r - g), abs(g - b), abs(r - b)) > 18 {
+            let red = Int(buf[i])
+            let green = Int(buf[i + 1])
+            let blue = Int(buf[i + 2])
+            if max(abs(red - green), abs(green - blue), abs(red - blue)) > 18 {
                 coloredPixels += 1
             }
         }
@@ -163,12 +164,12 @@ extension EPUBCompressor {
             output,
             type.identifier as CFString,
             1,
-            nil
+            nil,
         ) else {
             return nil
         }
         let options: [CFString: Any] = [
-            kCGImageDestinationLossyCompressionQuality: quality
+            kCGImageDestinationLossyCompressionQuality: quality,
         ]
         CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
         guard CGImageDestinationFinalize(destination) else {
@@ -181,12 +182,13 @@ extension EPUBCompressor {
         guard let props,
               let width = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
               let height = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
-              width > 0, height > 0 else {
+              width > 0, height > 0
+        else {
             return nil
         }
         let orientation = (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
         // EXIF orientations 5...8 transpose width and height.
-        if (5...8).contains(orientation) {
+        if (5 ... 8).contains(orientation) {
             return (height, width)
         }
         return (width, height)

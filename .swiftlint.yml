@@ -1,0 +1,65 @@
+# Template -> .swiftlint.yml (repo root). Adjust `included` to your layout.
+included:
+  - Shiori
+  - ShioriTests
+  - Packages
+
+excluded:
+  - .build
+  - DerivedData
+  - "*.xcodeproj"
+
+disabled_rules:
+  - trailing_comma
+  - todo
+  - nesting
+
+opening_brace:
+  # Compatible with SwiftFormat's wrapMultilineStatementBraces (brace on its own line after multi-line conditions).
+  ignore_multiline_statement_conditions: true
+  ignore_multiline_type_headers: true
+  ignore_multiline_function_signatures: true
+
+redundant_discardable_let:
+  # `let _ =` is required inside @ViewBuilder bodies.
+  ignore_swiftui_view_bodies: true
+
+switch_case_alignment:
+  indented_cases: true
+
+opt_in_rules:
+  - empty_count
+  - empty_string
+  - first_where
+  - redundant_nil_coalescing
+  - sorted_imports
+
+line_length:
+  warning: 130
+  error: 160
+  ignores_urls: true
+  ignores_comments: true
+
+type_body_length:
+  warning: 300
+  error: 400
+
+file_length:
+  warning: 400
+  error: 400
+  ignore_comment_only_lines: false
+
+function_body_length:
+  warning: 120
+  error: 180
+
+identifier_name:
+  min_length:
+    warning: 2
+    error: 1
+  excluded:
+    - id
+    - x
+    - y
+    - i
+    - j

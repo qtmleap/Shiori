@@ -1,5 +1,12 @@
 import Foundation
 
+/// Facts gathered from a freshly downloaded EPUB before the catalog entry is updated.
+private struct DownloadedBookInfo: Sendable {
+    let size: Int64?
+    let pageCount: Int
+    let direction: ReadingDirection?
+}
+
 extension LibraryStore {
     // MARK: - Downloads
 
@@ -8,15 +15,15 @@ extension LibraryStore {
         downloadManager.startDownload(
             item: item,
             jellyfinClient: jellyfinClient,
-            quality: requestedQuality
+            quality: requestedQuality,
         ) { [weak self] result in
             guard let self else { return }
-            if case .success(let localURL) = result {
+            if case let .success(localURL) = result {
                 Task { @MainActor in
                     await self.finalizeDownloadedBook(
                         bookId: item.id,
                         localURL: localURL,
-                        appliedQuality: requestedQuality
+                        appliedQuality: requestedQuality,
                     )
                 }
             }
@@ -40,15 +47,15 @@ extension LibraryStore {
     private func finalizeDownloadedBook(
         bookId: String,
         localURL: URL,
-        appliedQuality: DownloadQuality
+        appliedQuality: DownloadQuality,
     ) async {
-        let info = await Task.detached(priority: .utility) { () -> (size: Int64?, pageCount: Int, direction: ReadingDirection?)? in
+        let info = await Task.detached(priority: .utility) { () -> DownloadedBookInfo? in
             let size = (try? localURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
             // Cached open: the reader usually opens this book right after downloading.
             guard let doc = try? EPUBParser.openCached(url: localURL) else {
-                return (size, 0, nil)
+                return DownloadedBookInfo(size: size, pageCount: 0, direction: nil)
             }
-            return (size, doc.pageCount, doc.metadata.pageProgressionDirection)
+            return DownloadedBookInfo(size: size, pageCount: doc.pageCount, direction: doc.metadata.pageProgressionDirection)
         }.value
 
         guard let result = catalog.update(id: bookId, { book in
@@ -69,7 +76,7 @@ extension LibraryStore {
         removeBooks([catalog.peek(id: item.id) ?? item])
     }
 
-    func removeBooks(_ items: [MangaItem]) {
+    public func removeBooks(_ items: [MangaItem]) {
         guard !items.isEmpty else { return }
         let ids = Set(items.map(\.id))
         for item in items {

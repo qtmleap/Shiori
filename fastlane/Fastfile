@@ -168,7 +168,8 @@ def build_for_appstore(api_key:, build_number:, readonly_match: true)
         provisioningProfiles: { APP_IDENTIFIER => profile_name }
       },
       output_directory: "build",
-      clean: true
+      clean: true,
+      use_system_scm: true
     )
   ensure
     FileUtils.cp(pbxproj_backup, pbxproj_path) if File.exist?(pbxproj_backup)

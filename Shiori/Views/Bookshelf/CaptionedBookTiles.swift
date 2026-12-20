@@ -7,7 +7,7 @@ struct CaptionedBookTile: View {
     let caption: String
     let palette: ShioriPalette
     var showCloudBadge: Bool = true
-    var captionHeight: CGFloat? = nil
+    var captionHeight: CGFloat?
     var showsContextMenu: Bool = false
     var zoomSourcePrefix: String = "tile"
     let onTap: () -> Void
@@ -24,7 +24,7 @@ struct CaptionedBookTile: View {
                     book: book,
                     readingState: reading,
                     downloadProgress: download,
-                    showCloudBadge: showCloudBadge
+                    showCloudBadge: showCloudBadge,
                 )
                 .shioriReaderZoomSource(id: sourceID)
                 .onTapGesture {
@@ -39,7 +39,7 @@ struct CaptionedBookTile: View {
                             readingState: reading,
                             downloadProgress: download,
                             libraryStore: libraryStore,
-                            onShowDetail: onShowDetail
+                            onShowDetail: onShowDetail,
                         )
                     }
                 } else {
@@ -68,7 +68,7 @@ struct SeriesStackCaptionTile: View {
     let group: MangaSeriesGroup
     let palette: ShioriPalette
     var showCloudBadge: Bool = true
-    var captionHeight: CGFloat? = nil
+    var captionHeight: CGFloat?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -78,7 +78,7 @@ struct SeriesStackCaptionTile: View {
                         group: group,
                         primaryReadingState: reading,
                         primaryDownloadProgress: download,
-                        showCloudBadge: showCloudBadge
+                        showCloudBadge: showCloudBadge,
                     )
                 }
             }
@@ -149,7 +149,7 @@ struct StackedSeriesCardView: View {
                     book: rep,
                     readingState: primaryReadingState,
                     downloadProgress: primaryDownloadProgress,
-                    showCloudBadge: showCloudBadge
+                    showCloudBadge: showCloudBadge,
                 )
             }
         }

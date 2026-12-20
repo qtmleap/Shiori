@@ -21,7 +21,7 @@ struct SeriesVolumeTile: View {
                 BookCoverView(
                     book: book,
                     readingState: reading,
-                    downloadProgress: download
+                    downloadProgress: download,
                 )
                 .shioriReaderZoomSource(id: sourceID)
                 .onTapGesture {
@@ -34,7 +34,7 @@ struct SeriesVolumeTile: View {
                         readingState: reading,
                         downloadProgress: download,
                         libraryStore: libraryStore,
-                        onShowDetail: onShowDetail
+                        onShowDetail: onShowDetail,
                     )
                 }
 

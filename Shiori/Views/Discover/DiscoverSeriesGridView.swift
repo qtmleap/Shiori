@@ -28,8 +28,8 @@ struct DiscoverSeriesGridView: View {
     /// Resolved only when this destination is shown (O(1) prefix of the pre-computed top-60 list).
     private var groups: [MangaSeriesGroup] {
         switch route {
-        case .recommended: return catalog.recommendedSeries(limit: 60)
-        case .recentlyAdded: return catalog.recentlyAddedSeries(limit: 60)
+            case .recommended: catalog.recommendedSeries(limit: 60)
+            case .recentlyAdded: catalog.recentlyAddedSeries(limit: 60)
         }
     }
 
@@ -51,7 +51,7 @@ struct DiscoverSeriesGridView: View {
                             caption: book.displayTitle,
                             palette: palette,
                             zoomSourcePrefix: "discovergrid",
-                            onTap: { handleTap(book) }
+                            onTap: { handleTap(book) },
                         )
                     }
                 }

@@ -29,16 +29,15 @@ extension ReaderSlotViewController {
 
     func updateTextAppearance() {
         guard let tv = textView, document.pages.indices.contains(slot.primaryPageIndex),
-              case .text(let title, let body) = document.pages[slot.primaryPageIndex].content else { return }
+              case let .text(title, body) = document.pages[slot.primaryPageIndex].content else { return }
         let dark = configuration.darkBackground
         let warmth = configuration.colorAdjustment.warmth
-        let background: UIColor
-        if dark {
-            background = UIColor(red: 0.08, green: 0.08, blue: 0.09, alpha: 1)
+        let background = if dark {
+            UIColor(red: 0.08, green: 0.08, blue: 0.09, alpha: 1)
         } else if warmth > 0.15 {
-            background = UIColor(red: 0.96, green: 0.92, blue: 0.84, alpha: 1)
+            UIColor(red: 0.96, green: 0.92, blue: 0.84, alpha: 1)
         } else {
-            background = UIColor(red: 0.98, green: 0.98, blue: 0.97, alpha: 1)
+            UIColor(red: 0.98, green: 0.98, blue: 0.97, alpha: 1)
         }
         let foreground = dark ? UIColor(white: 0.90, alpha: 1) : UIColor(red: 0.14, green: 0.12, blue: 0.10, alpha: 1)
         view.backgroundColor = background
@@ -58,7 +57,7 @@ extension ReaderSlotViewController {
             attributed.append(NSAttributedString(string: title + "\n", attributes: [
                 .font: UIFont.systemFont(ofSize: 22, weight: .bold),
                 .foregroundColor: foreground,
-                .paragraphStyle: titleStyle
+                .paragraphStyle: titleStyle,
             ]))
         }
         let bodyStyle = NSMutableParagraphStyle()
@@ -66,7 +65,7 @@ extension ReaderSlotViewController {
         attributed.append(NSAttributedString(string: body, attributes: [
             .font: serif(18, .regular),
             .foregroundColor: foreground,
-            .paragraphStyle: bodyStyle
+            .paragraphStyle: bodyStyle,
         ]))
         if tv.attributedText.string != attributed.string || tv.attributedText.length == 0 {
             tv.attributedText = attributed
@@ -97,7 +96,7 @@ extension ReaderSlotViewController {
 
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
-        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer,
     ) -> Bool {
         false
     }
@@ -117,7 +116,7 @@ extension ReaderSlotViewController {
         let action = configuration.interactionMode.tapAction(
             normalizedX: Double(location.x / width),
             normalizedY: Double(location.y / height),
-            direction: configuration.direction
+            direction: configuration.direction,
         )
         onTapAction?(action)
     }
@@ -129,25 +128,28 @@ extension ReaderSlotViewController {
         } else {
             let point = gesture.location(in: contentView)
             let zoom: CGFloat = 2.4
-            let w = scrollView.bounds.width / zoom
-            let h = scrollView.bounds.height / zoom
-            scrollView.zoom(to: CGRect(x: point.x - w / 2, y: point.y - h / 2, width: w, height: h), animated: true)
+            let width = scrollView.bounds.width / zoom
+            let height = scrollView.bounds.height / zoom
+            scrollView.zoom(
+                to: CGRect(x: point.x - width / 2, y: point.y - height / 2, width: width, height: height),
+                animated: true,
+            )
         }
     }
 
     @objc func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
         guard textView == nil else { return }
         switch gesture.state {
-        case .began:
-            loupeSnapshot = makeSnapshot()
-            fallthrough
-        case .changed:
-            onLongPressChanged?(gesture.location(in: view), view.bounds.size, loupeSnapshot)
-        case .ended, .cancelled, .failed:
-            loupeSnapshot = nil
-            onLongPressEnded?()
-        default:
-            break
+            case .began:
+                loupeSnapshot = makeSnapshot()
+                fallthrough
+            case .changed:
+                onLongPressChanged?(gesture.location(in: view), view.bounds.size, loupeSnapshot)
+            case .ended, .cancelled, .failed:
+                loupeSnapshot = nil
+                onLongPressEnded?()
+            default:
+                break
         }
     }
 
@@ -179,8 +181,7 @@ extension ReaderSlotViewController {
 
     func reportZoomIfNeeded(force: Bool) {
         let zoomed = scrollView.zoomScale > 1.02
-        guard force || zoomed != isZoomedReported else { return }
-        guard isVisible || force || !zoomed else { return }
+        guard force || zoomed != isZoomedReported, isVisible || force || !zoomed else { return }
         isZoomedReported = zoomed
         onZoomStateChanged?(slotIndex, zoomed)
     }

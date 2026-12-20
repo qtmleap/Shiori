@@ -24,7 +24,8 @@ extension JellyfinClient {
             if let boolVal = try? JSONDecoder().decode(Bool.self, from: response.value) {
                 return boolVal
             }
-            let text = String(data: response.value, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let text = String(data: response.value, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
             return text == "true"
         } catch {
             return false
@@ -51,7 +52,7 @@ extension JellyfinClient {
             let req = Request<QuickConnectResult>(
                 path: "/QuickConnect/Connect",
                 method: .get,
-                query: [("secret", secret)]
+                query: [("secret", secret)],
             )
             return try await client.send(req).value
         } catch {
@@ -62,14 +63,14 @@ extension JellyfinClient {
     public func authenticateWithQuickConnect(
         serverURL: String,
         serverInfo: JellyfinPublicInfo,
-        secret: String
+        secret: String,
     ) async throws -> JellyfinServerSession {
         let client = try makeAPIClient(baseURL: serverURL)
         do {
             let req = Request<JellyfinAuthResponse>(
                 path: "/Users/AuthenticateWithQuickConnect",
                 method: .post,
-                body: ["Secret": secret]
+                body: ["Secret": secret],
             )
             let auth = try await client.send(req).value
             let newSession = JellyfinServerSession(
@@ -78,7 +79,7 @@ extension JellyfinClient {
                 serverId: auth.serverId ?? serverInfo.id ?? UUID().uuidString,
                 userId: auth.user.id,
                 username: auth.user.name,
-                deviceId: deviceId
+                deviceId: deviceId,
             )
             saveSession(newSession, token: auth.accessToken)
             return newSession
@@ -91,14 +92,14 @@ extension JellyfinClient {
         serverURL: String,
         serverInfo: JellyfinPublicInfo,
         username: String,
-        password: String
+        password: String,
     ) async throws -> JellyfinServerSession {
         let client = try makeAPIClient(baseURL: serverURL)
         do {
             let req = Request<JellyfinAuthResponse>(
                 path: "/Users/AuthenticateByName",
                 method: .post,
-                body: ["Username": username, "Pw": password]
+                body: ["Username": username, "Pw": password],
             )
             let auth = try await client.send(req).value
             let newSession = JellyfinServerSession(
@@ -107,7 +108,7 @@ extension JellyfinClient {
                 serverId: auth.serverId ?? serverInfo.id ?? UUID().uuidString,
                 userId: auth.user.id,
                 username: auth.user.name,
-                deviceId: deviceId
+                deviceId: deviceId,
             )
             saveSession(newSession, token: auth.accessToken)
             return newSession

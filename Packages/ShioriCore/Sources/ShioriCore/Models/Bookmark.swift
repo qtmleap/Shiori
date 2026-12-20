@@ -11,21 +11,21 @@ public enum BookmarkRibbonColor: String, Codable, CaseIterable, Identifiable, Se
 
     public var label: String {
         switch self {
-        case .crimson: return ShioriL10n.text("朱色")
-        case .indigo: return ShioriL10n.text("藍色")
-        case .matcha: return ShioriL10n.text("抹茶")
-        case .amber: return ShioriL10n.text("山吹")
-        case .wisteria: return ShioriL10n.text("藤色")
+            case .crimson: ShioriL10n.text("朱色")
+            case .indigo: ShioriL10n.text("藍色")
+            case .matcha: ShioriL10n.text("抹茶")
+            case .amber: ShioriL10n.text("山吹")
+            case .wisteria: ShioriL10n.text("藤色")
         }
     }
 
     public var color: Color {
         switch self {
-        case .crimson: return Color(red: 0.78, green: 0.24, blue: 0.22)
-        case .indigo: return Color(red: 0.18, green: 0.34, blue: 0.56)
-        case .matcha: return Color(red: 0.32, green: 0.52, blue: 0.30)
-        case .amber: return Color(red: 0.85, green: 0.60, blue: 0.14)
-        case .wisteria: return Color(red: 0.48, green: 0.35, blue: 0.66)
+            case .crimson: Color(red: 0.78, green: 0.24, blue: 0.22)
+            case .indigo: Color(red: 0.18, green: 0.34, blue: 0.56)
+            case .matcha: Color(red: 0.32, green: 0.52, blue: 0.30)
+            case .amber: Color(red: 0.85, green: 0.60, blue: 0.14)
+            case .wisteria: Color(red: 0.48, green: 0.35, blue: 0.66)
         }
     }
 }
@@ -52,7 +52,7 @@ public struct ShioriBookmark: Identifiable, Codable, Hashable, Sendable {
         note: String = "",
         ribbonColor: BookmarkRibbonColor = .crimson,
         createdAt: Date = Date(),
-        updatedAt: Date = Date()
+        updatedAt: Date = Date(),
     ) {
         self.id = id
         self.bookId = bookId
@@ -88,7 +88,7 @@ public struct ReadingHistoryEntry: Identifiable, Codable, Hashable, Sendable {
         bookTitle: String,
         pageIndex: Int,
         totalPages: Int,
-        readAt: Date = Date()
+        readAt: Date = Date(),
     ) {
         self.id = id
         self.bookId = bookId

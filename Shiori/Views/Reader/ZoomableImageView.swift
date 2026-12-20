@@ -100,7 +100,7 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
         gutterLayer.colors = [
             UIColor.clear.cgColor,
             UIColor.black.withAlphaComponent(0.24).cgColor,
-            UIColor.clear.cgColor
+            UIColor.clear.cgColor,
         ]
         gutterLayer.locations = [0, 0.5, 1]
         gutterLayer.startPoint = CGPoint(x: 0, y: 0.5)
@@ -209,5 +209,4 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
             state.surface.apply(configuration.colorAdjustment)
         }
     }
-
 }

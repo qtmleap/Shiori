@@ -1,6 +1,6 @@
 import Foundation
-import UIKit
 import os
+import UIKit
 
 extension EPUBDocument {
     // MARK: Aspect ratio & spreads
@@ -48,7 +48,7 @@ extension EPUBDocument {
     /// instant. `onBatchFound` receives *newly discovered* wide indices in batches; the return value is the full set.
     /// Cancelling the calling task stops the scan promptly.
     public func detectWidePageIndicesHeaderOnly(
-        onBatchFound: (@Sendable (Set<Int>) -> Void)? = nil
+        onBatchFound: (@Sendable (Set<Int>) -> Void)? = nil,
     ) async -> Set<Int> {
         let state = wideState.withLock { $0 }
         if state.isComplete {
@@ -66,6 +66,7 @@ extension EPUBDocument {
         }
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     private func scanWideBlocking(onBatchFound: (@Sendable (Set<Int>) -> Void)?) -> Set<Int> {
         if wideState.withLock({ $0.isComplete }) {
             return knownWidePageIndices()
@@ -83,12 +84,13 @@ extension EPUBDocument {
                 if !pendingBatch.isEmpty { onBatchFound?(pendingBatch) }
                 return found
             }
-            guard case .image(let archivePath) = page.content else { continue }
+            guard case let .image(archivePath) = page.content else { continue }
             if aspectState.withLock({ $0[page.id] }) == nil, let size = readHeaderSize(archivePath: archivePath) {
                 noteSourceSize(size, at: page.id)
             }
             if let ratio = aspectState.withLock({ $0[page.id] }), ratio > Self.wideAspectThreshold,
-               found.insert(page.id).inserted {
+               found.insert(page.id).inserted
+            {
                 pendingBatch.insert(page.id)
             }
             processed += 1

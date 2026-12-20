@@ -29,16 +29,16 @@ struct PageCurlContainer: UIViewControllerRepresentable {
     /// Left / centre / right (and Kindle-style) tap zones resolved to a reader action.
     let onTapAction: (ReaderTapAction) -> Void
     /// Long-press loupe: `(touchPointInSlotView, slotViewSize, snapshotOfCurrentSlot)`. Fired on begin and each move.
-    var onLongPressChanged: ((CGPoint, CGSize, UIImage?) -> Void)? = nil
-    var onLongPressEnded: (() -> Void)? = nil
+    var onLongPressChanged: ((CGPoint, CGSize, UIImage?) -> Void)?
+    var onLongPressEnded: (() -> Void)?
     /// Fired when the visible slot's zoom state flips (`true` = zoomed in). Use to suspend page-turn gestures.
-    var onZoomStateChanged: ((Bool) -> Void)? = nil
+    var onZoomStateChanged: ((Bool) -> Void)?
     /// Fired after a swipe-driven page turn completes (slot index already written to the binding).
-    var onSlotChanged: ((Int) -> Void)? = nil
+    var onSlotChanged: ((Int) -> Void)?
     /// Fired when the user performs an unzoomed downward swipe to close the reader.
-    var onSwipeDownDismiss: (() -> Void)? = nil
+    var onSwipeDownDismiss: (() -> Void)?
     /// Hook to obtain the live controller (for `applyColorAdjustment` / `applyMarginCrop` / `snapshotCurrentSlot`).
-    var onControllerReady: ((PageCurlController) -> Void)? = nil
+    var onControllerReady: ((PageCurlController) -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -52,7 +52,7 @@ struct PageCurlContainer: UIViewControllerRepresentable {
         let pvc = FullscreenPageViewController(
             transitionStyle: style,
             navigationOrientation: .horizontal,
-            options: options
+            options: options,
         )
         pvc.hidesSystemBars = hidesSystemBars
         pvc.edgesForExtendedLayout = .all
@@ -89,6 +89,7 @@ struct PageCurlContainer: UIViewControllerRepresentable {
         return pvc
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     func updateUIViewController(_ pvc: UIPageViewController, context: Context) {
         let coord = context.coordinator
         coord.parent = self
@@ -133,12 +134,11 @@ struct PageCurlContainer: UIViewControllerRepresentable {
         guard slots.indices.contains(clampedTarget) else { return }
 
         let animated = indexChanged && !structuralChange && abs(clampedTarget - oldIndex) == 1
-        let navDirection: UIPageViewController.NavigationDirection
-        if direction == .rtl {
+        let navDirection: UIPageViewController.NavigationDirection = if direction == .rtl {
             // In RTL, advancing (clampedTarget > oldIndex) turns from left to right (.reverse in UIKit LTR coordinates).
-            navDirection = (clampedTarget > oldIndex) ? .reverse : .forward
+            (clampedTarget > oldIndex) ? .reverse : .forward
         } else {
-            navDirection = (clampedTarget >= oldIndex) ? .forward : .reverse
+            (clampedTarget >= oldIndex) ? .forward : .reverse
         }
 
         let applyTarget: () -> Void = { [weak pvc, weak coord] in

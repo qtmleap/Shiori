@@ -1,3 +1,16 @@
+# Template: iOS / iPadOS TestFlight CD  ->  .github/workflows/deployment.yaml
+#
+# Stack:   Xcode app shipped through Fastlane (`fastlane ios <lane>`) + `match` signing repo (qtmleap/match)
+# Replace: Shiori (app folder under App/), shiori (lowercase slug for concurrency / keychain names)
+# GitHub environment `testflight` secrets:
+#   TESTFLIGHT_ASC_KEY_ID / TESTFLIGHT_ASC_ISSUER_ID / TESTFLIGHT_ASC_KEY_CONTENT  App Store Connect API key (.p8 content)
+#   TESTFLIGHT_MATCH_PASSWORD                                                     match encryption passphrase
+#   TESTFLIGHT_MATCH_APP_CLIENT_ID / TESTFLIGHT_MATCH_APP_PRIVATE_KEY             GitHub App (qtmleap/match + QuantumLeap)
+#   (fallbacks) ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_CONTENT, MATCH_PASSWORD, MATCH_GIT_TOKEN,
+#               legacy APP_STORE_CONNECT_API_KEY_KEY_ID / _ISSUER_ID / _KEY, ASC_KEY_P8_BASE64,
+#               MATCH_GIT_BASIC_AUTHORIZATION, QUANTUMLEAP_READ_TOKEN
+# Fastfile:  pass `use_system_scm: true` to `build_app` so the scoped QuantumLeap auth applies to
+#            both `-resolvePackageDependencies` and archive.
 name: Deployment
 
 on:
@@ -7,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       lane:
-        description: "Fastlane lane"
+        description: Fastlane lane
         type: choice
         options:
           - beta
@@ -16,15 +29,15 @@ on:
           - builds
         default: beta
       marketing_version:
-        description: "Marketing version (e.g. 0.0.1). Leave blank to use project default."
+        description: Marketing version (e.g. 1.2.0). Blank = tag / project default.
         required: false
         default: ""
       allow_match_create:
-        description: "Allow match to create new provisioning profile (first run only)."
+        description: Allow match to create new certificates / profiles (first run only).
         type: boolean
         default: false
       changelog:
-        description: "TestFlight release notes (optional)."
+        description: TestFlight "What to Test" notes (optional).
         required: false
         default: ""
 
@@ -39,112 +52,225 @@ jobs:
   deploy:
     name: Deploy to TestFlight
     runs-on: macos-15
-    timeout-minutes: 45
-
+    # runs-on: [self-hosted, macos-latest]   # qtmleap self-hosted Mac
+    environment: testflight
+    timeout-minutes: 60
+    env:
+      HAS_MATCH_APP: ${{ secrets.TESTFLIGHT_MATCH_APP_CLIENT_ID != '' && secrets.TESTFLIGHT_MATCH_APP_PRIVATE_KEY != '' }}
+      GIT_TERMINAL_PROMPT: "0"
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Select Xcode
+      - name: Select latest Xcode
         run: |
-          XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1)
+          XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1)
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
 
-      - name: Validate Secrets
+      - name: Mint short-lived match token (GitHub App)
+        id: match-token
+        if: env.HAS_MATCH_APP == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.TESTFLIGHT_MATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TESTFLIGHT_MATCH_APP_PRIVATE_KEY }}
+          owner: qtmleap
+          repositories: match
+          permission-contents: ${{ inputs.allow_match_create && 'write' || 'read' }}
+
+      - name: Mint short-lived QuantumLeap token (GitHub App)
+        id: quantumleap-token
+        if: env.HAS_MATCH_APP == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.TESTFLIGHT_MATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TESTFLIGHT_MATCH_APP_PRIVATE_KEY }}
+          owner: qtmleap
+          repositories: QuantumLeap
+          permission-contents: read
+
+      - name: Validate secrets (fail fast)
         env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || secrets.APP_STORE_CONNECT_API_KEY_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID || secrets.APP_STORE_CONNECT_API_KEY_ISSUER_ID }}
-          ASC_KEY_CONTENT: ${{ secrets.ASC_KEY_CONTENT || secrets.ASC_KEY_P8_BASE64 || secrets.APP_STORE_CONNECT_API_KEY_KEY }}
-          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          LANE: ${{ inputs.lane || 'beta' }}
+          ALLOW_MATCH_CREATE: ${{ inputs.allow_match_create }}
+          ASC_KEY_ID: ${{ secrets.TESTFLIGHT_ASC_KEY_ID || secrets.ASC_KEY_ID || secrets.APP_STORE_CONNECT_API_KEY_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.TESTFLIGHT_ASC_ISSUER_ID || secrets.ASC_ISSUER_ID || secrets.APP_STORE_CONNECT_API_KEY_ISSUER_ID }}
+          ASC_KEY_CONTENT: ${{ secrets.TESTFLIGHT_ASC_KEY_CONTENT || secrets.ASC_KEY_CONTENT || secrets.ASC_KEY_P8_BASE64 || secrets.APP_STORE_CONNECT_API_KEY_KEY }}
+          MATCH_PASSWORD: ${{ secrets.TESTFLIGHT_MATCH_PASSWORD || secrets.MATCH_PASSWORD }}
+          MATCH_AUTH: ${{ steps.match-token.outputs.token || secrets.MATCH_GIT_TOKEN || secrets.QUANTUMLEAP_READ_TOKEN || secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
+          SPM_TOKEN: ${{ steps.quantumleap-token.outputs.token || secrets.QUANTUMLEAP_READ_TOKEN || secrets.MATCH_GIT_TOKEN }}
         run: |
-          for var in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_CONTENT MATCH_PASSWORD; do
+          MISSING=0
+          REQUIRED=(ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_CONTENT)
+          case "$LANE" in
+            beta)
+              REQUIRED+=(MATCH_PASSWORD MATCH_AUTH)
+              # Add SPM_TOKEN to REQUIRED if the app depends on private qtmleap/QuantumLeap.
+              if grep -q "qtmleap/QuantumLeap" *.xcodeproj/project.pbxproj Packages/*/Package.swift 2>/dev/null; then
+                REQUIRED+=(SPM_TOKEN)
+              fi
+              ;;
+            sync_certs)
+              REQUIRED+=(MATCH_PASSWORD MATCH_AUTH)
+              ;;
+            setup_app)
+              if [ "$ALLOW_MATCH_CREATE" = "true" ]; then
+                REQUIRED+=(MATCH_PASSWORD MATCH_AUTH)
+              fi
+              ;;
+          esac
+          for var in "${REQUIRED[@]}"; do
             if [ -z "${!var}" ]; then
-              echo "::error::Missing required GitHub Secret: $var"
-              exit 1
+              echo "::error::Missing required secret in the 'testflight' environment for lane '$LANE': $var"
+              MISSING=1
             fi
           done
+          exit "$MISSING"
 
-      - name: Configure Private Repository Access
+      # Job-scoped git config via GIT_CONFIG_COUNT — never `git config --global`.
+      - name: Configure QuantumLeap SPM access (scoped)
         env:
-          REPO_READ_TOKEN: ${{ secrets.QUANTUMLEAP_READ_TOKEN || secrets.MATCH_GIT_TOKEN }}
+          SPM_TOKEN: ${{ steps.quantumleap-token.outputs.token || secrets.QUANTUMLEAP_READ_TOKEN || secrets.MATCH_GIT_TOKEN }}
         run: |
-          if [ -n "$REPO_READ_TOKEN" ]; then
-            git config --global url."https://x-access-token:${REPO_READ_TOKEN}@github.com/qtmleap/".insteadOf "https://github.com/qtmleap/"
+          if [ -z "$SPM_TOKEN" ]; then
+            echo "::notice::No QuantumLeap credentials configured; skipping private SPM auth."
+            exit 0
           fi
+          AUTH=$(printf 'x-access-token:%s' "$SPM_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$AUTH"
+          {
+            echo "GIT_CONFIG_COUNT=2"
+            echo "GIT_CONFIG_KEY_0=http.https://github.com/qtmleap/QuantumLeap.git.extraheader"
+            echo "GIT_CONFIG_VALUE_0=AUTHORIZATION: basic $AUTH"
+            echo "GIT_CONFIG_KEY_1=http.https://github.com/qtmleap/QuantumLeap.extraheader"
+            echo "GIT_CONFIG_VALUE_1=AUTHORIZATION: basic $AUTH"
+          } >> "$GITHUB_ENV"
 
-      - name: Validate Plists & AppIcons
+      - name: Validate plists & AppIcon
         run: |
+          set -euo pipefail
           plutil -lint Shiori/Info.plist
-          plutil -lint Shiori/PrivacyInfo.xcprivacy
+          [ -f Shiori/PrivacyInfo.xcprivacy ] && plutil -lint Shiori/PrivacyInfo.xcprivacy
+          FAILED=0
           for icon in Shiori/Assets.xcassets/AppIcon.appiconset/*.png; do
+            [ -f "$icon" ] || continue
             ALPHA=$(sips -g hasAlpha "$icon" | awk '/hasAlpha:/ {print $2}')
             if [ "$ALPHA" != "no" ]; then
-              echo "::error::AppIcon contains alpha channel: $icon"
-              exit 1
+              echo "::error file=$icon::AppIcon contains an alpha channel"
+              FAILED=1
             fi
           done
+          exit "$FAILED"
 
       - name: Install Fastlane
         run: |
-          if ! command -v fastlane >/dev/null 2>&1; then
-            brew install fastlane
+          if [ -f Gemfile ]; then
+            bundle config set --local path vendor/bundle
+            bundle install --jobs 4 --retry 3
+            echo "FASTLANE=bundle exec fastlane" >> "$GITHUB_ENV"
+          else
+            command -v fastlane >/dev/null 2>&1 || brew install fastlane
+            echo "FASTLANE=fastlane" >> "$GITHUB_ENV"
           fi
-          fastlane --version
 
-      - name: Create Temporary CI Keychain
-        env:
-          CI_KEYCHAIN_PASSWORD: ${{ runner.temp }}-${{ github.run_id }}
+      - name: Create temporary CI keychain
         run: |
-          KEYCHAIN_PATH="$RUNNER_TEMP/shiori-build.keychain-db"
-          security create-keychain -p "$CI_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          set -euo pipefail
+          KEYCHAIN_PASSWORD=$(openssl rand -base64 32)
+          echo "::add-mask::$KEYCHAIN_PASSWORD"
+          KEYCHAIN_PATH="$RUNNER_TEMP/shiori-${{ github.run_id }}.keychain-db"
+          ORIGINAL_DEFAULT=$(security default-keychain -d user | sed -E 's/^[[:space:]]*"?//; s/"?[[:space:]]*$//')
+          KEYCHAIN_LIST_FILE="$RUNNER_TEMP/shiori-${{ github.run_id }}.keychains.list"
+          security list-keychains -d user | sed -E 's/^[[:space:]]*"?//; s/"?[[:space:]]*$//' > "$KEYCHAIN_LIST_FILE"
+          # Export cleanup state BEFORE mutating keychains so `if: always()` always cleans up.
+          {
+            echo "MATCH_KEYCHAIN_NAME=$KEYCHAIN_PATH"
+            echo "MATCH_KEYCHAIN_PASSWORD=$KEYCHAIN_PASSWORD"
+            echo "ORIGINAL_DEFAULT_KEYCHAIN=$ORIGINAL_DEFAULT"
+            echo "ORIGINAL_KEYCHAIN_LIST_FILE=$KEYCHAIN_LIST_FILE"
+          } >> "$GITHUB_ENV"
+
+          EXISTING_KEYCHAINS=()
+          while IFS= read -r kc; do
+            [ -n "$kc" ] && EXISTING_KEYCHAINS+=("$kc")
+          done < "$KEYCHAIN_LIST_FILE"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$CI_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" "${EXISTING_KEYCHAINS[@]}"
           security default-keychain -s "$KEYCHAIN_PATH"
-          echo "MATCH_KEYCHAIN_NAME=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
-          echo "MATCH_KEYCHAIN_PASSWORD=$CI_KEYCHAIN_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Run Fastlane
         env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || secrets.APP_STORE_CONNECT_API_KEY_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID || secrets.APP_STORE_CONNECT_API_KEY_ISSUER_ID }}
-          ASC_KEY_CONTENT: ${{ secrets.ASC_KEY_CONTENT || secrets.ASC_KEY_P8_BASE64 || secrets.APP_STORE_CONNECT_API_KEY_KEY }}
-          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          ASC_KEY_ID: ${{ secrets.TESTFLIGHT_ASC_KEY_ID || secrets.ASC_KEY_ID || secrets.APP_STORE_CONNECT_API_KEY_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.TESTFLIGHT_ASC_ISSUER_ID || secrets.ASC_ISSUER_ID || secrets.APP_STORE_CONNECT_API_KEY_ISSUER_ID }}
+          ASC_KEY_CONTENT: ${{ secrets.TESTFLIGHT_ASC_KEY_CONTENT || secrets.ASC_KEY_CONTENT || secrets.ASC_KEY_P8_BASE64 || secrets.APP_STORE_CONNECT_API_KEY_KEY }}
+          MATCH_PASSWORD: ${{ secrets.TESTFLIGHT_MATCH_PASSWORD || secrets.MATCH_PASSWORD }}
+          MATCH_APP_TOKEN: ${{ steps.match-token.outputs.token }}
           MATCH_GIT_TOKEN: ${{ secrets.MATCH_GIT_TOKEN || secrets.QUANTUMLEAP_READ_TOKEN }}
           MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
-          LANE: ${{ github.event.inputs.lane || 'beta' }}
-          INPUT_VERSION: ${{ github.event.inputs.marketing_version }}
-          ALLOW_MATCH_CREATE: ${{ github.event.inputs.allow_match_create }}
-          CHANGELOG: ${{ github.event.inputs.changelog }}
-          GIT_TERMINAL_PROMPT: "0"
-          LANG: en_US.UTF-8
-          LC_ALL: en_US.UTF-8
+          LANE: ${{ inputs.lane || 'beta' }}
+          INPUT_VERSION: ${{ inputs.marketing_version }}
+          ALLOW_MATCH_CREATE: ${{ inputs.allow_match_create }}
+          CHANGELOG: ${{ inputs.changelog }}
         run: |
-          if [ -z "$MATCH_GIT_BASIC_AUTHORIZATION" ] && [ -n "$MATCH_GIT_TOKEN" ]; then
+          set -euo pipefail
+          if [ -n "$MATCH_APP_TOKEN" ]; then
+            MATCH_GIT_BASIC_AUTHORIZATION=$(printf 'x-access-token:%s' "$MATCH_APP_TOKEN" | base64 | tr -d '\n')
+          elif [ -z "$MATCH_GIT_BASIC_AUTHORIZATION" ] && [ -n "$MATCH_GIT_TOKEN" ]; then
             MATCH_GIT_BASIC_AUTHORIZATION=$(printf 'x-access-token:%s' "$MATCH_GIT_TOKEN" | base64 | tr -d '\n')
-            export MATCH_GIT_BASIC_AUTHORIZATION
-            printf '::add-mask::%s\n' "$MATCH_GIT_BASIC_AUTHORIZATION"
           fi
-          unset MATCH_GIT_TOKEN
+          if [ -n "$MATCH_GIT_BASIC_AUTHORIZATION" ]; then
+            printf '::add-mask::%s\n' "$MATCH_GIT_BASIC_AUTHORIZATION"
+            export MATCH_GIT_BASIC_AUTHORIZATION
+          fi
+          unset MATCH_APP_TOKEN MATCH_GIT_TOKEN
 
           if [ -n "$INPUT_VERSION" ]; then
-            export MARKETING_VERSION="$INPUT_VERSION"
-          elif [[ "${GITHUB_REF_NAME}" == v* ]]; then
-            export MARKETING_VERSION="${GITHUB_REF_NAME#v}"
+            MARKETING_VERSION="$INPUT_VERSION"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ] && [[ "$GITHUB_REF_NAME" == v* ]]; then
+            MARKETING_VERSION="${GITHUB_REF_NAME#v}"
+          else
+            MARKETING_VERSION=""
+          fi
+          if [ -n "$MARKETING_VERSION" ]; then
+            if ! [[ "$MARKETING_VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+              echo "::error::Invalid marketing_version '$MARKETING_VERSION' (expected X.Y or X.Y.Z)"
+              exit 1
+            fi
+            export MARKETING_VERSION
           fi
 
           if [ "$ALLOW_MATCH_CREATE" = "true" ]; then
             export MATCH_ALLOW_CREATE=1
           fi
 
-          fastlane ios "$LANE"
+          $FASTLANE ios "$LANE"
 
-      - name: Cleanup Temporary Keychain
+      - name: Cleanup temporary keychain
         if: always()
         run: |
+          if [ -n "${ORIGINAL_KEYCHAIN_LIST_FILE:-}" ] && [ -f "$ORIGINAL_KEYCHAIN_LIST_FILE" ]; then
+            RESTORE_KEYCHAINS=()
+            while IFS= read -r kc; do
+              [ -n "$kc" ] && RESTORE_KEYCHAINS+=("$kc")
+            done < "$ORIGINAL_KEYCHAIN_LIST_FILE"
+            if [ "${#RESTORE_KEYCHAINS[@]}" -gt 0 ]; then
+              security list-keychains -d user -s "${RESTORE_KEYCHAINS[@]}" || true
+            fi
+            rm -f "$ORIGINAL_KEYCHAIN_LIST_FILE" || true
+          fi
+          if [ -n "${ORIGINAL_DEFAULT_KEYCHAIN:-}" ]; then
+            security default-keychain -s "$ORIGINAL_DEFAULT_KEYCHAIN" || true
+          fi
           if [ -n "${MATCH_KEYCHAIN_NAME:-}" ] && [ -f "$MATCH_KEYCHAIN_NAME" ]; then
             security delete-keychain "$MATCH_KEYCHAIN_NAME" || true
           fi
+          rm -rf "$RUNNER_TEMP"/*.p8 "$RUNNER_TEMP"/*.p12 || true

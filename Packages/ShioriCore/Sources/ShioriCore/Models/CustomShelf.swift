@@ -12,7 +12,7 @@ public struct CustomShelf: Identifiable, Codable, Hashable, Sendable {
         name: String,
         iconName: String = "books.vertical.fill",
         appearanceOverride: ShelfAppearance? = nil,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
     ) {
         self.id = id
         self.name = name
@@ -24,18 +24,18 @@ public struct CustomShelf: Identifiable, Codable, Hashable, Sendable {
     /// Localized name for built-in default shelves; custom user shelves keep their user-entered title.
     public var displayName: String {
         switch id {
-        case "shelf-tsundoku" where name == "積読":
-            return ShioriL10n.text("積読")
-        case "shelf-completed" where name == "殿堂入り":
-            return ShioriL10n.text("殿堂入り")
-        default:
-            return name
+            case "shelf-tsundoku" where name == "積読":
+                ShioriL10n.text("積読")
+            case "shelf-completed" where name == "殿堂入り":
+                ShioriL10n.text("殿堂入り")
+            default:
+                name
         }
     }
 
     /// Default custom shelves that do not duplicate status filters (Reading / Favorites live in the filter menu).
     public static let defaultShelves: [CustomShelf] = [
         CustomShelf(id: "shelf-tsundoku", name: "積読", iconName: "tray.full.fill"),
-        CustomShelf(id: "shelf-completed", name: "殿堂入り", iconName: "star.fill")
+        CustomShelf(id: "shelf-completed", name: "殿堂入り", iconName: "star.fill"),
     ]
 }

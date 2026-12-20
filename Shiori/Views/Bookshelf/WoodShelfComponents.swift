@@ -14,12 +14,12 @@ struct CoverDescriptor: Equatable {
     let fileExtension: String
 
     init(book: MangaItem) {
-        self.bookId = book.id
-        self.title = book.title
-        self.imageTag = book.primaryImageTag
-        self.jellyfinItemId = book.jellyfinItemId
-        self.localFileName = book.localFileName
-        self.fileExtension = book.fileExtension
+        bookId = book.id
+        title = book.title
+        imageTag = book.primaryImageTag
+        jellyfinItemId = book.jellyfinItemId
+        localFileName = book.localFileName
+        fileExtension = book.fileExtension
     }
 
     /// Memory/disk cache key (includes `primaryImageTag`, so changed server artwork busts the cache).
@@ -40,7 +40,7 @@ struct CoverDescriptor: Equatable {
             jellyfinItemId: jellyfinItemId,
             primaryImageTag: imageTag,
             localFileName: localFileName,
-            fileExtension: fileExtension
+            fileExtension: fileExtension,
         )
     }
 }
@@ -70,15 +70,8 @@ final class CoverSourceResolver {
     }
 }
 
-private struct CoverSourceResolverKey: EnvironmentKey {
-    static let defaultValue: CoverSourceResolver? = nil
-}
-
 extension EnvironmentValues {
-    var coverSourceResolver: CoverSourceResolver? {
-        get { self[CoverSourceResolverKey.self] }
-        set { self[CoverSourceResolverKey.self] = newValue }
-    }
+    @Entry var coverSourceResolver: CoverSourceResolver?
 }
 
 // MARK: - Per-book State Resolution
@@ -89,15 +82,10 @@ extension EnvironmentValues {
 /// objects subscribe — to **this** book only. Use it to keep per-book observation out of list/grid parents.
 struct BookStateReader<Content: View>: View {
     let book: MangaItem
-    let content: (BookReadingState, BookDownloadProgress) -> Content
+    @ViewBuilder let content: (BookReadingState, BookDownloadProgress) -> Content
 
     @Environment(ReadingStateStore.self) private var readingStore
     @Environment(DownloadManager.self) private var downloadManager
-
-    init(book: MangaItem, @ViewBuilder content: @escaping (BookReadingState, BookDownloadProgress) -> Content) {
-        self.book = book
-        self.content = content
-    }
 
     var body: some View {
         content(readingStore.state(for: book), downloadManager.progress(for: book))
@@ -114,9 +102,9 @@ struct BookStateReader<Content: View>: View {
 struct BookCoverView: View {
     let book: MangaItem
     /// Source of the bookmark ribbon (`nil` hides the ribbon).
-    var readingState: BookReadingState? = nil
+    var readingState: BookReadingState?
     /// Source of the download badge (`nil` hides the badge).
-    var downloadProgress: BookDownloadProgress? = nil
+    var downloadProgress: BookDownloadProgress?
     var aspectRatio: CGFloat = 0.70
     var showCloudBadge: Bool = true
 
@@ -133,7 +121,7 @@ struct BookCoverView: View {
             if let downloadProgress {
                 DownloadStateBadge(
                     progress: downloadProgress,
-                    showCloudBadge: showCloudBadge && book.source == .jellyfin
+                    showCloudBadge: showCloudBadge && book.source == .jellyfin,
                 )
                 .padding(5)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -172,7 +160,7 @@ private struct BookCoverArtworkView: View {
                     LinearGradient(
                         colors: [.clear, .black.opacity(0.18), .white.opacity(0.12), .black.opacity(0.12)],
                         startPoint: .leading,
-                        endPoint: .trailing
+                        endPoint: .trailing,
                     )
                     .frame(width: 7)
                 }
@@ -182,7 +170,7 @@ private struct BookCoverArtworkView: View {
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .stroke(.primary.opacity(0.12), lineWidth: 0.6)
+                .stroke(.primary.opacity(0.12), lineWidth: 0.6),
         )
         .shadow(color: .black.opacity(0.22), radius: 4, x: 0, y: 3)
         .task(id: cover.loadKey) {
@@ -198,7 +186,7 @@ private struct BookCoverArtworkView: View {
                 bookId: cover.bookId,
                 imageTag: cover.imageTag,
                 localFileURL: resolver?.localFileURL(for: cover),
-                remoteURL: resolver?.remoteURL(for: cover)
+                remoteURL: resolver?.remoteURL(for: cover),
             )
             guard !Task.isCancelled, let loaded else { return }
             image = loaded
@@ -211,10 +199,10 @@ private struct BookCoverArtworkView: View {
             LinearGradient(
                 colors: [
                     Color(red: 0.22, green: 0.24, blue: 0.30),
-                    Color(red: 0.13, green: 0.14, blue: 0.18)
+                    Color(red: 0.13, green: 0.14, blue: 0.18),
                 ],
                 startPoint: .topLeading,
-                endPoint: .bottomTrailing
+                endPoint: .bottomTrailing,
             )
             VStack(spacing: 6) {
                 Image(systemName: "book.closed.fill")

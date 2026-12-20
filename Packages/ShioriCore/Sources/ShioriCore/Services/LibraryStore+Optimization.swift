@@ -1,5 +1,13 @@
 import Foundation
 
+/// Result of optimizing a single downloaded book.
+private struct OptimizationOutcome: Sendable {
+    let originalBytes: Int64
+    let newSize: Int64
+    let saved: Int64
+    let replaced: Bool
+}
+
 extension LibraryStore {
     /// Overall fractional progress (`0.0...1.0`) across all books including the active book's page progress.
     public var optimizationOverallFraction: Double {
@@ -7,12 +15,12 @@ extension LibraryStore {
         var sum = 0.0
         for item in optimizationItems {
             switch item.status {
-            case .pending:
-                break
-            case .processing(let p):
-                sum += min(max(p, 0.0), 1.0)
-            case .completed, .unchanged, .failed:
-                sum += 1.0
+                case .pending:
+                    break
+                case let .processing(progress):
+                    sum += min(max(progress, 0.0), 1.0)
+                case .completed, .unchanged, .failed:
+                    sum += 1.0
             }
         }
         return min(max(sum / Double(optimizationTotalCount), 0.0), 1.0)
@@ -41,7 +49,7 @@ extension LibraryStore {
 
         /// Percentage saved (`0...100`), or `nil` if not completed with savings.
         public var savedPercent: Double? {
-            guard case .completed(let orig, let opt) = status, orig > 0, opt < orig else { return nil }
+            guard case let .completed(orig, opt) = status, orig > 0, opt < orig else { return nil }
             return Double(orig - opt) / Double(orig) * 100.0
         }
     }
@@ -81,9 +89,10 @@ extension LibraryStore {
     /// Optimizes already-downloaded EPUB files in-place using `EPUBCompressor`, skipping any book whose
     /// persisted DB flag (`optimizedQuality`) is already at or above `quality`.
     @discardableResult
+    // swiftlint:disable:next cyclomatic_complexity
     public func optimizeDownloadedBooks(
         quality: DownloadQuality,
-        displayProfile: DeviceDisplayProfile? = nil
+        displayProfile: DeviceDisplayProfile? = nil,
     ) async -> BatchOptimizationSummary {
         guard quality != .original else {
             return BatchOptimizationSummary(optimizedCount: 0, skippedCount: 0, savedBytes: 0, wasCancelled: false)
@@ -104,14 +113,14 @@ extension LibraryStore {
         var initialItems: [BookOptimizationItem] = []
         initialItems.reserveCapacity(targets.count)
         for book in targets {
-            let bytes: Int64
-            if let known = book.fileSizeBytes, known > 0 {
-                bytes = known
+            let bytes: Int64 = if let known = book.fileSizeBytes, known > 0 {
+                known
             } else if let url = downloadManager.localURL(for: book),
-                      let sz = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) {
-                bytes = Int64(sz)
+                      let sz = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+            {
+                Int64(sz)
             } else {
-                bytes = 0
+                0
             }
             initialItems.append(BookOptimizationItem(id: book.id, title: book.displayTitle, originalBytes: bytes))
         }
@@ -149,38 +158,19 @@ extension LibraryStore {
                 self.optimizationItems[index].status = .processing(progress: 0.0)
                 let throttle = ProgressEmitGate()
 
-                let outcome: (originalBytes: Int64, newSize: Int64, saved: Int64, replaced: Bool)? = await Task.detached(priority: .utility) {
-                    let fm = FileManager.default
-                    let tempOut = fm.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-opt.epub")
-                    defer { try? fm.removeItem(at: tempOut) }
-                    do {
-                        let res = try EPUBCompressor.compress(
-                            inputURL: localURL,
-                            outputURL: tempOut,
-                            quality: quality,
-                            displayProfile: resolvedProfile,
-                            onProgress: { [weak self] p in
-                                guard throttle.shouldEmit(progress: p) else { return }
-                                Task { @MainActor [weak self] in
-                                    guard let self, index < self.optimizationItems.count else { return }
-                                    if case .processing = self.optimizationItems[index].status {
-                                        self.optimizationItems[index].status = .processing(progress: p)
-                                    }
-                                }
-                            }
-                        )
-                        if res.compressedBytes > 0 && res.compressedBytes < res.originalBytes {
-                            _ = try fm.replaceItemAt(localURL, withItemAt: tempOut)
-                            return (res.originalBytes, res.compressedBytes, res.originalBytes - res.compressedBytes, true)
-                        } else {
-                            return (res.originalBytes, res.originalBytes, 0, false)
+                let outcome = await Self.optimizeFile(
+                    at: localURL,
+                    quality: quality,
+                    displayProfile: resolvedProfile,
+                ) { [weak self] progress in
+                    guard throttle.shouldEmit(progress: progress) else { return }
+                    Task { @MainActor [weak self] in
+                        guard let self, index < optimizationItems.count else { return }
+                        if case .processing = optimizationItems[index].status {
+                            optimizationItems[index].status = .processing(progress: progress)
                         }
-                    } catch is CancellationError {
-                        return nil
-                    } catch {
-                        return nil
                     }
-                }.value
+                }
 
                 if Task.isCancelled {
                     cancelled = true
@@ -192,7 +182,7 @@ extension LibraryStore {
                         EPUBParser.evictCachedDocument(for: localURL)
                         self.optimizationItems[index].status = .completed(
                             originalBytes: outcome.originalBytes,
-                            optimizedBytes: outcome.newSize
+                            optimizedBytes: outcome.newSize,
                         )
                     } else {
                         self.optimizationItems[index].status = .unchanged(bytes: outcome.originalBytes)
@@ -218,12 +208,52 @@ extension LibraryStore {
                 optimizedCount: optimizedCount,
                 skippedCount: skipped,
                 savedBytes: totalSavedBytes,
-                wasCancelled: cancelled
+                wasCancelled: cancelled,
             )
         }
 
         optimizationTask = task
         return await task.value
+    }
+
+    /// Compresses one downloaded EPUB off the main actor and swaps it in place when the result is smaller.
+    private nonisolated static func optimizeFile(
+        at localURL: URL,
+        quality: DownloadQuality,
+        displayProfile: DeviceDisplayProfile,
+        onProgress: @escaping @Sendable (Double) -> Void,
+    ) async -> OptimizationOutcome? {
+        await Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            let tempOut = fm.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-opt.epub")
+            defer { try? fm.removeItem(at: tempOut) }
+            do {
+                let res = try EPUBCompressor.compress(
+                    inputURL: localURL,
+                    outputURL: tempOut,
+                    quality: quality,
+                    displayProfile: displayProfile,
+                    onProgress: onProgress,
+                )
+                guard res.compressedBytes > 0, res.compressedBytes < res.originalBytes else {
+                    return OptimizationOutcome(
+                        originalBytes: res.originalBytes,
+                        newSize: res.originalBytes,
+                        saved: 0,
+                        replaced: false,
+                    )
+                }
+                _ = try fm.replaceItemAt(localURL, withItemAt: tempOut)
+                return OptimizationOutcome(
+                    originalBytes: res.originalBytes,
+                    newSize: res.compressedBytes,
+                    saved: res.originalBytes - res.compressedBytes,
+                    replaced: true,
+                )
+            } catch {
+                return nil
+            }
+        }.value
     }
 }
 

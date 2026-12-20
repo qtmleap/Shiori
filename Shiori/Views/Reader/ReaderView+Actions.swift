@@ -11,37 +11,38 @@ extension ReaderView {
         let state = readingState.state(for: liveBook)
 
         guard let url = downloadManager.localURL(for: liveBook),
-              FileManager.default.fileExists(atPath: url.path) else {
+              FileManager.default.fileExists(atPath: url.path)
+        else {
             loadError = String(localized: "未ダウンロード")
             return
         }
 
         let result: Result<EPUBDocument, Error> = await Task.detached(priority: .userInitiated) {
             do {
-                return .success(try EPUBParser.openCached(url: url))
+                return try .success(EPUBParser.openCached(url: url))
             } catch {
                 return .failure(error)
             }
         }.value
 
         switch result {
-        case .success(let doc):
-            let global = settingsStore.settings
-            self.document = doc
-            self.widePageIndices = doc.knownWidePageIndices()
-            self.direction = state.preferredDirection ?? doc.metadata.pageProgressionDirection ?? global.readingDirection
-            self.singleCover = state.singleCoverOverride ?? global.singleCoverPage
-            self.spreadShift = state.spreadShiftOverride ?? global.spreadShift
+            case let .success(doc):
+                let global = settingsStore.settings
+                document = doc
+                widePageIndices = doc.knownWidePageIndices()
+                direction = state.preferredDirection ?? doc.metadata.pageProgressionDirection ?? global.readingDirection
+                singleCover = state.singleCoverOverride ?? global.singleCoverPage
+                spreadShift = state.spreadShiftOverride ?? global.spreadShift
 
-            let startPage = min(max(initialPage ?? state.currentPage, 0), max(0, doc.pageCount - 1))
-            self.currentPage = startPage
-            self.scrubPreviewPage = startPage
-            rebuildSlots(preservingPage: startPage, force: true)
-            doc.prefetchPages(around: startPage, radius: 3)
-            saveCurrentProgress()
-            startWidePageDetection(for: doc)
-        case .failure(let error):
-            self.loadError = error.localizedDescription
+                let startPage = min(max(initialPage ?? state.currentPage, 0), max(0, doc.pageCount - 1))
+                currentPage = startPage
+                scrubPreviewPage = startPage
+                rebuildSlots(preservingPage: startPage, force: true)
+                doc.prefetchPages(around: startPage, radius: 3)
+                saveCurrentProgress()
+                startWidePageDetection(for: doc)
+            case let .failure(error):
+                loadError = error.localizedDescription
         }
     }
 
@@ -74,7 +75,7 @@ extension ReaderView {
             isDoublePage: isDoublePageActive,
             singleCoverPage: singleCover,
             spreadShift: spreadShift,
-            widePageIndices: widePageIndices
+            widePageIndices: widePageIndices,
         )
         let newIndex = SpreadLayoutEngine.slotIndex(containing: pageIndex, in: newSlots)
         if force || newSlots != slots {
@@ -176,25 +177,26 @@ extension ReaderView {
         // Prevent accidental background page turn while Settings live-preview sheet is open
         guard !showingSettingsSheet else { return }
         switch action {
-        case .toggleHUD:
-            withAnimation(.easeInOut(duration: 0.2)) {
-                showHUD.toggle()
-            }
-        case .nextPage:
-            if showHUD && settings.interactionMode == .kindle {
-                // In Kindle mode the top HUD strip covers the toggle zone, so tapping the page while HUD is up dismisses it cleanly.
-                hideHUDIfVisible()
-            } else {
-                hideHUDIfVisible()
-                stepSlot(by: +1)
-            }
-        case .previousPage:
-            if showHUD && settings.interactionMode == .kindle {
-                hideHUDIfVisible()
-            } else {
-                hideHUDIfVisible()
-                stepSlot(by: -1)
-            }
+            case .toggleHUD:
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    showHUD.toggle()
+                }
+            case .nextPage:
+                if showHUD && settings.interactionMode == .kindle {
+                    // In Kindle mode the top HUD strip covers the toggle zone, so tapping the page while HUD is up dismisses it
+                    // cleanly.
+                    hideHUDIfVisible()
+                } else {
+                    hideHUDIfVisible()
+                    stepSlot(by: +1)
+                }
+            case .previousPage:
+                if showHUD && settings.interactionMode == .kindle {
+                    hideHUDIfVisible()
+                } else {
+                    hideHUDIfVisible()
+                    stepSlot(by: -1)
+                }
         }
     }
 
@@ -224,7 +226,7 @@ extension ReaderView {
         libraryStore.updateReadingProgress(
             bookId: book.id,
             currentPage: currentPage,
-            totalPages: document.pageCount
+            totalPages: document.pageCount,
         )
     }
 }

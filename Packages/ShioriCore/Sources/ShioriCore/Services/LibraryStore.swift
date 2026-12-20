@@ -6,10 +6,13 @@ import UIKit
 ///
 /// | Sub-store | Responsibility | Typical readers |
 /// |---|---|---|
-/// | `catalog: CatalogStore` | catalog metadata, O(1) indexes, SWR derived groupings, shelves, sync status | Bookshelf / Discover / Series |
-/// | `readingState: ReadingStateStore` | per-book `BookReadingState`, history, bookmarks, continue-reading | covers, progress bars, Reader |
+/// | `catalog: CatalogStore` | catalog metadata, O(1) indexes, SWR derived groupings, shelves, sync status | Bookshelf /
+/// Discover / Series |
+/// | `readingState: ReadingStateStore` | per-book `BookReadingState`, history, bookmarks, continue-reading | covers, progress
+/// bars, Reader |
 /// | `settingsStore: SettingsStore` | `ReaderSettings` + appearance, `UserDefaults` persistence | Settings, Reader, theme |
-/// | `downloadManager: DownloadManager` | per-book `BookDownloadProgress`, local files, byte totals | download badges, Downloads |
+/// | `downloadManager: DownloadManager` | per-book `BookDownloadProgress`, local files, byte totals | download badges,
+/// Downloads |
 ///
 /// Views should read the narrowest sub-store they need. `LibraryStore` keeps the previous facade API
 /// (forwarding to the sub-stores) so call sites can migrate incrementally, and performs every mutation
@@ -53,27 +56,27 @@ public final class LibraryStore {
         jellyfinClient: JellyfinClient,
         downloadManager: DownloadManager,
         inMemoryStore: Bool = false,
-        defaults: UserDefaults? = .standard
+        defaults: UserDefaults? = .standard,
     ) {
         self.jellyfinClient = jellyfinClient
         self.downloadManager = downloadManager
         let resolvedDefaults = inMemoryStore ? nil : defaults
         self.defaults = resolvedDefaults
-        self.settingsStore = SettingsStore(defaults: resolvedDefaults)
-        self.catalog = CatalogStore()
-        self.readingState = ReadingStateStore()
-        self.readingState.catalog = catalog
+        settingsStore = SettingsStore(defaults: resolvedDefaults)
+        catalog = CatalogStore()
+        readingState = ReadingStateStore()
+        readingState.catalog = catalog
 
         let container = try? ShioriPersistenceSchema.makeContainer(inMemory: inMemoryStore)
-        self.dataStore = container.map { ShioriSwiftDataStore(container: $0) }
-        self.writer = container.map { ShioriPersistenceWriter(container: $0) }
+        dataStore = container.map { ShioriSwiftDataStore(container: $0) }
+        writer = container.map { ShioriPersistenceWriter(container: $0) }
 
         if inMemoryStore {
-            self.legacyStateURL = nil
+            legacyStateURL = nil
             catalog.isLoaded = true
         } else {
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            self.legacyStateURL = docs?.appendingPathComponent("shiori_library_state.json")
+            legacyStateURL = docs?.appendingPathComponent("shiori_library_state.json")
             loadTask = Task { [weak self] in
                 await self?.loadPersistedState()
             }
@@ -92,14 +95,14 @@ public final class LibraryStore {
     private func observeAppLifecycle() {
         let center = NotificationCenter.default
         lifecycleObservers.append(center.addObserver(
-            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main,
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.flushForBackground()
             }
         })
         lifecycleObservers.append(center.addObserver(
-            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main,
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.handleAppDidBecomeActive()
@@ -163,7 +166,10 @@ public final class LibraryStore {
 
     public func recentlyAddedSeries(limit: Int = 12) -> [MangaSeriesGroup] { catalog.recentlyAddedSeries(limit: limit) }
     public func recommendedSeries(limit: Int = 12) -> [MangaSeriesGroup] { catalog.recommendedSeries(limit: limit) }
-    public func randomSeries(seed: UInt64, limit: Int = 12) -> [MangaSeriesGroup] { catalog.randomSeries(seed: seed, limit: limit) }
+    public func randomSeries(seed: UInt64, limit: Int = 12) -> [MangaSeriesGroup] { catalog.randomSeries(
+        seed: seed,
+        limit: limit,
+    ) }
     public func seriesBooks(named name: String) -> [MangaItem] { catalog.seriesBooks(named: name) }
     public func authorBooks(named name: String) -> [MangaItem] { catalog.authorBooks(named: name) }
 
@@ -181,6 +187,7 @@ public final class LibraryStore {
     public func bookmark(for bookId: String, pageIndex: Int) -> ShioriBookmark? {
         readingState.bookmark(forBookId: bookId, pageIndex: pageIndex)
     }
+
     public func bookmark(forBookId bookId: String, pageIndex: Int) -> ShioriBookmark? {
         readingState.bookmark(forBookId: bookId, pageIndex: pageIndex)
     }

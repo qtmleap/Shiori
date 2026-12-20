@@ -13,7 +13,7 @@ import ZIPFoundation
 /// page turning incurs zero zlib decompression overhead.
 public enum EPUBCompressor {
     private static let compressibleExtensions: Set<String> = [
-        "jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff", "heic"
+        "jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff", "heic",
     ]
 
     public struct Result: Sendable, Equatable {
@@ -36,7 +36,7 @@ public enum EPUBCompressor {
         outputURL: URL,
         quality: DownloadQuality,
         displayProfile: DeviceDisplayProfile? = nil,
-        onProgress: (@Sendable (Double) -> Void)? = nil
+        onProgress: (@Sendable (Double) -> Void)? = nil,
     ) throws -> Result {
         let fm = FileManager.default
         let originalBytes = Int64((try? inputURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
@@ -51,7 +51,7 @@ public enum EPUBCompressor {
                 originalBytes: originalBytes,
                 compressedBytes: originalBytes,
                 processedImageCount: 0,
-                reencodedImageCount: 0
+                reencodedImageCount: 0,
             )
         }
 
@@ -108,7 +108,7 @@ public enum EPUBCompressor {
                         heicQuality: heicQuality,
                         colorHeicQuality: colorHeicQuality,
                         jpegQuality: jpegQuality,
-                        preferHEIC: heicAvailable
+                        preferHEIC: heicAvailable,
                     ), optimized.count < rawData.count {
                         outputData = optimized
                         reencodedImages += 1
@@ -130,8 +130,8 @@ public enum EPUBCompressor {
                     provider: { position, size in
                         let start = Int(position)
                         let end = min(start + size, outputData.count)
-                        return outputData.subdata(in: start..<end)
-                    }
+                        return outputData.subdata(in: start ..< end)
+                    },
                 )
             }
 
@@ -143,7 +143,7 @@ public enum EPUBCompressor {
             originalBytes: originalBytes,
             compressedBytes: compressedBytes,
             processedImageCount: processedImages,
-            reencodedImageCount: reencodedImages
+            reencodedImageCount: reencodedImages,
         )
     }
 

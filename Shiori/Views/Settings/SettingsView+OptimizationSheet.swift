@@ -93,7 +93,10 @@ struct OptimizationProgressSheet: View {
                     }
                 }
                 .padding(16)
-                .background(ShioriPalette(appearance: appearance).surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(
+                    ShioriPalette(appearance: appearance).surface,
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous),
+                )
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
                 .padding(.bottom, 8)
@@ -161,56 +164,56 @@ struct OptimizationBookRow: View {
                     .lineLimit(1)
 
                 switch item.status {
-                case .pending:
-                    HStack(spacing: 6) {
-                        if item.originalBytes > 0 {
-                            Text(formatBytes(item.originalBytes))
-                                .monospacedDigit()
+                    case .pending:
+                        HStack(spacing: 6) {
+                            if item.originalBytes > 0 {
+                                Text(formatBytes(item.originalBytes))
+                                    .monospacedDigit()
+                            }
+                            Text("待機中")
                         }
-                        Text("待機中")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                case .processing(let progress):
-                    HStack(spacing: 8) {
-                        ProgressView(value: progress)
-                            .tint(Color.accentColor)
-                        Text("\(Int((progress * 100).rounded()))%")
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .frame(minWidth: 36, alignment: .trailing)
-                    }
-
-                case .completed(let orig, let opt):
-                    HStack(spacing: 6) {
-                        Text("\(formatBytes(orig)) → \(formatBytes(opt))")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                        Spacer(minLength: 6)
-                        if let pct = item.savedPercent {
-                            Text("-\(Int(pct.rounded()))%")
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(.green)
-                                .lineLimit(1)
-                                .fixedSize()
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Color.green.opacity(0.14), in: Capsule())
-                        }
-                    }
-
-                case .unchanged(let bytes):
-                    Text("\(formatBytes(bytes))・変更なし")
-                        .font(.caption.monospacedDigit())
+                        .font(.caption)
                         .foregroundStyle(.secondary)
 
-                case .failed:
-                    Text("失敗（元ファイルを維持）")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    case let .processing(progress):
+                        HStack(spacing: 8) {
+                            ProgressView(value: progress)
+                                .tint(Color.accentColor)
+                            Text("\(Int((progress * 100).rounded()))%")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(minWidth: 36, alignment: .trailing)
+                        }
+
+                    case let .completed(orig, opt):
+                        HStack(spacing: 6) {
+                            Text("\(formatBytes(orig)) → \(formatBytes(opt))")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                            Spacer(minLength: 6)
+                            if let pct = item.savedPercent {
+                                Text("-\(Int(pct.rounded()))%")
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(.green)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(Color.green.opacity(0.14), in: Capsule())
+                            }
+                        }
+
+                    case let .unchanged(bytes):
+                        Text("\(formatBytes(bytes))・変更なし")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+
+                    case .failed:
+                        Text("失敗（元ファイルを維持）")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
                 }
             }
         }
@@ -220,25 +223,25 @@ struct OptimizationBookRow: View {
     @ViewBuilder
     private var statusIcon: some View {
         switch item.status {
-        case .pending:
-            Image(systemName: "circle")
-                .font(.system(size: 16))
-                .foregroundStyle(.tertiary)
-        case .processing:
-            ProgressView()
-                .controlSize(.small)
-        case .completed:
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 18))
-                .foregroundStyle(.green)
-        case .unchanged:
-            Image(systemName: "checkmark.circle")
-                .font(.system(size: 18))
-                .foregroundStyle(.secondary)
-        case .failed:
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 17))
-                .foregroundStyle(.orange)
+            case .pending:
+                Image(systemName: "circle")
+                    .font(.system(size: 16))
+                    .foregroundStyle(.tertiary)
+            case .processing:
+                ProgressView()
+                    .controlSize(.small)
+            case .completed:
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(.green)
+            case .unchanged:
+                Image(systemName: "checkmark.circle")
+                    .font(.system(size: 18))
+                    .foregroundStyle(.secondary)
+            case .failed:
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 17))
+                    .foregroundStyle(.orange)
         }
     }
 }

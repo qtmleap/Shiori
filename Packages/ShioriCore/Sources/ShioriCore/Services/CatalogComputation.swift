@@ -32,8 +32,16 @@ public struct CatalogDerivedSnapshot: Sendable {
         recentlyAdded: [],
         recommended: [],
         seriesIndex: [:],
-        authorIndex: [:]
+        authorIndex: [:],
     )
+}
+
+extension CatalogDerivedSnapshot {
+    func withGeneration(_ generation: Int) -> CatalogDerivedSnapshot {
+        var copy = self
+        copy.generation = generation
+        return copy
+    }
 }
 
 /// Pure, thread-safe catalog derivation helpers. Every function is `nonisolated` / `Sendable`-only so it can run
@@ -47,7 +55,9 @@ public enum CatalogComputation {
 
     // MARK: Derived Map
 
-    public static func derivedMap(for books: [MangaItem], reusing existing: [String: BookDerived] = [:]) -> [String: BookDerived] {
+    public static func derivedMap(for books: [MangaItem],
+                                  reusing existing: [String: BookDerived] = [:]) -> [String: BookDerived]
+    {
         var map: [String: BookDerived] = [:]
         map.reserveCapacity(books.count)
         for book in books {
@@ -68,7 +78,7 @@ public enum CatalogComputation {
         derived: [String: BookDerived],
         unknownAuthor: String,
         generation: Int,
-        now: Date = Date()
+        now: Date = Date(),
     ) -> CatalogDerivedSnapshot {
         let series = seriesGroups(from: books, derived: derived)
         let authors = authorGroups(from: books, derived: derived, unknownAuthor: unknownAuthor)
@@ -98,7 +108,7 @@ public enum CatalogComputation {
             recentlyAdded: recent,
             recommended: recommended,
             seriesIndex: seriesIndex,
-            authorIndex: authorIndex
+            authorIndex: authorIndex,
         )
     }
 
@@ -144,16 +154,18 @@ public enum CatalogComputation {
 
     // MARK: Authors
 
-    public static func authorGroups(from items: [MangaItem], derived: [String: BookDerived], unknownAuthor: String) -> [MangaSeriesGroup] {
+    public static func authorGroups(from items: [MangaItem], derived: [String: BookDerived],
+                                    unknownAuthor: String) -> [MangaSeriesGroup]
+    {
         var bucket: [String: [MangaItem]] = [:]
         var spellingCounts: [String: [String: Int]] = [:]
 
         for book in items {
-            let d = Self.derived(book, derived)
-            if d.authors.isEmpty {
+            let info = Self.derived(book, derived)
+            if info.authors.isEmpty {
                 bucket[unknownAuthor, default: []].append(book)
             } else {
-                for (author, key) in zip(d.authors, d.authorKeys) {
+                for (author, key) in zip(info.authors, info.authorKeys) {
                     bucket[key, default: []].append(book)
                     spellingCounts[key, default: [:]][author, default: 0] += 1
                 }
@@ -163,16 +175,19 @@ public enum CatalogComputation {
         var groups: [MangaSeriesGroup] = []
         groups.reserveCapacity(bucket.count)
         for (key, books) in bucket {
-            let displayName: String
-            if key == unknownAuthor {
-                displayName = unknownAuthor
+            let displayName: String = if key == unknownAuthor {
+                unknownAuthor
             } else {
-                displayName = spellingCounts[key]?.max { lhs, rhs in
+                spellingCounts[key]?.max { lhs, rhs in
                     if lhs.value != rhs.value { return lhs.value < rhs.value }
                     return lhs.key.count < rhs.key.count
                 }?.key ?? key
             }
-            groups.append(MangaSeriesGroup(id: "author-\(key)", name: displayName, books: sortedByTitle(books, derived: derived)))
+            groups.append(MangaSeriesGroup(
+                id: "author-\(key)",
+                name: displayName,
+                books: sortedByTitle(books, derived: derived),
+            ))
         }
         return groups.sorted { lhs, rhs in
             if lhs.name == unknownAuthor { return false }
@@ -186,18 +201,19 @@ public enum CatalogComputation {
 
     // MARK: Genre / Year
 
-    public static func genreGroups(from items: [MangaItem], derived: [String: BookDerived], otherGenre: String) -> [MangaSeriesGroup] {
+    public static func genreGroups(from items: [MangaItem], derived: [String: BookDerived],
+                                   otherGenre: String) -> [MangaSeriesGroup]
+    {
         var bucket: [String: [MangaItem]] = [:]
         for book in items {
-            let keys: [String]
-            if !book.genres.isEmpty {
-                keys = book.genres
+            let keys: [String] = if !book.genres.isEmpty {
+                book.genres
             } else if !book.tags.isEmpty {
-                keys = book.tags
+                book.tags
             } else if let imprint = Self.derived(book, derived).imprint {
-                keys = [imprint]
+                [imprint]
             } else {
-                keys = [otherGenre]
+                [otherGenre]
             }
             for key in keys {
                 bucket[key, default: []].append(book)
@@ -212,7 +228,12 @@ public enum CatalogComputation {
         }
     }
 
-    public static func yearGroups(from items: [MangaItem], derived: [String: BookDerived], unknownYear: String, yearLabel: (Int) -> String) -> [MangaSeriesGroup] {
+    public static func yearGroups(
+        from items: [MangaItem],
+        derived: [String: BookDerived],
+        unknownYear: String,
+        yearLabel: (Int) -> String,
+    ) -> [MangaSeriesGroup] {
         var bucket: [String: [MangaItem]] = [:]
         for book in items {
             let key = book.publicationYear.map(yearLabel) ?? unknownYear
@@ -228,7 +249,9 @@ public enum CatalogComputation {
     }
 
     /// Decorate-sort-undecorate by pre-computed `BookDerived.titleSortKey` (no regex in the comparator).
-    public static func sortedByTitle(_ books: [MangaItem], derived: [String: BookDerived], ascending: Bool = true) -> [MangaItem] {
+    public static func sortedByTitle(_ books: [MangaItem], derived: [String: BookDerived],
+                                     ascending: Bool = true) -> [MangaItem]
+    {
         let decorated = books.map { ($0, Self.derived($0, derived).titleSortKey) }
         let wanted: ComparisonResult = ascending ? .orderedAscending : .orderedDescending
         return decorated.sorted { $0.1.localizedStandardCompare($1.1) == wanted }.map(\.0)
@@ -256,12 +279,13 @@ public enum CatalogComputation {
 
     // MARK: Recommended
 
+    // swiftlint:disable:next cyclomatic_complexity
     public static func recommended(
         from books: [MangaItem],
         allGroups: [MangaSeriesGroup],
         derived: [String: BookDerived],
         limit: Int,
-        now: Date = Date()
+        now: Date = Date(),
     ) -> [MangaSeriesGroup] {
         guard !allGroups.isEmpty, limit > 0 else { return [] }
 
@@ -269,10 +293,10 @@ public enum CatalogComputation {
         var likedGenres = Set<String>()
         var likedImprints = Set<String>()
         for book in books where book.isFavorite || book.lastReadDate != nil || book.isCompleted {
-            let d = Self.derived(book, derived)
-            likedAuthors.formUnion(d.authorKeys)
-            likedGenres.formUnion(d.genreKeys)
-            if let imprint = d.imprintKey { likedImprints.insert(imprint) }
+            let info = Self.derived(book, derived)
+            likedAuthors.formUnion(info.authorKeys)
+            likedGenres.formUnion(info.genreKeys)
+            if let imprint = info.imprintKey { likedImprints.insert(imprint) }
         }
 
         let unreadGroups = allGroups.filter { group in group.books.allSatisfy(\.isUnread) }
@@ -296,10 +320,10 @@ public enum CatalogComputation {
             var groupGenres = Set<String>()
             var groupImprints = Set<String>()
             for book in group.books {
-                let d = Self.derived(book, derived)
-                groupAuthors.formUnion(d.authorKeys)
-                groupGenres.formUnion(d.genreKeys)
-                if let imprint = d.imprintKey { groupImprints.insert(imprint) }
+                let info = Self.derived(book, derived)
+                groupAuthors.formUnion(info.authorKeys)
+                groupGenres.formUnion(info.genreKeys)
+                if let imprint = info.imprintKey { groupImprints.insert(imprint) }
             }
             var score = 0
             if !groupAuthors.isDisjoint(with: likedAuthors) { score += 50 }
@@ -308,19 +332,19 @@ public enum CatalogComputation {
             if group.books.count >= 2 { score += 10 }
             if group.representativeBook?.primaryImageTag != nil { score += 5 }
 
-            var h: UInt64 = 14695981039346656037 ^ daySeed
+            var hash: UInt64 = 14695981039346656037 ^ daySeed
             for byte in group.id.utf8 {
-                h ^= UInt64(byte)
-                h = h &* 1099511628211
+                hash ^= UInt64(byte)
+                hash = hash &* 1099511628211
             }
             let rep = group.representativeBook.map { Self.derived($0, derived) }
             ranked.append(Ranked(
                 group: group,
                 score: score,
-                hash: h,
+                hash: hash,
                 primaryAuthor: rep?.primaryAuthorKey,
                 primaryImprint: rep?.imprintKey,
-                primaryGenre: rep?.genreKeys.first
+                primaryGenre: rep?.genreKeys.first,
             ))
         }
         ranked.sort { lhs, rhs in
@@ -363,28 +387,5 @@ public enum CatalogComputation {
             lastImprint = picked.primaryImprint
         }
         return selected
-    }
-
-    // MARK: Random
-
-    /// Deterministic SplitMix64 Fisher–Yates shuffle prefix.
-    public static func randomSeries(from allGroups: [MangaSeriesGroup], seed: UInt64, limit: Int) -> [MangaSeriesGroup] {
-        var groups = allGroups
-        guard groups.count > 1 else { return groups }
-        var state = seed == 0 ? 0x9E3779B97F4A7C15 : seed
-        func nextRandom() -> UInt64 {
-            state &+= 0x9E3779B97F4A7C15
-            var z = state
-            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
-            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
-            return z ^ (z >> 31)
-        }
-        for i in stride(from: groups.count - 1, through: 1, by: -1) {
-            let j = Int(nextRandom() % UInt64(i + 1))
-            if i != j {
-                groups.swapAt(i, j)
-            }
-        }
-        return Array(groups.prefix(limit))
     }
 }

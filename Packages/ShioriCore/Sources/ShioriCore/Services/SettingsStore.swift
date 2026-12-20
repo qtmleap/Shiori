@@ -38,14 +38,15 @@ public final class SettingsStore {
         self.defaults = defaults
         var loaded = ReaderSettings()
         if let data = defaults?.data(forKey: Self.settingsKey),
-           let decoded = try? JSONDecoder().decode(ReaderSettings.self, from: data) {
+           let decoded = try? JSONDecoder().decode(ReaderSettings.self, from: data)
+        {
             loaded = decoded
         }
-        self.settings = loaded
-        self.shelfAppearance = loaded.shelfAppearance
-        self.shelfLayout = loaded.shelfLayout
-        self.stackSeriesOnShelf = loaded.stackSeriesOnShelf
-        self.didSeedSamples = defaults?.bool(forKey: Self.seededKey) ?? false
+        settings = loaded
+        shelfAppearance = loaded.shelfAppearance
+        shelfLayout = loaded.shelfLayout
+        stackSeriesOnShelf = loaded.stackSeriesOnShelf
+        didSeedSamples = defaults?.bool(forKey: Self.seededKey) ?? false
     }
 
     private func syncMirrorsFromSettings() {

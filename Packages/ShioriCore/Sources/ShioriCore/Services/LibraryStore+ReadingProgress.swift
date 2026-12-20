@@ -7,7 +7,7 @@ extension LibraryStore {
         bookId: String,
         currentPage: Int,
         totalPages: Int,
-        recordHistory: Bool = true
+        recordHistory: Bool = true,
     ) {
         let clampedPage = max(0, min(currentPage, max(0, totalPages - 1)))
         let completed = totalPages > 0 && clampedPage >= totalPages - 1
@@ -39,7 +39,7 @@ extension LibraryStore {
                 bookTitle: updated.title,
                 pageIndex: clampedPage,
                 totalPages: totalPages,
-                readAt: now
+                readAt: now,
             )
             readingState.recordHistory(created)
             entry = created
@@ -55,7 +55,7 @@ extension LibraryStore {
                 itemId: jfId,
                 currentPage: clampedPage,
                 totalPages: totalPages,
-                isCompleted: completed
+                isCompleted: completed,
             )
         }
     }
@@ -64,7 +64,7 @@ extension LibraryStore {
         bookId: String,
         direction: ReadingDirection?,
         singleCover: Bool?,
-        spreadShift: Bool?
+        spreadShift: Bool?,
     ) {
         mutateReaderOptions(bookId: bookId) { book in
             book.preferredDirection = direction
@@ -74,14 +74,14 @@ extension LibraryStore {
     }
 
     /// Extended per-book reader options. `nil` means "follow the global setting".
-    public func updatePerBookReaderOptions(
+    public func updatePerBookReaderOptions( // swiftlint:disable:this function_parameter_count
         bookId: String,
         direction: ReadingDirection?,
         singleCover: Bool?,
         spreadShift: Bool?,
         spreadMode: SpreadMode?,
         verticalMode: Bool?,
-        marginCrop: Bool?
+        marginCrop: Bool?,
     ) {
         mutateReaderOptions(bookId: bookId) { book in
             book.preferredDirection = direction
@@ -116,13 +116,14 @@ extension LibraryStore {
 
     // MARK: - Bookmarks
 
+    // swiftlint:disable:next function_parameter_count
     public func upsertBookmark(
         book: MangaItem,
         pageIndex: Int,
         totalPages: Int,
         chapterTitle: String?,
         note: String,
-        ribbonColor: BookmarkRibbonColor
+        ribbonColor: BookmarkRibbonColor,
     ) {
         let mark: ShioriBookmark
         if var existing = readingState.bookmark(forBookId: book.id, pageIndex: pageIndex) {
@@ -139,7 +140,7 @@ extension LibraryStore {
                 totalPages: totalPages,
                 chapterTitle: chapterTitle,
                 note: note,
-                ribbonColor: ribbonColor
+                ribbonColor: ribbonColor,
             )
         }
         readingState.upsertBookmark(mark)

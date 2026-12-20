@@ -28,7 +28,7 @@ struct BooksThumbnailScrubberPill: View {
     private var samplePages: [Int] {
         let count = sampleCount
         guard count > 1 else { return [0] }
-        let ascending = (0..<count).map { slot in
+        let ascending = (0 ..< count).map { slot in
             Int((Double(slot) / Double(count - 1) * Double(pageCount - 1)).rounded())
         }
         return direction == .rtl ? ascending.reversed() : ascending
@@ -46,85 +46,85 @@ struct BooksThumbnailScrubberPill: View {
                         darkBackground
                             ? AnyShapeStyle(Color.black.opacity(0.68))
                             : AnyShapeStyle(.regularMaterial),
-                        in: Capsule()
+                        in: Capsule(),
                     )
                     .overlay(
                         Capsule()
                             .strokeBorder(
                                 darkBackground ? Color.white.opacity(0.14) : Color.black.opacity(0.08),
-                                lineWidth: 0.5
-                            )
+                                lineWidth: 0.5,
+                            ),
                     )
             }
 
             GeometryReader { geo in
-            let stripWidth = max(geo.size.width, 1)
-            let ratio = pageCount > 1 ? CGFloat(displayedPage) / CGFloat(pageCount - 1) : 0
-            let visualRatio = direction == .rtl ? (1.0 - ratio) : ratio
-            let lensWidth = max(22, min(36, stripWidth / CGFloat(max(sampleCount, 1))))
-            let usableTravel = max(0, stripWidth - lensWidth)
-            let lensX = visualRatio * usableTravel + lensWidth / 2
+                let stripWidth = max(geo.size.width, 1)
+                let ratio = pageCount > 1 ? CGFloat(displayedPage) / CGFloat(pageCount - 1) : 0
+                let visualRatio = direction == .rtl ? (1.0 - ratio) : ratio
+                let lensWidth = max(22, min(36, stripWidth / CGFloat(max(sampleCount, 1))))
+                let usableTravel = max(0, stripWidth - lensWidth)
+                let lensX = visualRatio * usableTravel + lensWidth / 2
 
-            ZStack(alignment: .leading) {
-                // Miniature page filmstrip
-                HStack(spacing: 2) {
-                    ForEach(Array(samplePages.enumerated()), id: \.offset) { _, pageIndex in
-                        BooksFilmstripThumb(document: document, pageIndex: pageIndex, darkBackground: darkBackground)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-
-                // Bookmark markers along top edge of filmstrip
-                let marks = libraryStore.readingState.bookmarks(forBookId: bookId)
-                if !marks.isEmpty && pageCount > 1 {
-                    ForEach(marks) { mark in
-                        let markRatio = CGFloat(mark.pageIndex) / CGFloat(pageCount - 1)
-                        let markVisual = direction == .rtl ? (1.0 - markRatio) : markRatio
-                        Circle()
-                            .fill(mark.ribbonColor.color)
-                            .frame(width: 6, height: 6)
-                            .overlay(Circle().stroke(.white.opacity(0.9), lineWidth: 1))
-                            .position(x: markVisual * stripWidth, y: 2)
-                    }
-                    .allowsHitTesting(false)
-                }
-
-                // Current position high-contrast lens frame
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Color.accentColor.opacity(isDragging ? 0.24 : 0.14))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(Color.accentColor, lineWidth: 2)
-                    )
-                    .shadow(color: .black.opacity(0.45), radius: 2.5, y: 1)
-                    .frame(width: lensWidth, height: geo.size.height + 4)
-                    .position(x: lensX, y: geo.size.height / 2)
-                    .allowsHitTesting(false)
-            }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        let target = pageIndex(forX: value.location.x, width: stripWidth)
-                        if !isDragging {
-                            isDragging = true
-                            onScrubEditing(true)
+                ZStack(alignment: .leading) {
+                    // Miniature page filmstrip
+                    HStack(spacing: 2) {
+                        ForEach(Array(samplePages.enumerated()), id: \.offset) { _, pageIndex in
+                            BooksFilmstripThumb(document: document, pageIndex: pageIndex, darkBackground: darkBackground)
                         }
-                        onScrubChanged(target)
                     }
-                    .onEnded { value in
-                        let target = pageIndex(forX: value.location.x, width: stripWidth)
-                        onScrubChanged(target)
-                        isDragging = false
-                        onScrubEditing(false)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+
+                    // Bookmark markers along top edge of filmstrip
+                    let marks = libraryStore.readingState.bookmarks(forBookId: bookId)
+                    if !marks.isEmpty && pageCount > 1 {
+                        ForEach(marks) { mark in
+                            let markRatio = CGFloat(mark.pageIndex) / CGFloat(pageCount - 1)
+                            let markVisual = direction == .rtl ? (1.0 - markRatio) : markRatio
+                            Circle()
+                                .fill(mark.ribbonColor.color)
+                                .frame(width: 6, height: 6)
+                                .overlay(Circle().stroke(.white.opacity(0.9), lineWidth: 1))
+                                .position(x: markVisual * stripWidth, y: 2)
+                        }
+                        .allowsHitTesting(false)
                     }
-            )
-        }
-        .frame(height: 36)
-        .padding(.horizontal, 18)
-        .padding(.vertical, 9)
-        .shioriGlassCapsule(darkBackground: darkBackground)
-        .frame(maxWidth: isRegularWidth ? 540 : .infinity)
+
+                    // Current position high-contrast lens frame
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color.accentColor.opacity(isDragging ? 0.24 : 0.14))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .strokeBorder(Color.accentColor, lineWidth: 2),
+                        )
+                        .shadow(color: .black.opacity(0.45), radius: 2.5, y: 1)
+                        .frame(width: lensWidth, height: geo.size.height + 4)
+                        .position(x: lensX, y: geo.size.height / 2)
+                        .allowsHitTesting(false)
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let target = pageIndex(forX: value.location.x, width: stripWidth)
+                            if !isDragging {
+                                isDragging = true
+                                onScrubEditing(true)
+                            }
+                            onScrubChanged(target)
+                        }
+                        .onEnded { value in
+                            let target = pageIndex(forX: value.location.x, width: stripWidth)
+                            onScrubChanged(target)
+                            isDragging = false
+                            onScrubEditing(false)
+                        },
+                )
+            }
+            .frame(height: 36)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 9)
+            .shioriGlassCapsule(darkBackground: darkBackground)
+            .frame(maxWidth: isRegularWidth ? 540 : .infinity)
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 14)

@@ -6,7 +6,7 @@ extension ReaderView {
     // MARK: - HUD Overlay (44x44pt hit targets; mode-matched visual style for Books / Kindle / iBunkoS)
 
     func hudOverlay(document: EPUBDocument?, bookmark: ShioriBookmark?) -> some View {
-        let s = settings
+        let config = settings
         let displayedPage = isScrubbing ? scrubPreviewPage : currentPage
         let pageCount = document?.pageCount ?? 0
         let liveSlotLabel: String = {
@@ -21,9 +21,9 @@ extension ReaderView {
                 title: book.displayTitle,
                 chapter: document?.chapterTitle(forPage: currentPage),
                 slotLabel: pageCount > 0 ? liveSlotLabel : nil,
-                interactionMode: s.interactionMode,
+                interactionMode: config.interactionMode,
                 isRegularWidth: isRegularWidth,
-                darkBackground: s.backgroundBrightnessDark,
+                darkBackground: config.backgroundBrightnessDark,
                 isDoublePageActive: isDoublePageActive,
                 spreadShift: spreadShift,
                 loupeModeActive: loupeModeActive,
@@ -43,7 +43,7 @@ extension ReaderView {
                         bookId: book.id,
                         direction: direction,
                         singleCover: singleCover,
-                        spreadShift: spreadShift
+                        spreadShift: spreadShift,
                     )
                     rebuildSlots(preservingPage: currentPage)
                 },
@@ -55,7 +55,7 @@ extension ReaderView {
                     flushProgressSave()
                     showingBookmarkSheet = true
                 },
-                popoverContent: { readerSettingsContent.frame(width: 390, height: 510) }
+                popoverContent: { readerSettingsContent.frame(width: 390, height: 510) },
             )
 
             if loupeModeActive {
@@ -79,17 +79,17 @@ extension ReaderView {
             Spacer()
 
             if let doc = document {
-                if s.interactionMode == .books {
+                if config.interactionMode == .books {
                     BooksThumbnailScrubberPill(
                         document: doc,
                         direction: direction,
                         displayedPage: displayedPage,
                         slotLabel: pageCount > 0 ? liveSlotLabel : nil,
                         isRegularWidth: isRegularWidth,
-                        darkBackground: s.backgroundBrightnessDark,
+                        darkBackground: config.backgroundBrightnessDark,
                         bookId: book.id,
                         onScrubChanged: { target in scrubChanged(to: target, in: doc) },
-                        onScrubEditing: { editing in scrubEditing(editing, in: doc) }
+                        onScrubEditing: { editing in scrubEditing(editing, in: doc) },
                     )
                 } else {
                     ReaderBottomBar(
@@ -99,9 +99,9 @@ extension ReaderView {
                         displayedPage: displayedPage,
                         slotLabel: liveSlotLabel,
                         currentPage: currentPage,
-                        interactionMode: s.interactionMode,
+                        interactionMode: config.interactionMode,
                         isRegularWidth: isRegularWidth,
-                        darkBackground: s.backgroundBrightnessDark,
+                        darkBackground: config.backgroundBrightnessDark,
                         loupeModeActive: loupeModeActive,
                         bookId: book.id,
                         onScrubChanged: { target in scrubChanged(to: target, in: doc) },
@@ -110,7 +110,7 @@ extension ReaderView {
                         onToggleLoupe: {
                             loupeModeActive.toggle()
                             if !loupeModeActive { loupe.end() }
-                        }
+                        },
                     )
                 }
             }
@@ -128,7 +128,7 @@ extension ReaderView {
             onLiveColorAdjustmentChanged: { adjustment in
                 controllerBox.controller?.applyColorAdjustment(adjustment)
             },
-            onCommitted: { commit in applySettingsCommit(commit) }
+            onCommitted: { commit in applySettingsCommit(commit) },
         )
     }
 }

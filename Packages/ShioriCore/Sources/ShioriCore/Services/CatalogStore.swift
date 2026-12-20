@@ -20,7 +20,7 @@ public final class CatalogStore {
     /// Bumped on changes that affect derived groupings; `snapshot.generation` catches up asynchronously.
     public private(set) var catalogGeneration: Int = 0
     /// Last computed derived groupings (may lag `catalogGeneration` briefly).
-    public private(set) var snapshot: CatalogDerivedSnapshot = CatalogDerivedSnapshot.empty.withGeneration(0)
+    public private(set) var snapshot: CatalogDerivedSnapshot = .empty.withGeneration(0)
     /// `true` while a background derivation pass is pending or running.
     public private(set) var isRevalidating: Bool = false
     /// `true` once persisted books have been loaded at launch.
@@ -39,7 +39,7 @@ public final class CatalogStore {
     @ObservationIgnored private var itemsById: [String: MangaItem] = [:]
     @ObservationIgnored private(set) var derivedById: [String: BookDerived] = [:]
     @ObservationIgnored private var revalidateTask: Task<Void, Never>?
-    @ObservationIgnored private var cachedRandom: (seed: UInt64, limit: Int, generation: Int, groups: [MangaSeriesGroup])?
+    @ObservationIgnored private var cachedRandom: RandomCacheEntry?
     @ObservationIgnored private var cachedOverflow: [String: (generation: Int, groups: [MangaSeriesGroup])] = [:]
     /// Debounce before a background derivation pass starts.
     @ObservationIgnored public var revalidateDebounce: TimeInterval = 0.15
@@ -144,7 +144,7 @@ public final class CatalogStore {
             return cached.groups
         }
         let result = CatalogComputation.randomSeries(from: snap.allSeriesGroups, seed: seed, limit: limit)
-        cachedRandom = (seed, limit, snap.generation, result)
+        cachedRandom = RandomCacheEntry(seed: seed, limit: limit, generation: snap.generation, groups: result)
         return result
     }
 
@@ -180,7 +180,7 @@ public final class CatalogStore {
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             }
             guard !Task.isCancelled, let self else { return }
-            await self.performRevalidate()
+            await performRevalidate()
         }
     }
 
@@ -190,7 +190,12 @@ public final class CatalogStore {
         let derived = derivedById
         let unknownAuthor = ShioriL10n.text("作者不明")
         let computed = await Task.detached(priority: .utility) {
-            CatalogComputation.buildSnapshot(books: books, derived: derived, unknownAuthor: unknownAuthor, generation: generation)
+            CatalogComputation.buildSnapshot(
+                books: books,
+                derived: derived,
+                unknownAuthor: unknownAuthor,
+                generation: generation,
+            )
         }.value
         guard !Task.isCancelled, generation == catalogGeneration else { return }
         applySnapshot(computed)
@@ -213,7 +218,7 @@ public final class CatalogStore {
             books: storage,
             derived: derivedById,
             unknownAuthor: ShioriL10n.text("作者不明"),
-            generation: catalogGeneration
+            generation: catalogGeneration,
         )
         applySnapshot(computed)
         isRevalidating = false
@@ -254,7 +259,7 @@ public final class CatalogStore {
         _ books: [MangaItem],
         derived: [String: BookDerived]? = nil,
         snapshot precomputed: CatalogDerivedSnapshot? = nil,
-        rebuildSynchronously: Bool = false
+        rebuildSynchronously: Bool = false,
     ) {
         let previousItems = itemsById
         let previousDerived = derivedById
@@ -354,7 +359,9 @@ public final class CatalogStore {
 
     /// Mutates one book in place and classifies the change. Returns the updated item and its impact.
     @discardableResult
-    func update(id: String, derived precomputed: BookDerived? = nil, _ mutate: (inout MangaItem) -> Void) -> (book: MangaItem, impact: ChangeImpact)? {
+    func update(id: String, derived precomputed: BookDerived? = nil,
+                _ mutate: (inout MangaItem) -> Void) -> (book: MangaItem, impact: ChangeImpact)?
+    {
         guard let idx = indexById[id] else { return nil }
         let before = storage[idx]
         var after = before
@@ -380,17 +387,9 @@ public final class CatalogStore {
     /// Publishes the aggregated impact of one or more `update` calls.
     func publish(_ impact: ChangeImpact) {
         switch impact {
-        case .none, .silent: break
-        case .listOnly: bumpRevision()
-        case .derived: invalidateDerived()
+            case .none, .silent: break
+            case .listOnly: bumpRevision()
+            case .derived: invalidateDerived()
         }
-    }
-}
-
-extension CatalogDerivedSnapshot {
-    func withGeneration(_ generation: Int) -> CatalogDerivedSnapshot {
-        var copy = self
-        copy.generation = generation
-        return copy
     }
 }

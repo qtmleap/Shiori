@@ -91,7 +91,7 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         shelfIds: [String] = [],
         tags: [String] = [],
         genres: [String] = [],
-        publicationYear: Int? = nil
+        publicationYear: Int? = nil,
     ) {
         self.id = id
         self.title = title
@@ -137,38 +137,38 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        title = try c.decode(String.self, forKey: .title)
-        seriesName = try c.decodeIfPresent(String.self, forKey: .seriesName)
-        volumeNumber = try c.decodeIfPresent(Double.self, forKey: .volumeNumber)
-        author = try c.decodeIfPresent(String.self, forKey: .author)
-        overview = try c.decodeIfPresent(String.self, forKey: .overview)
-        source = try c.decodeIfPresent(BookSource.self, forKey: .source) ?? .local
-        jellyfinItemId = try c.decodeIfPresent(String.self, forKey: .jellyfinItemId)
-        jellyfinParentId = try c.decodeIfPresent(String.self, forKey: .jellyfinParentId)
-        primaryImageTag = try c.decodeIfPresent(String.self, forKey: .primaryImageTag)
-        serverURL = try c.decodeIfPresent(String.self, forKey: .serverURL)
-        localFileName = try c.decodeIfPresent(String.self, forKey: .localFileName)
-        fileExtension = try c.decodeIfPresent(String.self, forKey: .fileExtension) ?? "epub"
-        fileSizeBytes = try c.decodeIfPresent(Int64.self, forKey: .fileSizeBytes)
-        optimizedQuality = try c.decodeIfPresent(DownloadQuality.self, forKey: .optimizedQuality)
-        currentPage = try c.decodeIfPresent(Int.self, forKey: .currentPage) ?? 0
-        totalPages = try c.decodeIfPresent(Int.self, forKey: .totalPages) ?? 0
-        isCompleted = try c.decodeIfPresent(Bool.self, forKey: .isCompleted) ?? false
-        isFavorite = try c.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
-        lastReadDate = try c.decodeIfPresent(Date.self, forKey: .lastReadDate)
-        dateAdded = try c.decodeIfPresent(Date.self, forKey: .dateAdded) ?? Date()
-        preferredDirection = try c.decodeIfPresent(ReadingDirection.self, forKey: .preferredDirection)
-        singleCoverOverride = try c.decodeIfPresent(Bool.self, forKey: .singleCoverOverride)
-        spreadShiftOverride = try c.decodeIfPresent(Bool.self, forKey: .spreadShiftOverride)
-        preferredSpreadMode = try c.decodeIfPresent(SpreadMode.self, forKey: .preferredSpreadMode)
-        preferredVerticalMode = try c.decodeIfPresent(Bool.self, forKey: .preferredVerticalMode)
-        preferredMarginCrop = try c.decodeIfPresent(Bool.self, forKey: .preferredMarginCrop)
-        shelfIds = try c.decodeIfPresent([String].self, forKey: .shelfIds) ?? []
-        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
-        genres = try c.decodeIfPresent([String].self, forKey: .genres) ?? []
-        publicationYear = try c.decodeIfPresent(Int.self, forKey: .publicationYear)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        seriesName = try container.decodeIfPresent(String.self, forKey: .seriesName)
+        volumeNumber = try container.decodeIfPresent(Double.self, forKey: .volumeNumber)
+        author = try container.decodeIfPresent(String.self, forKey: .author)
+        overview = try container.decodeIfPresent(String.self, forKey: .overview)
+        source = try container.decodeIfPresent(BookSource.self, forKey: .source) ?? .local
+        jellyfinItemId = try container.decodeIfPresent(String.self, forKey: .jellyfinItemId)
+        jellyfinParentId = try container.decodeIfPresent(String.self, forKey: .jellyfinParentId)
+        primaryImageTag = try container.decodeIfPresent(String.self, forKey: .primaryImageTag)
+        serverURL = try container.decodeIfPresent(String.self, forKey: .serverURL)
+        localFileName = try container.decodeIfPresent(String.self, forKey: .localFileName)
+        fileExtension = try container.decodeIfPresent(String.self, forKey: .fileExtension) ?? "epub"
+        fileSizeBytes = try container.decodeIfPresent(Int64.self, forKey: .fileSizeBytes)
+        optimizedQuality = try container.decodeIfPresent(DownloadQuality.self, forKey: .optimizedQuality)
+        currentPage = try container.decodeIfPresent(Int.self, forKey: .currentPage) ?? 0
+        totalPages = try container.decodeIfPresent(Int.self, forKey: .totalPages) ?? 0
+        isCompleted = try container.decodeIfPresent(Bool.self, forKey: .isCompleted) ?? false
+        isFavorite = try container.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
+        lastReadDate = try container.decodeIfPresent(Date.self, forKey: .lastReadDate)
+        dateAdded = try container.decodeIfPresent(Date.self, forKey: .dateAdded) ?? Date()
+        preferredDirection = try container.decodeIfPresent(ReadingDirection.self, forKey: .preferredDirection)
+        singleCoverOverride = try container.decodeIfPresent(Bool.self, forKey: .singleCoverOverride)
+        spreadShiftOverride = try container.decodeIfPresent(Bool.self, forKey: .spreadShiftOverride)
+        preferredSpreadMode = try container.decodeIfPresent(SpreadMode.self, forKey: .preferredSpreadMode)
+        preferredVerticalMode = try container.decodeIfPresent(Bool.self, forKey: .preferredVerticalMode)
+        preferredMarginCrop = try container.decodeIfPresent(Bool.self, forKey: .preferredMarginCrop)
+        shelfIds = try container.decodeIfPresent([String].self, forKey: .shelfIds) ?? []
+        tags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
+        genres = try container.decodeIfPresent([String].self, forKey: .genres) ?? []
+        publicationYear = try container.decodeIfPresent(Int.self, forKey: .publicationYear)
     }
 
     /// `true` when this book's local file has already been optimized (HEIC/resized).

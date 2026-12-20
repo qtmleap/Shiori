@@ -25,9 +25,9 @@ struct TitlesDirectoryView: View {
 
     private var filteredGroups: [MangaSeriesGroup] {
         let all = catalog.discoverTitleGroups
-        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return all }
-        return all.filter { $0.name.localizedCaseInsensitiveContains(q) }
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return all }
+        return all.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 
     private var columnCount: Int {
@@ -49,31 +49,31 @@ struct TitlesDirectoryView: View {
                             withAnimation(.snappy(duration: 0.22)) {
                                 isSearchRevealed = false
                             }
-                        }
+                        },
                     )
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
                 let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: columnCount)
                 LazyVGrid(columns: columns, spacing: 18) {
-                ForEach(filteredGroups) { group in
-                    if group.books.count > 1 {
-                        NavigationLink {
-                            SeriesDetailView(seriesName: group.name, onOpenBook: onOpenBook)
-                        } label: {
-                            SeriesStackCaptionTile(group: group, palette: palette)
+                    ForEach(filteredGroups) { group in
+                        if group.books.count > 1 {
+                            NavigationLink {
+                                SeriesDetailView(seriesName: group.name, onOpenBook: onOpenBook)
+                            } label: {
+                                SeriesStackCaptionTile(group: group, palette: palette)
+                            }
+                            .buttonStyle(.plain)
+                        } else if let book = group.books.first {
+                            CaptionedBookTile(
+                                book: book,
+                                caption: book.displayTitle,
+                                palette: palette,
+                                zoomSourcePrefix: "titles",
+                                onTap: { handleTap(book) },
+                            )
                         }
-                        .buttonStyle(.plain)
-                    } else if let book = group.books.first {
-                        CaptionedBookTile(
-                            book: book,
-                            caption: book.displayTitle,
-                            palette: palette,
-                            zoomSourcePrefix: "titles",
-                            onTap: { handleTap(book) }
-                        )
                     }
-                }
                 }
             }
             .padding(16)
@@ -88,7 +88,7 @@ struct TitlesDirectoryView: View {
         .shioriPullToRevealSearch(
             isRevealed: $isSearchRevealed,
             isFocused: isSearchFocused,
-            searchText: searchText
+            searchText: searchText,
         )
         .navigationTitle("タイトル別")
         .navigationBarTitleDisplayMode(.inline)

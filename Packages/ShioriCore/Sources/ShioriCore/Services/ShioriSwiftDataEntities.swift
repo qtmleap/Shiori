@@ -42,38 +42,38 @@ public final class CachedBookEntity {
     public var lastSyncedAt: Date?
 
     public init(from item: MangaItem, syncedAt: Date? = Date()) {
-        self.id = item.id
-        self.title = item.title
-        self.seriesName = item.seriesName
-        self.volumeNumber = item.volumeNumber
-        self.author = item.author
-        self.overview = item.overview
-        self.sourceRaw = item.source.rawValue
-        self.jellyfinItemId = item.jellyfinItemId
-        self.jellyfinParentId = item.jellyfinParentId
-        self.primaryImageTag = item.primaryImageTag
-        self.serverURL = item.serverURL
-        self.localFileName = item.localFileName
-        self.fileExtension = item.fileExtension
-        self.fileSizeBytes = item.fileSizeBytes
-        self.optimizedQualityRaw = item.optimizedQuality?.rawValue
-        self.currentPage = item.currentPage
-        self.totalPages = item.totalPages
-        self.isCompleted = item.isCompleted
-        self.isFavorite = item.isFavorite
-        self.lastReadDate = item.lastReadDate
-        self.dateAdded = item.dateAdded
-        self.preferredDirectionRaw = item.preferredDirection?.rawValue
-        self.singleCoverOverride = item.singleCoverOverride
-        self.spreadShiftOverride = item.spreadShiftOverride
-        self.preferredSpreadModeRaw = item.preferredSpreadMode?.rawValue
-        self.preferredVerticalMode = item.preferredVerticalMode
-        self.preferredMarginCrop = item.preferredMarginCrop
-        self.shelfIds = item.shelfIds
-        self.tags = item.tags
-        self.genres = item.genres
-        self.publicationYear = item.publicationYear
-        self.lastSyncedAt = syncedAt
+        id = item.id
+        title = item.title
+        seriesName = item.seriesName
+        volumeNumber = item.volumeNumber
+        author = item.author
+        overview = item.overview
+        sourceRaw = item.source.rawValue
+        jellyfinItemId = item.jellyfinItemId
+        jellyfinParentId = item.jellyfinParentId
+        primaryImageTag = item.primaryImageTag
+        serverURL = item.serverURL
+        localFileName = item.localFileName
+        fileExtension = item.fileExtension
+        fileSizeBytes = item.fileSizeBytes
+        optimizedQualityRaw = item.optimizedQuality?.rawValue
+        currentPage = item.currentPage
+        totalPages = item.totalPages
+        isCompleted = item.isCompleted
+        isFavorite = item.isFavorite
+        lastReadDate = item.lastReadDate
+        dateAdded = item.dateAdded
+        preferredDirectionRaw = item.preferredDirection?.rawValue
+        singleCoverOverride = item.singleCoverOverride
+        spreadShiftOverride = item.spreadShiftOverride
+        preferredSpreadModeRaw = item.preferredSpreadMode?.rawValue
+        preferredVerticalMode = item.preferredVerticalMode
+        preferredMarginCrop = item.preferredMarginCrop
+        shelfIds = item.shelfIds
+        tags = item.tags
+        genres = item.genres
+        publicationYear = item.publicationYear
+        lastSyncedAt = syncedAt
     }
 
     public func update(from item: MangaItem, syncedAt: Date? = nil) {
@@ -150,7 +150,7 @@ public final class CachedBookEntity {
             shelfIds: shelfIds,
             tags: tags,
             genres: genres,
-            publicationYear: publicationYear
+            publicationYear: publicationYear,
         )
     }
 }
@@ -169,16 +169,16 @@ public final class CachedBookmarkEntity {
     public var updatedAt: Date
 
     public init(from mark: ShioriBookmark) {
-        self.id = mark.id
-        self.bookId = mark.bookId
-        self.bookTitle = mark.bookTitle
-        self.pageIndex = mark.pageIndex
-        self.totalPages = mark.totalPages
-        self.chapterTitle = mark.chapterTitle
-        self.note = mark.note
-        self.ribbonColorRaw = mark.ribbonColor.rawValue
-        self.createdAt = mark.createdAt
-        self.updatedAt = mark.updatedAt
+        id = mark.id
+        bookId = mark.bookId
+        bookTitle = mark.bookTitle
+        pageIndex = mark.pageIndex
+        totalPages = mark.totalPages
+        chapterTitle = mark.chapterTitle
+        note = mark.note
+        ribbonColorRaw = mark.ribbonColor.rawValue
+        createdAt = mark.createdAt
+        updatedAt = mark.updatedAt
     }
 
     public func update(from mark: ShioriBookmark) {
@@ -203,7 +203,7 @@ public final class CachedBookmarkEntity {
             note: note,
             ribbonColor: BookmarkRibbonColor(rawValue: ribbonColorRaw) ?? .crimson,
             createdAt: createdAt,
-            updatedAt: updatedAt
+            updatedAt: updatedAt,
         )
     }
 }
@@ -218,12 +218,12 @@ public final class CachedReadingHistoryEntity {
     public var readAt: Date
 
     public init(from entry: ReadingHistoryEntry) {
-        self.id = entry.id
-        self.bookId = entry.bookId
-        self.bookTitle = entry.bookTitle
-        self.pageIndex = entry.pageIndex
-        self.totalPages = entry.totalPages
-        self.readAt = entry.readAt
+        id = entry.id
+        bookId = entry.bookId
+        bookTitle = entry.bookTitle
+        pageIndex = entry.pageIndex
+        totalPages = entry.totalPages
+        readAt = entry.readAt
     }
 
     public func toEntry() -> ReadingHistoryEntry {
@@ -233,7 +233,7 @@ public final class CachedReadingHistoryEntity {
             bookTitle: bookTitle,
             pageIndex: pageIndex,
             totalPages: totalPages,
-            readAt: readAt
+            readAt: readAt,
         )
     }
 }
@@ -248,12 +248,12 @@ public final class CachedCustomShelfEntity {
     public var createdAt: Date
 
     public init(from shelf: CustomShelf, sortOrder: Int) {
-        self.id = shelf.id
-        self.name = shelf.name
-        self.iconName = shelf.iconName
-        self.appearanceOverrideRaw = shelf.appearanceOverride?.rawValue
+        id = shelf.id
+        name = shelf.name
+        iconName = shelf.iconName
+        appearanceOverrideRaw = shelf.appearanceOverride?.rawValue
         self.sortOrder = sortOrder
-        self.createdAt = shelf.createdAt
+        createdAt = shelf.createdAt
     }
 
     public func toShelf() -> CustomShelf {
@@ -262,7 +262,7 @@ public final class CachedCustomShelfEntity {
             name: name,
             iconName: iconName,
             appearanceOverride: appearanceOverrideRaw.flatMap(ShelfAppearance.init(rawValue:)),
-            createdAt: createdAt
+            createdAt: createdAt,
         )
     }
 }
@@ -283,18 +283,18 @@ public final class CachedJellyfinFolderEntity {
     public var lastSyncedAt: Date
 
     public init(serverId: String, parentId: String, item: JellyfinBaseItem, sortIndex: Int) {
-        self.cacheKey = "\(serverId)::\(parentId)::\(item.id)"
+        cacheKey = "\(serverId)::\(parentId)::\(item.id)"
         self.serverId = serverId
         self.parentId = parentId
-        self.itemId = item.id
-        self.name = item.name
-        self.itemType = item.type
-        self.collectionType = item.collectionType
-        self.isFolder = item.isDirectory
-        self.primaryImageTag = item.primaryImageTag
-        self.path = item.path
+        itemId = item.id
+        name = item.name
+        itemType = item.type
+        collectionType = item.collectionType
+        isFolder = item.isDirectory
+        primaryImageTag = item.primaryImageTag
+        path = item.path
         self.sortIndex = sortIndex
-        self.lastSyncedAt = Date()
+        lastSyncedAt = Date()
     }
 
     public func toJellyfinItem() -> JellyfinBaseItem {
@@ -306,7 +306,7 @@ public final class CachedJellyfinFolderEntity {
             isFolder: isFolder,
             parentId: parentId == "ROOT" ? nil : parentId,
             path: path,
-            imageTags: primaryImageTag.map { ["Primary": $0] }
+            imageTags: primaryImageTag.map { ["Primary": $0] },
         )
     }
 }

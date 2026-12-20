@@ -9,7 +9,7 @@ extension JellyfinClient {
               let client = try? makeAPIClient(baseURL: session.serverURL, token: token) else { return }
         let req = Request<Void>(
             path: "/Users/\(session.userId)/FavoriteItems/\(itemId)",
-            method: isFavorite ? .post : .delete
+            method: isFavorite ? .post : .delete,
         )
         _ = try? await client.send(req)
     }
@@ -18,31 +18,30 @@ extension JellyfinClient {
         guard let session, let token = accessToken,
               let client = try? makeAPIClient(baseURL: session.serverURL, token: token) else { return }
 
-        let progressRatio: Double
-        if isCompleted {
-            progressRatio = 1.0
+        let progressRatio: Double = if isCompleted {
+            1.0
         } else if totalPages > 0 {
-            progressRatio = min(max(Double(currentPage + 1) / Double(totalPages), 0.0), 1.0)
+            min(max(Double(currentPage + 1) / Double(totalPages), 0.0), 1.0)
         } else {
-            progressRatio = 0.0
+            0.0
         }
         let ticks = Int64(progressRatio * Double(Self.progressTicksScale))
 
         let update = JellyfinUserDataUpdate(
             playbackPositionTicks: ticks,
             played: isCompleted,
-            isFavorite: nil
+            isFavorite: nil,
         )
         let userDataReq = Request<Void>(
             path: "/Users/\(session.userId)/Items/\(itemId)/UserData",
             method: .post,
-            body: update
+            body: update,
         )
         _ = try? await client.send(userDataReq)
 
         let playedReq = Request<Void>(
             path: "/Users/\(session.userId)/PlayedItems/\(itemId)",
-            method: isCompleted ? .post : .delete
+            method: isCompleted ? .post : .delete,
         )
         _ = try? await client.send(playedReq)
     }
@@ -67,8 +66,8 @@ extension JellyfinClient {
         progressFlushTasks[itemId] = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(max(0, wait) * 1_000_000_000))
             guard !Task.isCancelled, let self else { return }
-            self.progressFlushTasks[itemId] = nil
-            self.sendPendingProgress(itemId: itemId)
+            progressFlushTasks[itemId] = nil
+            sendPendingProgress(itemId: itemId)
         }
     }
 
@@ -88,7 +87,7 @@ extension JellyfinClient {
                 itemId: itemId,
                 currentPage: pending.currentPage,
                 totalPages: pending.totalPages,
-                isCompleted: pending.isCompleted
+                isCompleted: pending.isCompleted,
             )
         }
     }

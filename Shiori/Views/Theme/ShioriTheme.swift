@@ -7,9 +7,9 @@ struct ShioriPalette {
 
     var preferredColorScheme: ColorScheme? {
         switch appearance {
-        case .walnut: return .dark
-        case .maple: return .light
-        case .system: return nil
+            case .walnut: .dark
+            case .maple: .light
+            case .system: nil
         }
     }
 
@@ -23,50 +23,50 @@ struct ShioriPalette {
 
     var backgroundTop: Color {
         switch appearance {
-        case .walnut: return Color(red: 0.14, green: 0.10, blue: 0.07)
-        case .maple: return Color(red: 0.95, green: 0.91, blue: 0.84)
-        case .system: return Color(uiColor: .systemGroupedBackground)
+            case .walnut: Color(red: 0.14, green: 0.10, blue: 0.07)
+            case .maple: Color(red: 0.95, green: 0.91, blue: 0.84)
+            case .system: Color(uiColor: .systemGroupedBackground)
         }
     }
 
     var backgroundBottom: Color {
         switch appearance {
-        case .walnut: return Color(red: 0.09, green: 0.06, blue: 0.04)
-        case .maple: return Color(red: 0.90, green: 0.84, blue: 0.75)
-        case .system: return Color(uiColor: .systemGroupedBackground)
+            case .walnut: Color(red: 0.09, green: 0.06, blue: 0.04)
+            case .maple: Color(red: 0.90, green: 0.84, blue: 0.75)
+            case .system: Color(uiColor: .systemGroupedBackground)
         }
     }
 
     var surface: Color {
         switch appearance {
-        case .walnut: return Color(red: 0.21, green: 0.16, blue: 0.12)
-        case .maple: return Color(red: 0.98, green: 0.96, blue: 0.92)
-        case .system: return Color(uiColor: .secondarySystemGroupedBackground)
+            case .walnut: Color(red: 0.21, green: 0.16, blue: 0.12)
+            case .maple: Color(red: 0.98, green: 0.96, blue: 0.92)
+            case .system: Color(uiColor: .secondarySystemGroupedBackground)
         }
     }
 
     var tabBarBackground: Color {
         switch appearance {
-        case .walnut: return Color(red: 0.11, green: 0.08, blue: 0.05)
-        case .maple: return Color(red: 0.92, green: 0.86, blue: 0.77)
-        case .system: return Color(uiColor: .systemBackground)
+            case .walnut: Color(red: 0.11, green: 0.08, blue: 0.05)
+            case .maple: Color(red: 0.92, green: 0.86, blue: 0.77)
+            case .system: Color(uiColor: .systemBackground)
         }
     }
 
     var primaryText: Color {
         switch appearance {
-        case .walnut: return Color(red: 0.96, green: 0.93, blue: 0.88)
-        case .maple: return Color(red: 0.22, green: 0.15, blue: 0.09)
-        case .system: return .primary
+            case .walnut: Color(red: 0.96, green: 0.93, blue: 0.88)
+            case .maple: Color(red: 0.22, green: 0.15, blue: 0.09)
+            case .system: .primary
         }
     }
 
     /// Higher-contrast secondary ink tuned for warm parchment/walnut backgrounds (WCAG AA on Maple).
     var secondaryText: Color {
         switch appearance {
-        case .walnut: return Color(red: 0.74, green: 0.68, blue: 0.60)
-        case .maple: return Color(red: 0.38, green: 0.30, blue: 0.22)
-        case .system: return .secondary
+            case .walnut: Color(red: 0.74, green: 0.68, blue: 0.60)
+            case .maple: Color(red: 0.38, green: 0.30, blue: 0.22)
+            case .system: .secondary
         }
     }
 
@@ -74,7 +74,7 @@ struct ShioriPalette {
         LinearGradient(
             colors: [backgroundTop, backgroundBottom],
             startPoint: .top,
-            endPoint: .bottom
+            endPoint: .bottom,
         )
     }
 }
@@ -107,7 +107,8 @@ struct ShioriSheetBackgroundModifier: ViewModifier {
             .background {
                 palette.backgroundGradient.ignoresSafeArea()
             }
-            .presentationBackground(palette.isCustomWarmTheme ? AnyShapeStyle(palette.backgroundTop) : AnyShapeStyle(.regularMaterial))
+            .presentationBackground(palette
+                .isCustomWarmTheme ? AnyShapeStyle(palette.backgroundTop) : AnyShapeStyle(.regularMaterial))
             .preferredColorScheme(palette.preferredColorScheme)
             .tint(.accentColor)
     }
@@ -124,7 +125,7 @@ extension View {
 
     func shioriCardRow(_ appearance: ShelfAppearance) -> some View {
         let palette = ShioriPalette(appearance: appearance)
-        return self.listRowBackground(palette.isCustomWarmTheme ? palette.surface : nil)
+        return listRowBackground(palette.isCustomWarmTheme ? palette.surface : nil)
     }
 
     /// Applies a centered readable horizontal content margin for Form/List on iPad (regular width) only.
@@ -235,20 +236,12 @@ struct ReaderTransitionContext {
     }
 }
 
-private struct ReaderTransitionContextKey: EnvironmentKey {
-    static let defaultValue: ReaderTransitionContext? = nil
-}
-
 extension EnvironmentValues {
-    var readerTransition: ReaderTransitionContext? {
-        get { self[ReaderTransitionContextKey.self] }
-        set { self[ReaderTransitionContextKey.self] = newValue }
-    }
+    @Entry var readerTransition: ReaderTransitionContext?
 }
 
 extension View {
     /// Marks a book cover as a matched zoom transition source on iOS 18+ (Apple Books-style float-up open).
-    @ViewBuilder
     func shioriReaderZoomSource(id: String, cornerRadius: CGFloat = 6) -> some View {
         modifier(ShioriReaderZoomSourceModifier(id: id, cornerRadius: cornerRadius))
     }
@@ -259,8 +252,7 @@ extension View {
     @ViewBuilder
     func shioriReaderZoomDestination(sourceID: String, namespace: Namespace.ID) -> some View {
         if #available(iOS 18.0, *) {
-            self
-                .navigationTransition(.zoom(sourceID: sourceID, in: namespace))
+            navigationTransition(.zoom(sourceID: sourceID, in: namespace))
                 .interactiveDismissDisabled(true)
         } else {
             self
@@ -273,25 +265,24 @@ extension View {
     func shioriGlassCapsule(darkBackground: Bool) -> some View {
         if #available(iOS 26.0, *) {
             if darkBackground {
-                self.glassEffect(.regular.tint(Color.black.opacity(0.60)).interactive(), in: .capsule)
+                glassEffect(.regular.tint(Color.black.opacity(0.60)).interactive(), in: .capsule)
             } else {
-                self.glassEffect(.regular.tint(Color(uiColor: .systemBackground).opacity(0.75)).interactive(), in: .capsule)
+                glassEffect(.regular.tint(Color(uiColor: .systemBackground).opacity(0.75)).interactive(), in: .capsule)
             }
         } else {
-            self
-                .background(
-                    darkBackground
-                        ? AnyShapeStyle(Color(white: 0.14).opacity(0.86))
-                        : AnyShapeStyle(.ultraThinMaterial),
-                    in: Capsule()
-                )
-                .overlay(
-                    Capsule()
-                        .strokeBorder(
-                            darkBackground ? Color.white.opacity(0.16) : Color.black.opacity(0.08),
-                            lineWidth: 0.6
-                        )
-                )
+            background(
+                darkBackground
+                    ? AnyShapeStyle(Color(white: 0.14).opacity(0.86))
+                    : AnyShapeStyle(.ultraThinMaterial),
+                in: Capsule(),
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(
+                        darkBackground ? Color.white.opacity(0.16) : Color.black.opacity(0.08),
+                        lineWidth: 0.6,
+                    ),
+            )
         }
     }
 }
@@ -301,7 +292,6 @@ private struct ShioriReaderZoomSourceModifier: ViewModifier {
     let id: String
     let cornerRadius: CGFloat
 
-    @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *), let namespace = transition?.namespace {
             content.matchedTransitionSource(id: id, in: namespace) { config in

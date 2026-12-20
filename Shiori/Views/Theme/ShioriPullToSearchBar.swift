@@ -51,9 +51,9 @@ struct ShioriPullToSearchBar: View {
 /// Coarse scroll position of the pull-to-search gesture. Only crossings between buckets reach SwiftUI, so
 /// per-frame scroll offset changes never run the action closure.
 private enum PullSearchBucket: Equatable {
-    case pulledDown      // overscrolled past the reveal threshold
-    case neutral         // between the thresholds
-    case scrolledAway    // scrolled past the collapse threshold
+    case pulledDown // overscrolled past the reveal threshold
+    case neutral // between the thresholds
+    case scrolledAway // scrolled past the collapse threshold
 }
 
 private struct ShioriPullToRevealSearchModifier: ViewModifier {
@@ -70,12 +70,12 @@ private struct ShioriPullToRevealSearchModifier: ViewModifier {
                 return .neutral
             } action: { _, bucket in
                 switch bucket {
-                case .pulledDown where !isRevealed:
-                    withAnimation(.snappy(duration: 0.22)) { isRevealed = true }
-                case .scrolledAway where isRevealed && !isFocused && searchText.isEmpty:
-                    withAnimation(.snappy(duration: 0.22)) { isRevealed = false }
-                default:
-                    break
+                    case .pulledDown where !isRevealed:
+                        withAnimation(.snappy(duration: 0.22)) { isRevealed = true }
+                    case .scrolledAway where isRevealed && !isFocused && searchText.isEmpty:
+                        withAnimation(.snappy(duration: 0.22)) { isRevealed = false }
+                    default:
+                        break
                 }
             }
         } else {
@@ -97,7 +97,7 @@ extension View {
                 isRevealed: isRevealed,
                 isFocused: isFocused,
                 searchText: searchText,
-            )
+            ),
         )
     }
 }

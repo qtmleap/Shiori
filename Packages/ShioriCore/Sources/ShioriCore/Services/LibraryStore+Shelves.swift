@@ -12,12 +12,12 @@ public enum ShelfFilter: String, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .all: return ShioriL10n.text("すべて")
-        case .unread: return ShioriL10n.text("未読")
-        case .reading: return ShioriL10n.text("読書中")
-        case .completed: return ShioriL10n.text("読了")
-        case .favorites: return ShioriL10n.text("お気に入り")
-        case .downloaded: return ShioriL10n.text("DL済")
+            case .all: ShioriL10n.text("すべて")
+            case .unread: ShioriL10n.text("未読")
+            case .reading: ShioriL10n.text("読書中")
+            case .completed: ShioriL10n.text("読了")
+            case .favorites: ShioriL10n.text("お気に入り")
+            case .downloaded: ShioriL10n.text("DL済")
         }
     }
 }
@@ -33,21 +33,21 @@ public enum ShelfGrouping: String, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .series: return ShioriL10n.text("シリーズ別")
-        case .author: return ShioriL10n.text("作者別")
-        case .genre: return ShioriL10n.text("ジャンル別")
-        case .year: return ShioriL10n.text("発行年別")
-        case .none: return ShioriL10n.text("まとめなし")
+            case .series: ShioriL10n.text("シリーズ別")
+            case .author: ShioriL10n.text("作者別")
+            case .genre: ShioriL10n.text("ジャンル別")
+            case .year: ShioriL10n.text("発行年別")
+            case .none: ShioriL10n.text("まとめなし")
         }
     }
 
     public var icon: String {
         switch self {
-        case .series: return "square.stack.3d.up"
-        case .author: return "person.2"
-        case .genre: return "tag"
-        case .year: return "calendar"
-        case .none: return "rectangle.grid.3x2"
+            case .series: "square.stack.3d.up"
+            case .author: "person.2"
+            case .genre: "tag"
+            case .year: "calendar"
+            case .none: "rectangle.grid.3x2"
         }
     }
 }
@@ -65,13 +65,13 @@ public enum ShelfSortOrder: String, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .recentlyRead: return ShioriL10n.text("最近読んだ順")
-        case .titleAscending: return ShioriL10n.text("タイトル (昇順)")
-        case .titleDescending: return ShioriL10n.text("タイトル (降順)")
-        case .authorAscending: return ShioriL10n.text("作者順")
-        case .yearNewest: return ShioriL10n.text("発行年 (新しい順)")
-        case .yearOldest: return ShioriL10n.text("発行年 (古い順)")
-        case .dateAddedNewest: return ShioriL10n.text("追加順")
+            case .recentlyRead: ShioriL10n.text("最近読んだ順")
+            case .titleAscending: ShioriL10n.text("タイトル (昇順)")
+            case .titleDescending: ShioriL10n.text("タイトル (降順)")
+            case .authorAscending: ShioriL10n.text("作者順")
+            case .yearNewest: ShioriL10n.text("発行年 (新しい順)")
+            case .yearOldest: ShioriL10n.text("発行年 (古い順)")
+            case .dateAddedNewest: ShioriL10n.text("追加順")
         }
     }
 }
@@ -119,11 +119,12 @@ extension LibraryStore {
 
     // MARK: - Filtering / Grouping (regex-free; uses pre-computed `BookDerived`)
 
+    // swiftlint:disable:next cyclomatic_complexity
     public func filteredBooks(
         shelfId: String?,
         filter: ShelfFilter,
         searchText: String,
-        sortOrder: ShelfSortOrder
+        sortOrder: ShelfSortOrder,
     ) -> [MangaItem] {
         var result = catalog.books
 
@@ -132,12 +133,12 @@ extension LibraryStore {
         }
 
         switch filter {
-        case .all: break
-        case .unread: result = result.filter(\.isUnread)
-        case .reading: result = result.filter(\.isReading)
-        case .completed: result = result.filter(\.isCompleted)
-        case .favorites: result = result.filter(\.isFavorite)
-        case .downloaded: result = result.filter { downloadManager.hasLocalFile($0) }
+            case .all: break
+            case .unread: result = result.filter(\.isUnread)
+            case .reading: result = result.filter(\.isReading)
+            case .completed: result = result.filter(\.isCompleted)
+            case .favorites: result = result.filter(\.isFavorite)
+            case .downloaded: result = result.filter { downloadManager.hasLocalFile($0) }
         }
 
         let derived = catalog.derivedById
@@ -149,20 +150,20 @@ extension LibraryStore {
         }
 
         switch sortOrder {
-        case .recentlyRead:
-            result.sort { ($0.lastReadDate ?? $0.dateAdded) > ($1.lastReadDate ?? $1.dateAdded) }
-        case .titleAscending:
-            result = CatalogComputation.sortedByTitle(result, derived: derived, ascending: true)
-        case .titleDescending:
-            result = CatalogComputation.sortedByTitle(result, derived: derived, ascending: false)
-        case .dateAddedNewest:
-            result.sort { $0.dateAdded > $1.dateAdded }
-        case .authorAscending:
-            result = CatalogComputation.sortedByAuthor(result, derived: derived)
-        case .yearNewest:
-            result.sort { ($0.publicationYear ?? 0) > ($1.publicationYear ?? 0) }
-        case .yearOldest:
-            result.sort { ($0.publicationYear ?? 9999) < ($1.publicationYear ?? 9999) }
+            case .recentlyRead:
+                result.sort { ($0.lastReadDate ?? $0.dateAdded) > ($1.lastReadDate ?? $1.dateAdded) }
+            case .titleAscending:
+                result = CatalogComputation.sortedByTitle(result, derived: derived, ascending: true)
+            case .titleDescending:
+                result = CatalogComputation.sortedByTitle(result, derived: derived, ascending: false)
+            case .dateAddedNewest:
+                result.sort { $0.dateAdded > $1.dateAdded }
+            case .authorAscending:
+                result = CatalogComputation.sortedByAuthor(result, derived: derived)
+            case .yearNewest:
+                result.sort { ($0.publicationYear ?? 0) > ($1.publicationYear ?? 0) }
+            case .yearOldest:
+                result.sort { ($0.publicationYear ?? 9999) < ($1.publicationYear ?? 9999) }
         }
         return result
     }
@@ -181,21 +182,25 @@ extension LibraryStore {
     public func groupBooks(_ items: [MangaItem], by grouping: ShelfGrouping) -> [MangaSeriesGroup] {
         let derived = derivedMap(for: items)
         switch grouping {
-        case .series:
-            return CatalogComputation.seriesGroups(from: items, derived: derived)
-        case .author:
-            return CatalogComputation.authorGroups(from: items, derived: derived, unknownAuthor: ShioriL10n.text("作者不明"))
-        case .genre:
-            return CatalogComputation.genreGroups(from: items, derived: derived, otherGenre: ShioriL10n.text("その他"))
-        case .year:
-            return CatalogComputation.yearGroups(
-                from: items,
-                derived: derived,
-                unknownYear: ShioriL10n.text("発行年不明"),
-                yearLabel: { ShioriL10n.text("\($0)年") }
-            )
-        case .none:
-            return items.map { MangaSeriesGroup(id: $0.id, name: derived[$0.id]?.displayTitle ?? $0.displayTitle, books: [$0]) }
+            case .series:
+                return CatalogComputation.seriesGroups(from: items, derived: derived)
+            case .author:
+                return CatalogComputation.authorGroups(from: items, derived: derived, unknownAuthor: ShioriL10n.text("作者不明"))
+            case .genre:
+                return CatalogComputation.genreGroups(from: items, derived: derived, otherGenre: ShioriL10n.text("その他"))
+            case .year:
+                return CatalogComputation.yearGroups(
+                    from: items,
+                    derived: derived,
+                    unknownYear: ShioriL10n.text("発行年不明"),
+                    yearLabel: { ShioriL10n.text("\($0)年") },
+                )
+            case .none:
+                return items.map { MangaSeriesGroup(
+                    id: $0.id,
+                    name: derived[$0.id]?.displayTitle ?? $0.displayTitle,
+                    books: [$0],
+                ) }
         }
     }
 

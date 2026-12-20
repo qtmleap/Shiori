@@ -8,8 +8,8 @@ public enum ReadingDirection: String, Codable, CaseIterable, Identifiable, Senda
 
     public var label: String {
         switch self {
-        case .rtl: return ShioriL10n.text("右開き")
-        case .ltr: return ShioriL10n.text("左開き")
+            case .rtl: ShioriL10n.text("右開き")
+            case .ltr: ShioriL10n.text("左開き")
         }
     }
 
@@ -24,8 +24,8 @@ public enum ReaderLayoutMode: String, Codable, CaseIterable, Identifiable, Senda
 
     public var label: String {
         switch self {
-        case .paged: return ShioriL10n.text("ページ")
-        case .webtoon: return ShioriL10n.text("縦スクロール")
+            case .paged: ShioriL10n.text("ページ")
+            case .webtoon: ShioriL10n.text("縦スクロール")
         }
     }
 }
@@ -39,9 +39,9 @@ public enum PageTransitionStyle: String, Codable, CaseIterable, Identifiable, Se
 
     public var label: String {
         switch self {
-        case .curl: return ShioriL10n.text("ページカール")
-        case .slide: return ShioriL10n.text("スライド")
-        case .fade: return ShioriL10n.text("フェード")
+            case .curl: ShioriL10n.text("ページカール")
+            case .slide: ShioriL10n.text("スライド")
+            case .fade: ShioriL10n.text("フェード")
         }
     }
 }
@@ -55,9 +55,9 @@ public enum SpreadMode: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .auto: return ShioriL10n.text("自動")
-        case .single: return ShioriL10n.text("単ページ")
-        case .double: return ShioriL10n.text("見開き")
+            case .auto: ShioriL10n.text("自動")
+            case .single: ShioriL10n.text("単ページ")
+            case .double: ShioriL10n.text("見開き")
         }
     }
 }
@@ -78,17 +78,17 @@ public enum ReaderInteractionMode: String, Codable, CaseIterable, Identifiable, 
 
     public var label: String {
         switch self {
-        case .iBunkoS: return "iBunkoS"
-        case .kindle: return "Kindle"
-        case .books: return "Books"
+            case .iBunkoS: "iBunkoS"
+            case .kindle: "Kindle"
+            case .books: "Books"
         }
     }
 
     public var recommendedTransition: PageTransitionStyle {
         switch self {
-        case .iBunkoS: return .curl
-        case .kindle: return .slide
-        case .books: return .curl
+            case .iBunkoS: .curl
+            case .kindle: .slide
+            case .books: .curl
         }
     }
 
@@ -96,35 +96,35 @@ public enum ReaderInteractionMode: String, Codable, CaseIterable, Identifiable, 
     public func tapAction(
         normalizedX x: Double,
         normalizedY y: Double,
-        direction: ReadingDirection
+        direction: ReadingDirection,
     ) -> ReaderTapAction {
         switch self {
-        case .kindle:
-            // Kindle: top strip toggles HUD; generous 72% reading side advances; 28% opposite edge goes back
-            if y < 0.18 { return .toggleHUD }
-            if direction == .rtl {
-                return x < 0.72 ? .nextPage : .previousPage
-            } else {
-                return x > 0.28 ? .nextPage : .previousPage
-            }
-        case .iBunkoS:
-            // iBunkoS: balanced 28% / 44% / 28% left-center-right
-            if x < 0.28 {
-                return direction == .rtl ? .nextPage : .previousPage
-            } else if x > 0.72 {
-                return direction == .rtl ? .previousPage : .nextPage
-            } else {
-                return .toggleHUD
-            }
-        case .books:
-            // Apple Books: wide 56% center HUD area with slim 22% outer edge tap zones
-            if x < 0.22 {
-                return direction == .rtl ? .nextPage : .previousPage
-            } else if x > 0.78 {
-                return direction == .rtl ? .previousPage : .nextPage
-            } else {
-                return .toggleHUD
-            }
+            case .kindle:
+                // Kindle: top strip toggles HUD; generous 72% reading side advances; 28% opposite edge goes back
+                if y < 0.18 { return .toggleHUD }
+                if direction == .rtl {
+                    return x < 0.72 ? .nextPage : .previousPage
+                } else {
+                    return x > 0.28 ? .nextPage : .previousPage
+                }
+            case .iBunkoS:
+                // iBunkoS: balanced 28% / 44% / 28% left-center-right
+                if x < 0.28 {
+                    return direction == .rtl ? .nextPage : .previousPage
+                } else if x > 0.72 {
+                    return direction == .rtl ? .previousPage : .nextPage
+                } else {
+                    return .toggleHUD
+                }
+            case .books:
+                // Apple Books: wide 56% center HUD area with slim 22% outer edge tap zones
+                if x < 0.22 {
+                    return direction == .rtl ? .nextPage : .previousPage
+                } else if x > 0.78 {
+                    return direction == .rtl ? .previousPage : .nextPage
+                } else {
+                    return .toggleHUD
+                }
         }
     }
 }

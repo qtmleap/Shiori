@@ -27,7 +27,7 @@ extension SettingsView {
                 HStack(spacing: 8) {
                     settingsLabel(
                         libraryStore.isOptimizingDownloads ? "最適化中..." : "保存済みを最適化",
-                        systemImage: "sparkles"
+                        systemImage: "sparkles",
                     )
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -103,7 +103,6 @@ extension SettingsView {
         }
     }
 
-    @ViewBuilder
     var licenseRow: some View {
         QuantumLeap.Version {
             NavigationLink {

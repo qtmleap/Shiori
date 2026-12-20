@@ -46,7 +46,7 @@ extension BookshelfView {
                 .padding(.vertical, 8)
                 .background(
                     isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(palette.surface.opacity(0.88)),
-                    in: Capsule()
+                    in: Capsule(),
                 )
                 .foregroundStyle(isSelected ? .white : palette.primaryText)
         }
@@ -106,7 +106,7 @@ extension BookshelfView {
             book: book,
             isRegularWidth: isRegularWidth,
             palette: palette,
-            onTap: { handleBookTap(book) }
+            onTap: { handleBookTap(book) },
         )
     }
 

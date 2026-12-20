@@ -25,30 +25,30 @@ struct DownloadStateBadge: View {
 
     var body: some View {
         switch progress.state {
-        case .downloading(let fraction):
-            ZStack {
-                Circle().fill(.black.opacity(0.72))
-                Circle()
-                    .trim(from: 0, to: fraction)
-                    .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .padding(3)
-            }
-            .frame(width: 22, height: 22)
-        case .notDownloaded where showCloudBadge:
-            Image(systemName: "icloud.and.arrow.down")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white)
-                .padding(4)
-                .background(.black.opacity(0.62), in: Circle())
-        case .failed:
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 10))
-                .foregroundStyle(.yellow)
-                .padding(4)
-                .background(.black.opacity(0.72), in: Circle())
-        default:
-            EmptyView()
+            case let .downloading(fraction):
+                ZStack {
+                    Circle().fill(.black.opacity(0.72))
+                    Circle()
+                        .trim(from: 0, to: fraction)
+                        .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .padding(3)
+                }
+                .frame(width: 22, height: 22)
+            case .notDownloaded where showCloudBadge:
+                Image(systemName: "icloud.and.arrow.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(4)
+                    .background(.black.opacity(0.62), in: Circle())
+            case .failed:
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.yellow)
+                    .padding(4)
+                    .background(.black.opacity(0.72), in: Circle())
+            default:
+                EmptyView()
         }
     }
 }
@@ -128,7 +128,7 @@ struct BookContextMenuItems: View {
         Button { libraryStore.toggleFavorite(bookId: book.id) } label: {
             Label(
                 readingState.isFavorite ? String(localized: "お気に入り解除") : String(localized: "お気に入り"),
-                systemImage: readingState.isFavorite ? "heart.slash" : "heart"
+                systemImage: readingState.isFavorite ? "heart.slash" : "heart",
             )
         }
         if book.source == .jellyfin && !downloadProgress.state.isDownloaded {

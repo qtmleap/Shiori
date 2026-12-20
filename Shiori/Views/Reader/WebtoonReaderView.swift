@@ -15,21 +15,21 @@ struct WebtoonReaderView: View {
     let colorAdjustment: ColorAdjustment
     let darkBackground: Bool
     let onToggleHUD: () -> Void
-    var onUserScroll: (() -> Void)? = nil
+    var onUserScroll: (() -> Void)?
 
     @State private var scrolledID: Int?
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: true) {
             LazyVStack(spacing: 0) {
-                ForEach(0..<document.pageCount, id: \.self) { index in
+                ForEach(0 ..< document.pageCount, id: \.self) { index in
                     WebtoonPageCell(
                         document: document,
                         pageIndex: index,
                         marginCropEnabled: marginCropEnabled,
                         colorAdjustment: colorAdjustment,
                         darkBackground: darkBackground,
-                        onToggleHUD: onToggleHUD
+                        onToggleHUD: onToggleHUD,
                     )
                     .id(index)
                 }
@@ -70,7 +70,7 @@ private struct WebtoonPageCell: View {
     let colorAdjustment: ColorAdjustment
     let darkBackground: Bool
     let onToggleHUD: () -> Void
-    var onUserScroll: (() -> Void)? = nil
+    var onUserScroll: (() -> Void)?
 
     @State private var renderedImage: UIImage?
 
@@ -89,13 +89,14 @@ private struct WebtoonPageCell: View {
     var body: some View {
         Group {
             if document.pages.indices.contains(pageIndex),
-               case .text(let title, let text) = document.pages[pageIndex].content {
+               case let .text(title, text) = document.pages[pageIndex].content
+            {
                 ReflowableTextView(
                     title: title,
                     text: text,
                     darkBackground: darkBackground,
                     warmth: colorAdjustment.warmth,
-                    onCenterTap: onToggleHUD
+                    onCenterTap: onToggleHUD,
                 )
                 .frame(minHeight: 420)
             } else if let renderedImage {

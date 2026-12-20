@@ -61,15 +61,22 @@ public enum EPUBParser {
                 url: url,
                 archive: archive,
                 entryLookup: entryLookup,
-                fingerprint: fingerprint
+                fingerprint: fingerprint,
             )
         }
 
-        let document: EPUBDocument
-        if entryLookup["META-INF/container.xml"] != nil || entryLookup["meta-inf/container.xml"] != nil {
-            document = try parseEPUB(url: url, archive: archive, entryLookup: entryLookup, allPaths: allPaths, fingerprint: fingerprint)
+        let document: EPUBDocument = if entryLookup["META-INF/container.xml"] != nil || entryLookup["meta-inf/container.xml"] !=
+            nil
+        {
+            try parseEPUB(url: url, archive: archive, entryLookup: entryLookup, allPaths: allPaths, fingerprint: fingerprint)
         } else {
-            document = try parseImageArchiveFallback(url: url, archive: archive, entryLookup: entryLookup, allPaths: allPaths, fingerprint: fingerprint)
+            try parseImageArchiveFallback(
+                url: url,
+                archive: archive,
+                entryLookup: entryLookup,
+                allPaths: allPaths,
+                fingerprint: fingerprint,
+            )
         }
         document.persistMeta()
         return document

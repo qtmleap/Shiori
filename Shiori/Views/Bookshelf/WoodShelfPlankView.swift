@@ -12,14 +12,14 @@ struct WoodShelfPlankView: View {
                     ? [Color(red: 0.37, green: 0.24, blue: 0.14), Color(red: 0.25, green: 0.15, blue: 0.08)]
                     : [Color(red: 0.86, green: 0.72, blue: 0.54), Color(red: 0.74, green: 0.58, blue: 0.39)],
                 startPoint: .top,
-                endPoint: .bottom
+                endPoint: .bottom,
             )
             .frame(height: 9)
             .overlay(
                 Rectangle()
                     .fill(.white.opacity(isDarkWood ? 0.10 : 0.26))
                     .frame(height: 1),
-                alignment: .top
+                alignment: .top,
             )
 
             ZStack {
@@ -28,7 +28,7 @@ struct WoodShelfPlankView: View {
                         ? [Color(red: 0.23, green: 0.14, blue: 0.08), Color(red: 0.16, green: 0.09, blue: 0.05)]
                         : [Color(red: 0.72, green: 0.55, blue: 0.36), Color(red: 0.62, green: 0.45, blue: 0.28)],
                     startPoint: .top,
-                    endPoint: .bottom
+                    endPoint: .bottom,
                 )
 
                 VStack(spacing: 3) {
@@ -42,7 +42,7 @@ struct WoodShelfPlankView: View {
             LinearGradient(
                 colors: [.black.opacity(isDarkWood ? 0.40 : 0.18), .clear],
                 startPoint: .top,
-                endPoint: .bottom
+                endPoint: .bottom,
             )
             .frame(height: 10)
         }

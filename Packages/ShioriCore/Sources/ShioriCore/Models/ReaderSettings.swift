@@ -38,7 +38,7 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
         shelfLayout: ShelfLayout = .shelf,
         stackSeriesOnShelf: Bool = true,
         backgroundBrightnessDark: Bool = true,
-        downloadQuality: DownloadQuality = .original
+        downloadQuality: DownloadQuality = .original,
     ) {
         self.interactionMode = interactionMode
         self.readingDirection = readingDirection
@@ -69,42 +69,43 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        interactionMode = try c.decodeIfPresent(ReaderInteractionMode.self, forKey: .interactionMode) ?? .iBunkoS
-        readingDirection = try c.decodeIfPresent(ReadingDirection.self, forKey: .readingDirection) ?? .rtl
-        layoutMode = try c.decodeIfPresent(ReaderLayoutMode.self, forKey: .layoutMode) ?? .paged
-        transitionStyle = try c.decodeIfPresent(PageTransitionStyle.self, forKey: .transitionStyle) ?? .curl
-        spreadMode = try c.decodeIfPresent(SpreadMode.self, forKey: .spreadMode) ?? .auto
-        singleCoverPage = try c.decodeIfPresent(Bool.self, forKey: .singleCoverPage) ?? true
-        spreadShift = try c.decodeIfPresent(Bool.self, forKey: .spreadShift) ?? false
-        marginCropEnabled = try c.decodeIfPresent(Bool.self, forKey: .marginCropEnabled) ?? false
-        loupeMagnification = try c.decodeIfPresent(Double.self, forKey: .loupeMagnification) ?? 2.4
-        tapZonesEnabled = try c.decodeIfPresent(Bool.self, forKey: .tapZonesEnabled) ?? true
-        keepScreenAwake = try c.decodeIfPresent(Bool.self, forKey: .keepScreenAwake) ?? true
-        showPageNumberOverlay = try c.decodeIfPresent(Bool.self, forKey: .showPageNumberOverlay) ?? true
-        colorAdjustment = try c.decodeIfPresent(ColorAdjustment.self, forKey: .colorAdjustment) ?? .init()
-        stackSeriesOnShelf = try c.decodeIfPresent(Bool.self, forKey: .stackSeriesOnShelf) ?? true
-        backgroundBrightnessDark = try c.decodeIfPresent(Bool.self, forKey: .backgroundBrightnessDark) ?? true
-        downloadQuality = try c.decodeIfPresent(DownloadQuality.self, forKey: .downloadQuality) ?? .original
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        interactionMode = try container.decodeIfPresent(ReaderInteractionMode.self, forKey: .interactionMode) ?? .iBunkoS
+        readingDirection = try container.decodeIfPresent(ReadingDirection.self, forKey: .readingDirection) ?? .rtl
+        layoutMode = try container.decodeIfPresent(ReaderLayoutMode.self, forKey: .layoutMode) ?? .paged
+        transitionStyle = try container.decodeIfPresent(PageTransitionStyle.self, forKey: .transitionStyle) ?? .curl
+        spreadMode = try container.decodeIfPresent(SpreadMode.self, forKey: .spreadMode) ?? .auto
+        singleCoverPage = try container.decodeIfPresent(Bool.self, forKey: .singleCoverPage) ?? true
+        spreadShift = try container.decodeIfPresent(Bool.self, forKey: .spreadShift) ?? false
+        marginCropEnabled = try container.decodeIfPresent(Bool.self, forKey: .marginCropEnabled) ?? false
+        loupeMagnification = try container.decodeIfPresent(Double.self, forKey: .loupeMagnification) ?? 2.4
+        tapZonesEnabled = try container.decodeIfPresent(Bool.self, forKey: .tapZonesEnabled) ?? true
+        keepScreenAwake = try container.decodeIfPresent(Bool.self, forKey: .keepScreenAwake) ?? true
+        showPageNumberOverlay = try container.decodeIfPresent(Bool.self, forKey: .showPageNumberOverlay) ?? true
+        colorAdjustment = try container.decodeIfPresent(ColorAdjustment.self, forKey: .colorAdjustment) ?? .init()
+        stackSeriesOnShelf = try container.decodeIfPresent(Bool.self, forKey: .stackSeriesOnShelf) ?? true
+        backgroundBrightnessDark = try container.decodeIfPresent(Bool.self, forKey: .backgroundBrightnessDark) ?? true
+        downloadQuality = try container.decodeIfPresent(DownloadQuality.self, forKey: .downloadQuality) ?? .original
 
-        if let app = try c.decodeIfPresent(ShelfAppearance.self, forKey: .shelfAppearance),
-           let lay = try c.decodeIfPresent(ShelfLayout.self, forKey: .shelfLayout) {
+        if let app = try container.decodeIfPresent(ShelfAppearance.self, forKey: .shelfAppearance),
+           let lay = try container.decodeIfPresent(ShelfLayout.self, forKey: .shelfLayout)
+        {
             shelfAppearance = app
             shelfLayout = lay
-        } else if let legacy = try c.decodeIfPresent(ShelfTheme.self, forKey: .shelfTheme) {
+        } else if let legacy = try container.decodeIfPresent(ShelfTheme.self, forKey: .shelfTheme) {
             switch legacy {
-            case .walnutWood:
-                shelfAppearance = .walnut
-                shelfLayout = .shelf
-            case .mapleWood:
-                shelfAppearance = .maple
-                shelfLayout = .shelf
-            case .modernGrid:
-                shelfAppearance = .system
-                shelfLayout = .grid
-            case .compactList:
-                shelfAppearance = .system
-                shelfLayout = .list
+                case .walnutWood:
+                    shelfAppearance = .walnut
+                    shelfLayout = .shelf
+                case .mapleWood:
+                    shelfAppearance = .maple
+                    shelfLayout = .shelf
+                case .modernGrid:
+                    shelfAppearance = .system
+                    shelfLayout = .grid
+                case .compactList:
+                    shelfAppearance = .system
+                    shelfLayout = .list
             }
         } else {
             shelfAppearance = .maple
@@ -113,24 +114,24 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
     }
 
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(interactionMode, forKey: .interactionMode)
-        try c.encode(readingDirection, forKey: .readingDirection)
-        try c.encode(layoutMode, forKey: .layoutMode)
-        try c.encode(transitionStyle, forKey: .transitionStyle)
-        try c.encode(spreadMode, forKey: .spreadMode)
-        try c.encode(singleCoverPage, forKey: .singleCoverPage)
-        try c.encode(spreadShift, forKey: .spreadShift)
-        try c.encode(marginCropEnabled, forKey: .marginCropEnabled)
-        try c.encode(loupeMagnification, forKey: .loupeMagnification)
-        try c.encode(tapZonesEnabled, forKey: .tapZonesEnabled)
-        try c.encode(keepScreenAwake, forKey: .keepScreenAwake)
-        try c.encode(showPageNumberOverlay, forKey: .showPageNumberOverlay)
-        try c.encode(colorAdjustment, forKey: .colorAdjustment)
-        try c.encode(shelfAppearance, forKey: .shelfAppearance)
-        try c.encode(shelfLayout, forKey: .shelfLayout)
-        try c.encode(stackSeriesOnShelf, forKey: .stackSeriesOnShelf)
-        try c.encode(backgroundBrightnessDark, forKey: .backgroundBrightnessDark)
-        try c.encode(downloadQuality, forKey: .downloadQuality)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(interactionMode, forKey: .interactionMode)
+        try container.encode(readingDirection, forKey: .readingDirection)
+        try container.encode(layoutMode, forKey: .layoutMode)
+        try container.encode(transitionStyle, forKey: .transitionStyle)
+        try container.encode(spreadMode, forKey: .spreadMode)
+        try container.encode(singleCoverPage, forKey: .singleCoverPage)
+        try container.encode(spreadShift, forKey: .spreadShift)
+        try container.encode(marginCropEnabled, forKey: .marginCropEnabled)
+        try container.encode(loupeMagnification, forKey: .loupeMagnification)
+        try container.encode(tapZonesEnabled, forKey: .tapZonesEnabled)
+        try container.encode(keepScreenAwake, forKey: .keepScreenAwake)
+        try container.encode(showPageNumberOverlay, forKey: .showPageNumberOverlay)
+        try container.encode(colorAdjustment, forKey: .colorAdjustment)
+        try container.encode(shelfAppearance, forKey: .shelfAppearance)
+        try container.encode(shelfLayout, forKey: .shelfLayout)
+        try container.encode(stackSeriesOnShelf, forKey: .stackSeriesOnShelf)
+        try container.encode(backgroundBrightnessDark, forKey: .backgroundBrightnessDark)
+        try container.encode(downloadQuality, forKey: .downloadQuality)
     }
 }

@@ -10,17 +10,17 @@ public enum ShelfAppearance: String, Codable, CaseIterable, Identifiable, Sendab
 
     public var label: String {
         switch self {
-        case .walnut: return ShioriL10n.text("ウォールナット")
-        case .maple: return ShioriL10n.text("メープル")
-        case .system: return ShioriL10n.text("システム")
+            case .walnut: ShioriL10n.text("ウォールナット")
+            case .maple: ShioriL10n.text("メープル")
+            case .system: ShioriL10n.text("システム")
         }
     }
 
     public var icon: String {
         switch self {
-        case .walnut: return "moon.fill"
-        case .maple: return "sun.max.fill"
-        case .system: return "circle.lefthalf.filled"
+            case .walnut: "moon.fill"
+            case .maple: "sun.max.fill"
+            case .system: "circle.lefthalf.filled"
         }
     }
 }
@@ -35,17 +35,17 @@ public enum ShelfLayout: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .shelf: return ShioriL10n.text("本棚")
-        case .grid: return ShioriL10n.text("グリッド")
-        case .list: return ShioriL10n.text("リスト")
+            case .shelf: ShioriL10n.text("本棚")
+            case .grid: ShioriL10n.text("グリッド")
+            case .list: ShioriL10n.text("リスト")
         }
     }
 
     public var icon: String {
         switch self {
-        case .shelf: return "books.vertical"
-        case .grid: return "square.grid.2x2"
-        case .list: return "list.bullet"
+            case .shelf: "books.vertical"
+            case .grid: "square.grid.2x2"
+            case .list: "list.bullet"
         }
     }
 }

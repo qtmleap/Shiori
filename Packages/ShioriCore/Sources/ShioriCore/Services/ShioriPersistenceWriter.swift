@@ -18,8 +18,8 @@ public final class ShioriPersistenceWriter {
 
     public init(container: ModelContainer, coalescingDelay: TimeInterval = 0.4) {
         self.container = container
-        self.coalescingDelayNanoseconds = UInt64(max(0, coalescingDelay) * 1_000_000_000)
-        self.actorTask = Task.detached(priority: .utility) {
+        coalescingDelayNanoseconds = UInt64(max(0, coalescingDelay) * 1_000_000_000)
+        actorTask = Task.detached(priority: .utility) {
             ShioriPersistenceActor(modelContainer: container)
         }
     }
@@ -48,8 +48,8 @@ public final class ShioriPersistenceWriter {
         debounceTask = Task { [weak self] in
             if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
             guard let self else { return }
-            self.debounceTask = nil
-            self.drainNow()
+            debounceTask = nil
+            drainNow()
         }
     }
 
@@ -70,8 +70,8 @@ public final class ShioriPersistenceWriter {
         tail = task
         Task { [weak self] in
             await task.value
-            guard let self, self.tail == task else { return }
-            self.tail = nil
+            guard let self, tail == task else { return }
+            tail = nil
         }
     }
 

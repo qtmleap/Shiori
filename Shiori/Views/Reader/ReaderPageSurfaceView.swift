@@ -24,12 +24,12 @@ struct ReaderSlotConfiguration: Equatable {
 final class ReaderPageSurfaceView: UIView {
     let imageView = UIImageView()
 
-    private let contrastBoost = CALayer()   // image copy, overlay blend: S-curve (contrast > 1)
-    private let contrastDim = CALayer()     // 50% grey, alpha = 1 - contrast (contrast < 1)
-    private let grayscale = CALayer()       // grey, saturation blend -> luminosity-preserving desaturation
-    private let brightness = CALayer()      // white / black, alpha = |brightness|
-    private let invert = CALayer()          // white, difference blend -> 1 - c
-    private let warmth = CALayer()          // multiply by (1, 1-0.12s, 1-0.38s)
+    private let contrastBoost = CALayer() // image copy, overlay blend: S-curve (contrast > 1)
+    private let contrastDim = CALayer() // 50% grey, alpha = 1 - contrast (contrast < 1)
+    private let grayscale = CALayer() // grey, saturation blend -> luminosity-preserving desaturation
+    private let brightness = CALayer() // white / black, alpha = |brightness|
+    private let invert = CALayer() // white, difference blend -> 1 - c
+    private let warmth = CALayer() // multiply by (1, 1-0.12s, 1-0.38s)
 
     private var overlays: [CALayer] { [contrastBoost, contrastDim, grayscale, brightness, invert, warmth] }
 
@@ -103,16 +103,17 @@ final class ReaderPageSurfaceView: UIView {
 
         grayscale.isHidden = !adjustment.grayscale
 
-        let b = CGFloat(adjustment.brightness)
-        brightness.isHidden = abs(b) < 0.005
-        brightness.backgroundColor = (b > 0 ? UIColor.white : UIColor.black).cgColor
-        brightness.opacity = Float(min(abs(b), 1))
+        let level = CGFloat(adjustment.brightness)
+        brightness.isHidden = abs(level) < 0.005
+        brightness.backgroundColor = (level > 0 ? UIColor.white : UIColor.black).cgColor
+        brightness.opacity = Float(min(abs(level), 1))
 
         invert.isHidden = !adjustment.invertColors
 
         if adjustment.warmth > 0.01 {
-            let s = CGFloat(min(max(adjustment.warmth, 0), 0.85))
-            warmth.backgroundColor = UIColor(red: 1.0, green: 1.0 - 0.12 * s, blue: 1.0 - 0.38 * s, alpha: 1).cgColor
+            let strength = CGFloat(min(max(adjustment.warmth, 0), 0.85))
+            warmth.backgroundColor = UIColor(red: 1.0, green: 1.0 - 0.12 * strength, blue: 1.0 - 0.38 * strength, alpha: 1)
+                .cgColor
             warmth.isHidden = false
         } else {
             warmth.isHidden = true
@@ -126,51 +127,55 @@ enum SpreadImageComposer {
         left: UIImage?,
         right: UIImage?,
         darkBackground: Bool,
-        expectedDoublePage: Bool = false
+        expectedDoublePage: Bool = false,
     ) -> UIImage? {
         switch (left, right) {
-        case (let l?, nil):
-            guard expectedDoublePage else { return l }
-            return renderHalfSpread(image: l, isLeftSide: true, darkBackground: darkBackground)
-        case (nil, let r?):
-            guard expectedDoublePage else { return r }
-            return renderHalfSpread(image: r, isLeftSide: false, darkBackground: darkBackground)
-        case (nil, nil):
-            return nil
-        case (let l?, let r?):
-            let targetHeight = max(l.size.height, r.size.height)
-            let lWidth = l.size.width * (targetHeight / max(l.size.height, 1))
-            let rWidth = r.size.width * (targetHeight / max(r.size.height, 1))
-            let totalSize = CGSize(width: lWidth + rWidth, height: targetHeight)
+            case (let leftImage?, nil):
+                guard expectedDoublePage else { return leftImage }
+                return renderHalfSpread(image: leftImage, isLeftSide: true, darkBackground: darkBackground)
+            case (nil, let rightImage?):
+                guard expectedDoublePage else { return rightImage }
+                return renderHalfSpread(image: rightImage, isLeftSide: false, darkBackground: darkBackground)
+            case (nil, nil):
+                return nil
+            case let (leftImage?, rightImage?):
+                let targetHeight = max(leftImage.size.height, rightImage.size.height)
+                let lWidth = leftImage.size.width * (targetHeight / max(leftImage.size.height, 1))
+                let rWidth = rightImage.size.width * (targetHeight / max(rightImage.size.height, 1))
+                let totalSize = CGSize(width: lWidth + rWidth, height: targetHeight)
 
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 1.0
-            let renderer = UIGraphicsImageRenderer(size: totalSize, format: format)
-            return renderer.image { ctx in
-                let cg = ctx.cgContext
-                (darkBackground ? UIColor.black : UIColor.white).setFill()
-                cg.fill(CGRect(origin: .zero, size: totalSize))
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1.0
+                let renderer = UIGraphicsImageRenderer(size: totalSize, format: format)
+                return renderer.image { ctx in
+                    let cg = ctx.cgContext
+                    (darkBackground ? UIColor.black : UIColor.white).setFill()
+                    cg.fill(CGRect(origin: .zero, size: totalSize))
 
-                l.draw(in: CGRect(x: 0, y: 0, width: lWidth, height: targetHeight))
-                r.draw(in: CGRect(x: lWidth, y: 0, width: rWidth, height: targetHeight))
+                    leftImage.draw(in: CGRect(x: 0, y: 0, width: lWidth, height: targetHeight))
+                    rightImage.draw(in: CGRect(x: lWidth, y: 0, width: rWidth, height: targetHeight))
 
-                // Subtle book center gutter crease (紙のノド影)
-                let gutterWidth = max(14, totalSize.width * 0.016)
-                let gutterRect = CGRect(x: lWidth - gutterWidth / 2, y: 0, width: gutterWidth, height: targetHeight)
-                let colors = [
-                    UIColor.clear.cgColor,
-                    UIColor.black.withAlphaComponent(0.24).cgColor,
-                    UIColor.clear.cgColor
-                ] as CFArray
-                if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 0.5, 1]) {
-                    cg.drawLinearGradient(
-                        gradient,
-                        start: CGPoint(x: gutterRect.minX, y: 0),
-                        end: CGPoint(x: gutterRect.maxX, y: 0),
-                        options: []
-                    )
+                    // Subtle book center gutter crease (紙のノド影)
+                    let gutterWidth = max(14, totalSize.width * 0.016)
+                    let gutterRect = CGRect(x: lWidth - gutterWidth / 2, y: 0, width: gutterWidth, height: targetHeight)
+                    let colors = [
+                        UIColor.clear.cgColor,
+                        UIColor.black.withAlphaComponent(0.24).cgColor,
+                        UIColor.clear.cgColor,
+                    ] as CFArray
+                    if let gradient = CGGradient(
+                        colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                        colors: colors,
+                        locations: [0, 0.5, 1],
+                    ) {
+                        cg.drawLinearGradient(
+                            gradient,
+                            start: CGPoint(x: gutterRect.minX, y: 0),
+                            end: CGPoint(x: gutterRect.maxX, y: 0),
+                            options: [],
+                        )
+                    }
                 }
-            }
         }
     }
 

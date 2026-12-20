@@ -1,9 +1,8 @@
-import XCTest
-import ShioriCore
 @testable import Shiori
+import ShioriCore
+import XCTest
 
 final class ShioriTests: XCTestCase {
-
     func testSampleEPUBGenerationAndMITLibraryParsing() throws {
         let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("test_sample_\(UUID().uuidString).epub")
@@ -32,7 +31,7 @@ final class ShioriTests: XCTestCase {
             pageCount: 6,
             isDoublePage: true,
             singleCoverPage: true,
-            spreadShift: false
+            spreadShift: false,
         )
         XCTAssertEqual(standard.map(\.pageIndices), [[0], [1, 2], [3, 4], [5]])
 
@@ -44,7 +43,7 @@ final class ShioriTests: XCTestCase {
             pageCount: 6,
             isDoublePage: true,
             singleCoverPage: true,
-            spreadShift: true
+            spreadShift: true,
         )
         XCTAssertEqual(shifted.map(\.pageIndices), [[0, 1], [2, 3], [4, 5]])
     }
@@ -97,22 +96,34 @@ final class ShioriTests: XCTestCase {
         // Kindle RTL: top strip toggles HUD; generous 72% left/center advances; right 28% goes back
         XCTAssertEqual(ReaderInteractionMode.kindle.tapAction(normalizedX: 0.5, normalizedY: 0.1, direction: .rtl), .toggleHUD)
         XCTAssertEqual(ReaderInteractionMode.kindle.tapAction(normalizedX: 0.5, normalizedY: 0.5, direction: .rtl), .nextPage)
-        XCTAssertEqual(ReaderInteractionMode.kindle.tapAction(normalizedX: 0.85, normalizedY: 0.5, direction: .rtl), .previousPage)
+        XCTAssertEqual(
+            ReaderInteractionMode.kindle.tapAction(normalizedX: 0.85, normalizedY: 0.5, direction: .rtl),
+            .previousPage,
+        )
         XCTAssertEqual(ReaderInteractionMode.kindle.recommendedTransition, .slide)
 
         // Kindle LTR: right/center 72% advances; left 28% goes back
         XCTAssertEqual(ReaderInteractionMode.kindle.tapAction(normalizedX: 0.5, normalizedY: 0.5, direction: .ltr), .nextPage)
-        XCTAssertEqual(ReaderInteractionMode.kindle.tapAction(normalizedX: 0.15, normalizedY: 0.5, direction: .ltr), .previousPage)
+        XCTAssertEqual(
+            ReaderInteractionMode.kindle.tapAction(normalizedX: 0.15, normalizedY: 0.5, direction: .ltr),
+            .previousPage,
+        )
 
         // iBunkoS RTL: 28% / 44% / 28%
         XCTAssertEqual(ReaderInteractionMode.iBunkoS.tapAction(normalizedX: 0.25, normalizedY: 0.5, direction: .rtl), .nextPage)
         XCTAssertEqual(ReaderInteractionMode.iBunkoS.tapAction(normalizedX: 0.5, normalizedY: 0.5, direction: .rtl), .toggleHUD)
-        XCTAssertEqual(ReaderInteractionMode.iBunkoS.tapAction(normalizedX: 0.75, normalizedY: 0.5, direction: .rtl), .previousPage)
+        XCTAssertEqual(
+            ReaderInteractionMode.iBunkoS.tapAction(normalizedX: 0.75, normalizedY: 0.5, direction: .rtl),
+            .previousPage,
+        )
 
         // Books RTL: wider 56% center HUD zone (0.25 is still HUD, 0.18 advances)
         XCTAssertEqual(ReaderInteractionMode.books.tapAction(normalizedX: 0.25, normalizedY: 0.5, direction: .rtl), .toggleHUD)
         XCTAssertEqual(ReaderInteractionMode.books.tapAction(normalizedX: 0.18, normalizedY: 0.5, direction: .rtl), .nextPage)
-        XCTAssertEqual(ReaderInteractionMode.books.tapAction(normalizedX: 0.85, normalizedY: 0.5, direction: .rtl), .previousPage)
+        XCTAssertEqual(
+            ReaderInteractionMode.books.tapAction(normalizedX: 0.85, normalizedY: 0.5, direction: .rtl),
+            .previousPage,
+        )
     }
 
     @MainActor
@@ -129,7 +140,7 @@ final class ShioriTests: XCTestCase {
             currentPage: 14,
             totalPages: 181,
             genres: ["日常"],
-            publicationYear: 2015
+            publicationYear: 2015,
         )
         store.upsertBooksBatch([book])
         let fetched = store.fetchAllBooks()
@@ -142,7 +153,13 @@ final class ShioriTests: XCTestCase {
         store.upsertBookmark(mark)
         XCTAssertEqual(store.fetchAllBookmarks().first?.note, "富士山")
 
-        let folder = JellyfinBaseItem(id: "folder-1", name: "Books", type: "CollectionFolder", collectionType: "books", isFolder: true)
+        let folder = JellyfinBaseItem(
+            id: "folder-1",
+            name: "Books",
+            type: "CollectionFolder",
+            collectionType: "books",
+            isFolder: true,
+        )
         store.saveJellyfinFolder(serverId: "srv-1", parentId: "ROOT", items: [folder])
         let cachedFolders = store.fetchCachedJellyfinFolder(serverId: "srv-1", parentId: "ROOT")
         XCTAssertEqual(cachedFolders.count, 1)
@@ -176,7 +193,7 @@ final class ShioriTests: XCTestCase {
             MangaItem(id: "1", title: "本A", author: "土橋 真二郎"),
             MangaItem(id: "2", title: "本B", author: "土橋 真二郎"),
             MangaItem(id: "3", title: "本C", author: "土橋真二郎"),
-            MangaItem(id: "4", title: "本D", author: "倉田英之, スタジオオルフェ")
+            MangaItem(id: "4", title: "本D", author: "倉田英之, スタジオオルフェ"),
         ]
         let groups = store.groupBooks(books, by: .author)
         let dobashi = groups.first { $0.name == "土橋 真二郎" }
@@ -228,7 +245,7 @@ final class ShioriTests: XCTestCase {
         var syntheticBooks: [MangaItem] = []
         syntheticBooks.reserveCapacity(1500)
         let imprints = ["まんがタイムKRコミックス", "角川コミックス", "ジャンプコミックス", "電撃コミックス", "ヤングアニマルコミックス", "講談社コミックス", "サンデーコミックス", "芳文社コミックス"]
-        for i in 0..<1500 {
+        for i in 0 ..< 1500 {
             let seriesIdx = i / 3
             let vol = (i % 3) + 1
             let imprint = imprints[seriesIdx % imprints.count]
@@ -241,7 +258,7 @@ final class ShioriTests: XCTestCase {
                 totalPages: 180,
                 isFavorite: i < 10,
                 lastReadDate: i == 0 ? now : nil,
-                dateAdded: now.addingTimeInterval(Double(-i * 3600))
+                dateAdded: now.addingTimeInterval(Double(-i * 3600)),
             ))
         }
         store.books = syntheticBooks
@@ -255,7 +272,7 @@ final class ShioriTests: XCTestCase {
 
         // Simulate 20 rapid page turns + Discover & Series/Author O(1) lookups (< 100ms total)
         let t0 = CFAbsoluteTimeGetCurrent()
-        for page in 6..<26 {
+        for page in 6 ..< 26 {
             store.updateReadingProgress(bookId: "perf-0", currentPage: page, totalPages: 180, recordHistory: true)
             XCTAssertEqual(store.discoverAuthorGroups.count, 250)
             XCTAssertEqual(store.discoverTitleGroups.count, 500)

@@ -14,10 +14,10 @@ struct AuthorsDirectoryView: View {
         var title: LocalizedStringKey { LocalizedStringKey(rawValue) }
         var icon: String {
             switch self {
-            case .bookCountDescending: return "number"
-            case .nameAscending: return "textformat"
-            case .recentlyRead: return "clock"
-            case .random: return "shuffle"
+                case .bookCountDescending: "number"
+                case .nameAscending: "textformat"
+                case .recentlyRead: "clock"
+                case .random: "shuffle"
             }
         }
     }
@@ -29,7 +29,7 @@ struct AuthorsDirectoryView: View {
     @State private var isSearchRevealed = false
     @FocusState private var isSearchFocused: Bool
     @State private var sortOrder: AuthorSortOrder = .bookCountDescending
-    @State private var randomSeed: UInt64 = UInt64(Date().timeIntervalSince1970)
+    @State private var randomSeed: UInt64 = .init(Date().timeIntervalSince1970)
     @State private var availableWidth: CGFloat = 0
 
     private var authorColumnCount: Int {
@@ -47,35 +47,35 @@ struct AuthorsDirectoryView: View {
     private var filteredAuthors: [MangaSeriesGroup] {
         let unknownAuthor = ShioriL10n.text("作者不明")
         var list = catalog.allAuthorGroups
-        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if q.isEmpty && sortOrder == .bookCountDescending {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty && sortOrder == .bookCountDescending {
             return list
         }
-        if !q.isEmpty {
-            list = list.filter { $0.name.localizedCaseInsensitiveContains(q) }
+        if !query.isEmpty {
+            list = list.filter { $0.name.localizedCaseInsensitiveContains(query) }
         }
 
         let unknown = list.filter { $0.name == unknownAuthor }
         var known = list.filter { $0.name != unknownAuthor }
 
         switch sortOrder {
-        case .bookCountDescending:
-            known.sort { lhs, rhs in
-                if lhs.books.count != rhs.books.count { return lhs.books.count > rhs.books.count }
-                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-            }
-        case .nameAscending:
-            known.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        case .recentlyRead:
-            known.sort { lhs, rhs in
-                let lDate = lhs.books.compactMap(\.lastReadDate).max() ?? .distantPast
-                let rDate = rhs.books.compactMap(\.lastReadDate).max() ?? .distantPast
-                if lDate != rDate { return lDate > rDate }
-                if lhs.books.count != rhs.books.count { return lhs.books.count > rhs.books.count }
-                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-            }
-        case .random:
-            known = Self.seededShuffle(known, seed: randomSeed)
+            case .bookCountDescending:
+                known.sort { lhs, rhs in
+                    if lhs.books.count != rhs.books.count { return lhs.books.count > rhs.books.count }
+                    return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+                }
+            case .nameAscending:
+                known.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            case .recentlyRead:
+                known.sort { lhs, rhs in
+                    let lDate = lhs.books.compactMap(\.lastReadDate).max() ?? .distantPast
+                    let rDate = rhs.books.compactMap(\.lastReadDate).max() ?? .distantPast
+                    if lDate != rDate { return lDate > rDate }
+                    if lhs.books.count != rhs.books.count { return lhs.books.count > rhs.books.count }
+                    return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+                }
+            case .random:
+                known = Self.seededShuffle(known, seed: randomSeed)
         }
 
         return known + unknown
@@ -87,10 +87,10 @@ struct AuthorsDirectoryView: View {
         var state = seed == 0 ? 0x9E3779B97F4A7C15 : seed
         func nextRandom() -> UInt64 {
             state &+= 0x9E3779B97F4A7C15
-            var z = state
-            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
-            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
-            return z ^ (z >> 31)
+            var mixed = state
+            mixed = (mixed ^ (mixed >> 30)) &* 0xBF58476D1CE4E5B9
+            mixed = (mixed ^ (mixed >> 27)) &* 0x94D049BB133111EB
+            return mixed ^ (mixed >> 31)
         }
         for i in stride(from: copy.count - 1, through: 1, by: -1) {
             let j = Int(nextRandom() % UInt64(i + 1))
@@ -115,9 +115,9 @@ struct AuthorsDirectoryView: View {
         var seen = Set<String>()
         var names: [String] = []
         for book in source {
-            let s = book.displaySeriesName
-            if !s.isEmpty && seen.insert(s).inserted {
-                names.append(s)
+            let series = book.displaySeriesName
+            if !series.isEmpty && seen.insert(series).inserted {
+                names.append(series)
                 if names.count >= 3 { break }
             }
         }
@@ -143,7 +143,7 @@ struct AuthorsDirectoryView: View {
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(Color.accentColor.opacity(0.22), lineWidth: 0.75)
+                    .stroke(Color.accentColor.opacity(0.22), lineWidth: 0.75),
             )
             .frame(width: 40, height: 57)
         }
@@ -167,7 +167,7 @@ struct AuthorsDirectoryView: View {
                                 withAnimation(.snappy(duration: 0.22)) {
                                     isSearchRevealed = false
                                 }
-                            }
+                            },
                         )
                         .padding(.bottom, 4)
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -202,7 +202,7 @@ struct AuthorsDirectoryView: View {
             .shioriPullToRevealSearch(
                 isRevealed: $isSearchRevealed,
                 isFocused: isSearchFocused,
-                searchText: searchText
+                searchText: searchText,
             )
         }
         .navigationTitle("著者")
@@ -230,7 +230,7 @@ struct AuthorsDirectoryView: View {
                         Divider()
                         Button {
                             withAnimation(.easeInOut(duration: 0.2)) {
-                                randomSeed = UInt64.random(in: 1...UInt64.max)
+                                randomSeed = UInt64.random(in: 1 ... UInt64.max)
                             }
                         } label: {
                             Label("シャッフル", systemImage: "shuffle")
@@ -245,7 +245,7 @@ struct AuthorsDirectoryView: View {
         }
         .onChange(of: sortOrder) { _, newValue in
             if newValue == .random {
-                randomSeed = UInt64.random(in: 1...UInt64.max)
+                randomSeed = UInt64.random(in: 1 ... UInt64.max)
             }
         }
         .shioriScreenStyle(appearance)

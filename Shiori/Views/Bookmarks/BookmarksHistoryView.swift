@@ -23,7 +23,7 @@ struct BookmarksHistoryView: View {
     }
 
     @State private var segment: Segment = .bookmarks
-    @State private var colorFilter: BookmarkRibbonColor? = nil
+    @State private var colorFilter: BookmarkRibbonColor?
 
     private var appearance: ShelfAppearance {
         settingsStore.shelfAppearance
@@ -34,11 +34,11 @@ struct BookmarksHistoryView: View {
     }
 
     private static let relativeDateFormatter: RelativeDateTimeFormatter = {
-        let f = RelativeDateTimeFormatter()
-        f.locale = Locale.autoupdatingCurrent
-        f.dateTimeStyle = .named
-        f.unitsStyle = .short
-        return f
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = Locale.autoupdatingCurrent
+        formatter.dateTimeStyle = .named
+        formatter.unitsStyle = .short
+        return formatter
     }()
 
     private func formattedRelativeDate(_ date: Date) -> String {
@@ -141,7 +141,7 @@ struct BookmarksHistoryView: View {
                                 // Left: page thumbnail (or cover fallback) — larger on iPad for readability
                                 BookmarkPageThumbView(
                                     book: libraryStore.book(id: mark.bookId),
-                                    pageIndex: mark.pageIndex
+                                    pageIndex: mark.pageIndex,
                                 )
                                 .frame(width: isRegularWidth ? 52 : 40, height: isRegularWidth ? 74 : 56)
                                 .shioriReaderZoomSource(id: sourceID)
@@ -211,64 +211,63 @@ struct BookmarksHistoryView: View {
 
     // MARK: - Reading History
 
+    @ViewBuilder
     private var historyContent: some View {
-        Group {
-            if readingStore.history.isEmpty {
-                ContentUnavailableView("履歴なし", systemImage: "clock.arrow.circlepath")
-            } else {
-                List {
-                    ForEach(groupedHistory, id: \.0) { sectionTitle, entries in
-                        Section(sectionTitle) {
-                            ForEach(entries) { entry in
-                                let sourceID = "history-\(entry.id)"
-                                Button {
-                                    if let book = libraryStore.book(id: entry.bookId) {
-                                        readerTransition?.markSource(sourceID)
-                                        onOpenBook(book, entry.pageIndex)
-                                    }
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        if let book = libraryStore.book(id: entry.bookId) {
-                                            BookStateReader(book: book) { reading, download in
-                                                BookCoverView(
-                                                    book: book,
-                                                    readingState: reading,
-                                                    downloadProgress: download
-                                                )
-                                            }
-                                            .frame(width: isRegularWidth ? 52 : 40)
-                                            .shioriReaderZoomSource(id: sourceID)
-                                        }
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(MangaItem.stripPublisherSuffixes(from: entry.bookTitle))
-                                                .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(.primary)
-                                                .lineLimit(2)
-                                            HStack {
-                                                let secondaryInk = ShioriPalette(appearance: appearance).secondaryText
-                                                Text("P.\(entry.pageIndex + 1) / \(max(entry.totalPages, 1))")
-                                                    .font(.caption.monospacedDigit())
-                                                    .foregroundStyle(secondaryInk)
-                                                Spacer()
-                                                Text(formattedRelativeDate(entry.readAt))
-                                                    .font(.caption2)
-                                                    .foregroundStyle(secondaryInk)
-                                            }
-                                        }
-                                    }
-                                    .padding(.vertical, 2)
-                                    .contentShape(Rectangle())
+        if readingStore.history.isEmpty {
+            ContentUnavailableView("履歴なし", systemImage: "clock.arrow.circlepath")
+        } else {
+            List {
+                ForEach(groupedHistory, id: \.0) { sectionTitle, entries in
+                    Section(sectionTitle) {
+                        ForEach(entries) { entry in
+                            let sourceID = "history-\(entry.id)"
+                            Button {
+                                if let book = libraryStore.book(id: entry.bookId) {
+                                    readerTransition?.markSource(sourceID)
+                                    onOpenBook(book, entry.pageIndex)
                                 }
-                                .buttonStyle(.plain)
-                                .shioriCardRow(appearance)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    if let book = libraryStore.book(id: entry.bookId) {
+                                        BookStateReader(book: book) { reading, download in
+                                            BookCoverView(
+                                                book: book,
+                                                readingState: reading,
+                                                downloadProgress: download,
+                                            )
+                                        }
+                                        .frame(width: isRegularWidth ? 52 : 40)
+                                        .shioriReaderZoomSource(id: sourceID)
+                                    }
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(MangaItem.stripPublisherSuffixes(from: entry.bookTitle))
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(2)
+                                        HStack {
+                                            let secondaryInk = ShioriPalette(appearance: appearance).secondaryText
+                                            Text("P.\(entry.pageIndex + 1) / \(max(entry.totalPages, 1))")
+                                                .font(.caption.monospacedDigit())
+                                                .foregroundStyle(secondaryInk)
+                                            Spacer()
+                                            Text(formattedRelativeDate(entry.readAt))
+                                                .font(.caption2)
+                                                .foregroundStyle(secondaryInk)
+                                        }
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .shioriCardRow(appearance)
                         }
                     }
                 }
-                .listStyle(.insetGrouped)
-                .contentMargins(.top, 4, for: .scrollContent)
-                .shioriReadableScrollWidth(maxWidth: ShioriLayout.readableMaxWidth)
             }
+            .listStyle(.insetGrouped)
+            .contentMargins(.top, 4, for: .scrollContent)
+            .shioriReadableScrollWidth(maxWidth: ShioriLayout.readableMaxWidth)
         }
     }
 

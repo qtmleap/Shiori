@@ -31,7 +31,7 @@ extension BookshelfView {
                         set: { newVal in
                             settingsStore.shelfLayout = newVal
                             libraryStore.saveSettings()
-                        }
+                        },
                     )) {
                         ForEach(ShelfLayout.allCases) { layout in
                             Label(layout.label, systemImage: layout.icon).tag(layout)
@@ -46,7 +46,7 @@ extension BookshelfView {
                             selectedGrouping = newVal
                             settingsStore.stackSeriesOnShelf = (newVal == .series)
                             libraryStore.saveSettings()
-                        }
+                        },
                     )) {
                         ForEach(ShelfGrouping.allCases) { grouping in
                             Label(grouping.label, systemImage: grouping.icon).tag(grouping)
@@ -62,7 +62,7 @@ extension BookshelfView {
                         set: { newVal in
                             settingsStore.shelfAppearance = newVal
                             libraryStore.saveSettings()
-                        }
+                        },
                     )) {
                         ForEach(ShelfAppearance.allCases) { appearance in
                             Label(appearance.label, systemImage: appearance.icon).tag(appearance)
@@ -116,21 +116,21 @@ extension BookshelfView {
 
     func filterIcon(_ filter: ShelfFilter) -> String {
         switch filter {
-        case .all: return "tray.full"
-        case .unread: return "circle.dotted"
-        case .reading: return "book.pages"
-        case .completed: return "checkmark.circle"
-        case .favorites: return "heart"
-        case .downloaded: return "arrow.down.circle"
+            case .all: "tray.full"
+            case .unread: "circle.dotted"
+            case .reading: "book.pages"
+            case .completed: "checkmark.circle"
+            case .favorites: "heart"
+            case .downloaded: "arrow.down.circle"
         }
     }
 
     func sortIcon(_ order: ShelfSortOrder) -> String {
         switch order {
-        case .recentlyRead, .dateAddedNewest, .titleDescending, .yearNewest:
-            return "arrow.down"
-        case .titleAscending, .authorAscending, .yearOldest:
-            return "arrow.up"
+            case .recentlyRead, .dateAddedNewest, .titleDescending, .yearNewest:
+                "arrow.down"
+            case .titleAscending, .authorAscending, .yearOldest:
+                "arrow.up"
         }
     }
 }

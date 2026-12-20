@@ -1,6 +1,6 @@
 import Foundation
-import UIKit
 import os
+import UIKit
 import ZIPFoundation
 
 extension EPUBDocument {
@@ -27,15 +27,29 @@ extension EPUBDocument {
             coverPageIndex: coverPageIndex,
             pages: pages.map { page in
                 switch page.content {
-                case .image(let path):
-                    return .init(imagePath: path, textTitle: nil, textBody: nil, isText: false, href: page.sourceHref, hint: page.spreadHint)
-                case .text(let title, let body):
-                    return .init(imagePath: nil, textTitle: title, textBody: body, isText: true, href: page.sourceHref, hint: page.spreadHint)
+                    case let .image(path):
+                        .init(
+                            imagePath: path,
+                            textTitle: nil,
+                            textBody: nil,
+                            isText: false,
+                            href: page.sourceHref,
+                            hint: page.spreadHint,
+                        )
+                    case let .text(title, body):
+                        .init(
+                            imagePath: nil,
+                            textTitle: title,
+                            textBody: body,
+                            isText: true,
+                            href: page.sourceHref,
+                            hint: page.spreadHint,
+                        )
                 }
             },
             toc: toc.map { .init(title: $0.title, pageIndex: $0.pageIndex) },
             widePageIndices: wide.isComplete ? wide.indices.sorted() : nil,
-            aspectRatios: ratios
+            aspectRatios: ratios,
         )
     }
 
@@ -49,7 +63,7 @@ extension EPUBDocument {
         url: URL,
         archive: Archive,
         entryLookup: [String: Entry],
-        fingerprint: EPUBFileFingerprint
+        fingerprint: EPUBFileFingerprint,
     ) -> EPUBDocument {
         let pages = record.pages.enumerated().map { index, item -> EPUBPage in
             let content: EPUBPageContent = item.isText
@@ -63,7 +77,7 @@ extension EPUBDocument {
             language: record.language,
             pageProgressionDirection: record.direction.flatMap(ReadingDirection.init(rawValue:)),
             isFixedLayout: record.isFixedLayout,
-            coverImagePath: record.coverImagePath
+            coverImagePath: record.coverImagePath,
         )
         var aspects: [Int: CGFloat] = [:]
         for (index, value) in (record.aspectRatios ?? []).enumerated() where value > 0 {
@@ -79,7 +93,7 @@ extension EPUBDocument {
             coverPageIndex: record.coverPageIndex,
             fingerprint: fingerprint,
             wideIndices: record.widePageIndices.map(Set.init),
-            aspectRatios: aspects
+            aspectRatios: aspects,
         )
     }
 }

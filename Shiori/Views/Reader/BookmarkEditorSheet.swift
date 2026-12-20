@@ -70,7 +70,7 @@ struct BookmarkEditorSheet: View {
 
                 Section("メモ") {
                     TextField("任意", text: $note, axis: .vertical)
-                        .lineLimit(3...6)
+                        .lineLimit(3 ... 6)
                         .shioriCardRow(appearance)
                 }
 
@@ -98,7 +98,7 @@ struct BookmarkEditorSheet: View {
                             totalPages: totalPages,
                             chapterTitle: chapterTitle,
                             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
-                            ribbonColor: ribbonColor
+                            ribbonColor: ribbonColor,
                         )
                         dismiss()
                     }

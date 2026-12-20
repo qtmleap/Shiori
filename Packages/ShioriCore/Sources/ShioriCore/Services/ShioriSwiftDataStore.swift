@@ -14,15 +14,15 @@ public final class ShioriSwiftDataStore {
     private let context: ModelContext
 
     public init(inMemory: Bool = false) throws {
-        self.container = try ShioriPersistenceSchema.makeContainer(inMemory: inMemory)
-        self.context = ModelContext(container)
-        self.context.autosaveEnabled = false
+        container = try ShioriPersistenceSchema.makeContainer(inMemory: inMemory)
+        context = ModelContext(container)
+        context.autosaveEnabled = false
     }
 
     public init(container: ModelContainer) {
         self.container = container
-        self.context = ModelContext(container)
-        self.context.autosaveEnabled = false
+        context = ModelContext(container)
+        context.autosaveEnabled = false
     }
 
     // MARK: - Books
@@ -144,14 +144,14 @@ public final class ShioriSwiftDataStore {
     public func fetchCachedJellyfinFolder(serverId: String, parentId: String) -> [JellyfinBaseItem] {
         let descriptor = FetchDescriptor<CachedJellyfinFolderEntity>(
             predicate: #Predicate { $0.serverId == serverId && $0.parentId == parentId },
-            sortBy: [SortDescriptor(\.sortIndex)]
+            sortBy: [SortDescriptor(\.sortIndex)],
         )
         return ((try? context.fetch(descriptor)) ?? []).map { $0.toJellyfinItem() }
     }
 
     public func saveJellyfinFolder(serverId: String, parentId: String, items: [JellyfinBaseItem]) {
         let descriptor = FetchDescriptor<CachedJellyfinFolderEntity>(
-            predicate: #Predicate { $0.serverId == serverId && $0.parentId == parentId }
+            predicate: #Predicate { $0.serverId == serverId && $0.parentId == parentId },
         )
         for existing in (try? context.fetch(descriptor)) ?? [] {
             context.delete(existing)
@@ -166,7 +166,7 @@ public final class ShioriSwiftDataStore {
         let entities: [CachedJellyfinFolderEntity]
         if let serverId {
             let descriptor = FetchDescriptor<CachedJellyfinFolderEntity>(
-                predicate: #Predicate { $0.serverId == serverId }
+                predicate: #Predicate { $0.serverId == serverId },
             )
             entities = (try? context.fetch(descriptor)) ?? []
         } else {

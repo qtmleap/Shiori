@@ -2,7 +2,6 @@ import ShioriCore
 import SwiftUI
 
 extension SettingsView {
-    @ViewBuilder
     var jellyfinSection: some View {
         Section {
             if jellyfinClient.session != nil {
@@ -101,7 +100,7 @@ extension SettingsView {
                 set: { newMode in
                     settingsStore.settings.interactionMode = newMode
                     settingsStore.settings.transitionStyle = newMode.recommendedTransition
-                }
+                },
             )) {
                 ForEach(ReaderInteractionMode.allCases) { mode in
                     Text(mode.label).tag(mode)
@@ -150,7 +149,6 @@ extension SettingsView {
         }
     }
 
-    @ViewBuilder
     var privacySection: some View {
         Section {
             Toggle(
@@ -163,12 +161,12 @@ extension SettingsView {
                                 showToast(error, isError: true)
                             }
                         }
-                    }
-                )
+                    },
+                ),
             ) {
                 settingsLabel(
                     "\(lockManager.biometricTypeName) でロック解除",
-                    systemImage: lockManager.biometricIconName
+                    systemImage: lockManager.biometricIconName,
                 )
             }
             .disabled(lockManager.isAuthenticating)
@@ -179,5 +177,4 @@ extension SettingsView {
             Text("バックグラウンド移行時にアプリをロックし、再開時に\(lockManager.biometricTypeName)で認証します。")
         }
     }
-
 }

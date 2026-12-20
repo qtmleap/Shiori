@@ -12,19 +12,19 @@ public enum JellyfinError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidURL:
-            return ShioriL10n.text("サーバーURLの形式が正しくありません（例: http://192.168.1.10:8096）。")
-        case .notAuthenticated:
-            return ShioriL10n.text("Jellyfin サーバーにログインしていません。")
-        case .httpError(let code, let message):
-            if let message, !message.isEmpty {
-                return ShioriL10n.text("サーバーエラー (\(code)): \(message)")
-            }
-            return ShioriL10n.text("サーバーとの通信に失敗しました (HTTP \(code))。")
-        case .quickConnectDisabled:
-            return ShioriL10n.text("このサーバーではクイックコネクトが無効になっています。管理画面で有効にするか、ユーザー名・パスワードでログインしてください。")
-        case .decodingFailed:
-            return ShioriL10n.text("サーバー応答の解析に失敗しました。")
+            case .invalidURL:
+                return ShioriL10n.text("サーバーURLの形式が正しくありません（例: http://192.168.1.10:8096）。")
+            case .notAuthenticated:
+                return ShioriL10n.text("Jellyfin サーバーにログインしていません。")
+            case let .httpError(code, message):
+                if let message, !message.isEmpty {
+                    return ShioriL10n.text("サーバーエラー (\(code)): \(message)")
+                }
+                return ShioriL10n.text("サーバーとの通信に失敗しました (HTTP \(code))。")
+            case .quickConnectDisabled:
+                return ShioriL10n.text("このサーバーではクイックコネクトが無効になっています。管理画面で有効にするか、ユーザー名・パスワードでログインしてください。")
+            case .decodingFailed:
+                return ShioriL10n.text("サーバー応答の解析に失敗しました。")
         }
     }
 }
@@ -83,11 +83,11 @@ public final class JellyfinClient {
 
     public init() {
         if let saved = UserDefaults.standard.string(forKey: Self.deviceIdStorageKey) {
-            self.deviceId = saved
+            deviceId = saved
         } else {
             let created = UUID().uuidString
             UserDefaults.standard.set(created, forKey: Self.deviceIdStorageKey)
-            self.deviceId = created
+            deviceId = created
         }
         restoreSession()
     }
@@ -96,17 +96,18 @@ public final class JellyfinClient {
         guard let data = UserDefaults.standard.data(forKey: Self.sessionStorageKey),
               let savedSession = try? JSONDecoder().decode(JellyfinServerSession.self, from: data),
               let token = KeychainStore.load(forKey: Self.tokenKeychainKey),
-              !token.isEmpty else {
+              !token.isEmpty
+        else {
             return
         }
-        self.session = savedSession
-        self.accessToken = token
+        session = savedSession
+        accessToken = token
     }
 
     public func saveSession(_ newSession: JellyfinServerSession, token: String) {
         apiClientCache.removeAll()
-        self.session = newSession
-        self.accessToken = token
+        session = newSession
+        accessToken = token
         if let encoded = try? JSONEncoder().encode(newSession) {
             UserDefaults.standard.set(encoded, forKey: Self.sessionStorageKey)
         }
@@ -119,8 +120,8 @@ public final class JellyfinClient {
         pendingProgress.removeAll()
         progressFlushTasks.values.forEach { $0.cancel() }
         progressFlushTasks.removeAll()
-        self.session = nil
-        self.accessToken = nil
+        session = nil
+        accessToken = nil
         UserDefaults.standard.removeObject(forKey: Self.sessionStorageKey)
         KeychainStore.delete(forKey: Self.tokenKeychainKey)
     }
@@ -178,8 +179,8 @@ public final class JellyfinClient {
     func mapError(_ error: Error) -> Error {
         if let apiError = error as? APIError {
             switch apiError {
-            case .unacceptableStatusCode(let code):
-                return JellyfinError.httpError(statusCode: code, message: nil)
+                case let .unacceptableStatusCode(code):
+                    return JellyfinError.httpError(statusCode: code, message: nil)
             }
         }
         return error

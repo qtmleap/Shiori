@@ -43,7 +43,7 @@ struct ReaderSettingsSheet: View {
         initialSingleCover: Bool,
         initialSpreadShift: Bool,
         onLiveColorAdjustmentChanged: ((ColorAdjustment) -> Void)? = nil,
-        onCommitted: @escaping (ReaderSettingsCommit) -> Void
+        onCommitted: @escaping (ReaderSettingsCommit) -> Void,
     ) {
         self.bookId = bookId
         self.onLiveColorAdjustmentChanged = onLiveColorAdjustmentChanged
@@ -97,7 +97,7 @@ struct ReaderSettingsSheet: View {
                 bookId: bookId,
                 direction: bookDirection,
                 singleCover: singleCover,
-                spreadShift: spreadShift
+                spreadShift: spreadShift,
             )
             committedDirection = bookDirection
             committedSingleCover = singleCover
@@ -109,8 +109,8 @@ struct ReaderSettingsSheet: View {
                 settings: draft,
                 direction: bookDirection,
                 singleCover: singleCover,
-                spreadShift: spreadShift
-            )
+                spreadShift: spreadShift,
+            ),
         )
     }
 
@@ -125,7 +125,7 @@ struct ReaderSettingsSheet: View {
                             set: { newMode in
                                 draft.interactionMode = newMode
                                 draft.transitionStyle = newMode.recommendedTransition
-                            }
+                            },
                         )) {
                             ForEach(ReaderInteractionMode.allCases) { mode in
                                 Text(mode.label).tag(mode)
@@ -180,7 +180,7 @@ struct ReaderSettingsSheet: View {
                                             selected
                                                 ? Color.accentColor
                                                 : Color.secondary.opacity(0.15),
-                                            in: Capsule()
+                                            in: Capsule(),
                                         )
                                         .foregroundStyle(selected ? .white : .primary)
                                 }
@@ -226,7 +226,7 @@ struct ReaderSettingsSheet: View {
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
                         }
-                        Slider(value: $draft.loupeMagnification, in: 1.6...4.0, step: 0.2, onEditingChanged: sliderEditing)
+                        Slider(value: $draft.loupeMagnification, in: 1.6 ... 4.0, step: 0.2, onEditingChanged: sliderEditing)
                     }
                     .shioriCardRow(appearance)
 
@@ -248,7 +248,7 @@ struct ReaderSettingsSheet: View {
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
-                        Slider(value: $draft.colorAdjustment.brightness, in: -0.35...0.35, onEditingChanged: sliderEditing)
+                        Slider(value: $draft.colorAdjustment.brightness, in: -0.35 ... 0.35, onEditingChanged: sliderEditing)
                     }
                     .shioriCardRow(appearance)
 
@@ -260,7 +260,7 @@ struct ReaderSettingsSheet: View {
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
-                        Slider(value: $draft.colorAdjustment.contrast, in: 0.7...1.6, onEditingChanged: sliderEditing)
+                        Slider(value: $draft.colorAdjustment.contrast, in: 0.7 ... 1.6, onEditingChanged: sliderEditing)
                     }
                     .shioriCardRow(appearance)
 
@@ -272,7 +272,7 @@ struct ReaderSettingsSheet: View {
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
-                        Slider(value: $draft.colorAdjustment.warmth, in: 0.0...0.7, onEditingChanged: sliderEditing)
+                        Slider(value: $draft.colorAdjustment.warmth, in: 0.0 ... 0.7, onEditingChanged: sliderEditing)
                     }
                     .shioriCardRow(appearance)
 
@@ -324,45 +324,45 @@ private struct TapZoneMiniDiagram: View {
 
     var body: some View {
         GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
+            let width = geo.size.width
+            let height = geo.size.height
             ZStack {
                 switch mode {
-                case .kindle:
-                    VStack(spacing: 2) {
-                        zoneBox("メニュー", tint: .secondary.opacity(0.18), textColor: .secondary)
-                            .frame(height: h * 0.34)
-                        HStack(spacing: 2) {
-                            if direction == .rtl {
-                                zoneBox("次へ", tint: Color.accentColor.opacity(0.22), textColor: Color.accentColor)
-                                    .frame(width: w * 0.72)
-                                zoneBox("前へ", tint: .secondary.opacity(0.12), textColor: .secondary)
-                            } else {
-                                zoneBox("前へ", tint: .secondary.opacity(0.12), textColor: .secondary)
-                                    .frame(width: w * 0.28)
-                                zoneBox("次へ", tint: Color.accentColor.opacity(0.22), textColor: Color.accentColor)
+                    case .kindle:
+                        VStack(spacing: 2) {
+                            zoneBox("メニュー", tint: .secondary.opacity(0.18), textColor: .secondary)
+                                .frame(height: height * 0.34)
+                            HStack(spacing: 2) {
+                                if direction == .rtl {
+                                    zoneBox("次へ", tint: Color.accentColor.opacity(0.22), textColor: Color.accentColor)
+                                        .frame(width: width * 0.72)
+                                    zoneBox("前へ", tint: .secondary.opacity(0.12), textColor: .secondary)
+                                } else {
+                                    zoneBox("前へ", tint: .secondary.opacity(0.12), textColor: .secondary)
+                                        .frame(width: width * 0.28)
+                                    zoneBox("次へ", tint: Color.accentColor.opacity(0.22), textColor: Color.accentColor)
+                                }
                             }
                         }
-                    }
-                case .iBunkoS, .books:
-                    let edgeRatio: CGFloat = mode == .books ? 0.22 : 0.28
-                    HStack(spacing: 2) {
-                        zoneBox(
-                            direction == .rtl ? "次へ" : "前へ",
-                            tint: direction == .rtl ? Color.accentColor.opacity(0.22) : .secondary.opacity(0.12),
-                            textColor: direction == .rtl ? Color.accentColor : .secondary
-                        )
-                        .frame(width: w * edgeRatio)
+                    case .iBunkoS, .books:
+                        let edgeRatio: CGFloat = mode == .books ? 0.22 : 0.28
+                        HStack(spacing: 2) {
+                            zoneBox(
+                                direction == .rtl ? "次へ" : "前へ",
+                                tint: direction == .rtl ? Color.accentColor.opacity(0.22) : .secondary.opacity(0.12),
+                                textColor: direction == .rtl ? Color.accentColor : .secondary,
+                            )
+                            .frame(width: width * edgeRatio)
 
-                        zoneBox("メニュー", tint: .secondary.opacity(0.18), textColor: .secondary)
+                            zoneBox("メニュー", tint: .secondary.opacity(0.18), textColor: .secondary)
 
-                        zoneBox(
-                            direction == .rtl ? "前へ" : "次へ",
-                            tint: direction == .ltr ? Color.accentColor.opacity(0.22) : .secondary.opacity(0.12),
-                            textColor: direction == .ltr ? Color.accentColor : .secondary
-                        )
-                        .frame(width: w * edgeRatio)
-                    }
+                            zoneBox(
+                                direction == .rtl ? "前へ" : "次へ",
+                                tint: direction == .ltr ? Color.accentColor.opacity(0.22) : .secondary.opacity(0.12),
+                                textColor: direction == .ltr ? Color.accentColor : .secondary,
+                            )
+                            .frame(width: width * edgeRatio)
+                        }
                 }
             }
         }

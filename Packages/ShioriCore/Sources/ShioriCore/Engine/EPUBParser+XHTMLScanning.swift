@@ -2,38 +2,38 @@ import Foundation
 import SwiftSoup
 
 extension EPUBParser {
-    private static let fastImgSrcRegex = try! NSRegularExpression(
+    private static let fastImgSrcRegex = NSRegularExpression.literal(
         pattern: #"<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']"#,
-        options: [.caseInsensitive]
+        options: [.caseInsensitive],
     )
-    private static let fastSvgImageHrefRegex = try! NSRegularExpression(
+    private static let fastSvgImageHrefRegex = NSRegularExpression.literal(
         pattern: #"<image\b[^>]*?\b(?:xlink:)?href\s*=\s*["']([^"']+)["']"#,
-        options: [.caseInsensitive]
+        options: [.caseInsensitive],
     )
-    private static let fastViewportRegex = try! NSRegularExpression(
+    private static let fastViewportRegex = NSRegularExpression.literal(
         pattern: #"<meta\b[^>]*?\bname\s*=\s*["']viewport["'][^>]*?\bcontent\s*=\s*["']([^"']+)["']"#,
-        options: [.caseInsensitive]
+        options: [.caseInsensitive],
     )
-    private static let viewportWidthRegex = try! NSRegularExpression(
+    private static let viewportWidthRegex = NSRegularExpression.literal(
         pattern: #"width\s*=\s*(\d+(?:\.\d+)?)"#,
-        options: [.caseInsensitive]
+        options: [.caseInsensitive],
     )
-    private static let viewportHeightRegex = try! NSRegularExpression(
+    private static let viewportHeightRegex = NSRegularExpression.literal(
         pattern: #"height\s*=\s*(\d+(?:\.\d+)?)"#,
-        options: [.caseInsensitive]
+        options: [.caseInsensitive],
     )
 
     static func fastExtractImageSources(from html: String) -> [String] {
         let range = NSRange(html.startIndex..., in: html)
         var sources: [String] = []
         for match in fastImgSrcRegex.matches(in: html, options: [], range: range) where match.numberOfRanges > 1 {
-            if let r = Range(match.range(at: 1), in: html) {
-                sources.append(String(html[r]))
+            if let range = Range(match.range(at: 1), in: html) {
+                sources.append(String(html[range]))
             }
         }
         for match in fastSvgImageHrefRegex.matches(in: html, options: [], range: range) where match.numberOfRanges > 1 {
-            if let r = Range(match.range(at: 1), in: html) {
-                sources.append(String(html[r]))
+            if let range = Range(match.range(at: 1), in: html) {
+                sources.append(String(html[range]))
             }
         }
         return sources
@@ -43,7 +43,8 @@ extension EPUBParser {
         let range = NSRange(html.startIndex..., in: html)
         guard let vpMatch = fastViewportRegex.firstMatch(in: html, options: [], range: range),
               vpMatch.numberOfRanges > 1,
-              let contentRange = Range(vpMatch.range(at: 1), in: html) else {
+              let contentRange = Range(vpMatch.range(at: 1), in: html)
+        else {
             return false
         }
         let content = String(html[contentRange])
@@ -52,12 +53,13 @@ extension EPUBParser {
               let hMatch = viewportHeightRegex.firstMatch(in: content, options: [], range: cRange),
               let wRange = Range(wMatch.range(at: 1), in: content),
               let hRange = Range(hMatch.range(at: 1), in: content),
-              let w = Double(content[wRange]),
-              let h = Double(content[hRange]),
-              h > 0 else {
+              let width = Double(content[wRange]),
+              let height = Double(content[hRange]),
+              height > 0
+        else {
             return false
         }
-        return w > h * 1.18
+        return width > height * 1.18
     }
 
     static func extractImageSources(from doc: Document) -> [String] {

@@ -32,65 +32,64 @@ public struct BookDerived: Hashable, Sendable {
 
     public init(book: MangaItem) {
         let title = MangaItem.stripPublisherSuffixes(from: book.title)
-        let series: String
-        if let raw = book.seriesName?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
-            series = MangaItem.inferSeriesName(from: raw)
+        let series: String = if let raw = book.seriesName?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            MangaItem.inferSeriesName(from: raw)
         } else {
-            series = MangaItem.inferSeriesName(from: book.title)
+            MangaItem.inferSeriesName(from: book.title)
         }
         let authors = MangaItem.parseAuthors(from: book.author, bookTitle: book.title)
         let displayAuthor = authors.isEmpty ? nil : authors.joined(separator: ", ")
         let imprint = book.inferredImprint
 
-        self.displayTitle = title
-        self.seriesName = series
+        displayTitle = title
+        seriesName = series
         self.authors = authors
-        self.authorKeys = authors.map(MangaItem.authorGroupingKey(for:))
+        authorKeys = authors.map(MangaItem.authorGroupingKey(for:))
         self.displayAuthor = displayAuthor
         self.imprint = imprint
-        self.imprintKey = imprint?.lowercased()
-        self.genreKeys = book.genres.map { $0.lowercased() }
-        self.titleSortKey = title
-        self.authorSortKey = displayAuthor ?? "ん"
+        imprintKey = imprint?.lowercased()
+        genreKeys = book.genres.map { $0.lowercased() }
+        titleSortKey = title
+        authorSortKey = displayAuthor ?? "ん"
 
         var haystack = book.title.lowercased()
         if let author = book.author { haystack += "\u{1F}" + author.lowercased() }
         if let rawSeries = book.seriesName { haystack += "\u{1F}" + rawSeries.lowercased() }
         for tag in book.tags { haystack += "\u{1F}" + tag.lowercased() }
-        self.searchText = haystack
+        searchText = haystack
     }
 
     public var primaryAuthorKey: String? { authorKeys.first }
 }
 
-public extension MangaItem {
+extension MangaItem {
     /// `true` when every field that influences grouping, sorting, search, display metadata or
     /// `BookDerived` is identical. Reading-state fields (`currentPage`, `totalPages`, `lastReadDate`,
     /// `isCompleted`, `isFavorite`, per-book reader options), shelf membership and local-file fields are ignored.
-    func hasSameCatalogFields(as other: MangaItem) -> Bool {
+    public func hasSameCatalogFields(as other: MangaItem) -> Bool {
         id == other.id &&
-        title == other.title &&
-        seriesName == other.seriesName &&
-        volumeNumber == other.volumeNumber &&
-        author == other.author &&
-        overview == other.overview &&
-        source == other.source &&
-        jellyfinItemId == other.jellyfinItemId &&
-        jellyfinParentId == other.jellyfinParentId &&
-        primaryImageTag == other.primaryImageTag &&
-        serverURL == other.serverURL &&
-        fileExtension == other.fileExtension &&
-        dateAdded == other.dateAdded &&
-        tags == other.tags &&
-        genres == other.genres &&
-        publicationYear == other.publicationYear
+            title == other.title &&
+            seriesName == other.seriesName &&
+            volumeNumber == other.volumeNumber &&
+            author == other.author &&
+            overview == other.overview &&
+            source == other.source &&
+            jellyfinItemId == other.jellyfinItemId &&
+            jellyfinParentId == other.jellyfinParentId &&
+            primaryImageTag == other.primaryImageTag &&
+            serverURL == other.serverURL &&
+            fileExtension == other.fileExtension &&
+            dateAdded == other.dateAdded &&
+            tags == other.tags &&
+            genres == other.genres &&
+            publicationYear == other.publicationYear
     }
 
     /// `true` when the change flips a status that affects filters / recommendations
     /// (unread ⇄ reading, completed, favorite).
-    func hasSameReadingStatus(as other: MangaItem) -> Bool {
+    public func hasSameReadingStatus(as other: MangaItem) -> Bool {
         isUnread == other.isUnread &&
-        isCompleted == other.isCompleted &&
-        isFavorite == other.isFavorite
+            isCompleted == other.isCompleted &&
+            isFavorite == other.isFavorite
     }
 }

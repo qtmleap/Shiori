@@ -14,7 +14,7 @@ public struct JellyfinServerSession: Codable, Equatable, Sendable {
         serverId: String,
         userId: String,
         username: String,
-        deviceId: String
+        deviceId: String,
     ) {
         self.serverURL = serverURL
         self.serverName = serverName
@@ -127,7 +127,7 @@ public struct JellyfinBaseItem: Codable, Identifiable, Hashable, Sendable {
         userData: JellyfinUserData? = nil,
         tags: [String]? = nil,
         genres: [String]? = nil,
-        people: [JellyfinPerson]? = nil
+        people: [JellyfinPerson]? = nil,
     ) {
         self.id = id
         self.name = name
@@ -195,7 +195,7 @@ public struct JellyfinBaseItem: Codable, Identifiable, Hashable, Sendable {
         guard let dateCreated, !dateCreated.isEmpty else { return nil }
         let withFrac = ISO8601DateFormatter()
         withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFrac.date(from: dateCreated) { return d }
+        if let date = withFrac.date(from: dateCreated) { return date }
         let plain = ISO8601DateFormatter()
         plain.formatOptions = [.withInternetDateTime]
         return plain.date(from: dateCreated)
@@ -203,7 +203,7 @@ public struct JellyfinBaseItem: Codable, Identifiable, Hashable, Sendable {
 
     public var primaryAuthor: String? {
         guard let people, !people.isEmpty else { return nil }
-        let authorRoles: Set<String> = ["author", "writer", "artist", "illustrator"]
+        let authorRoles: Set = ["author", "writer", "artist", "illustrator"]
         let roleMatches = people
             .filter { authorRoles.contains(($0.type ?? "").lowercased()) }
             .compactMap(\.name)

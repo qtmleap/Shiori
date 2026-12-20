@@ -12,7 +12,7 @@ struct RootView: View {
     @Namespace private var readerZoomNamespace
     @State private var transitionBox = ReaderTransitionSourceBox()
     @State private var selectedTab: Int = 0
-    @State private var readerLaunch: ReaderLaunchRequest? = nil
+    @State private var readerLaunch: ReaderLaunchRequest?
     @State private var showingFirstLaunchLogin: Bool = false
     @State private var isAppInactive: Bool = false
 
@@ -68,7 +68,7 @@ struct RootView: View {
                     .overlay(
                         Image(systemName: "lock.shield.fill")
                             .font(.system(size: 48))
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Color.accentColor),
                     )
             }
 
@@ -88,7 +88,7 @@ struct RootView: View {
                 },
                 onSkip: {
                     hasCompletedOnboarding = true
-                }
+                },
             )
         }
         .onAppear {
@@ -101,18 +101,18 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .active:
-                isAppInactive = false
-                if lockManager.isLocked {
-                    Task { await lockManager.unlock() }
-                }
-            case .inactive:
-                isAppInactive = true
-            case .background:
-                isAppInactive = true
-                lockManager.lockIfNeeded()
-            @unknown default:
-                break
+                case .active:
+                    isAppInactive = false
+                    if lockManager.isLocked {
+                        Task { await lockManager.unlock() }
+                    }
+                case .inactive:
+                    isAppInactive = true
+                case .background:
+                    isAppInactive = true
+                    lockManager.lockIfNeeded()
+                @unknown default:
+                    break
             }
         }
     }

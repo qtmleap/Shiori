@@ -1,8 +1,7 @@
-import XCTest
 @testable import ShioriCore
+import XCTest
 
 final class ShioriCoreTests: XCTestCase {
-
     func testSampleEPUBGenerationAndSwiftSoupZIPFoundationParsing() throws {
         let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("test_core_sample_\(UUID().uuidString).epub")
@@ -31,7 +30,7 @@ final class ShioriCoreTests: XCTestCase {
             pageCount: 6,
             isDoublePage: true,
             singleCoverPage: true,
-            spreadShift: false
+            spreadShift: false,
         )
         XCTAssertEqual(standard.map(\.pageIndices), [[0], [1, 2], [3, 4], [5]])
 
@@ -43,7 +42,7 @@ final class ShioriCoreTests: XCTestCase {
             pageCount: 6,
             isDoublePage: true,
             singleCoverPage: true,
-            spreadShift: true
+            spreadShift: true,
         )
         XCTAssertEqual(shifted.map(\.pageIndices), [[0, 1], [2, 3], [4, 5]])
 
@@ -52,7 +51,7 @@ final class ShioriCoreTests: XCTestCase {
             isDoublePage: true,
             singleCoverPage: true,
             spreadShift: false,
-            widePageIndices: [3]
+            widePageIndices: [3],
         )
         XCTAssertEqual(withWide.map(\.pageIndices), [[0], [1, 2], [3], [4, 5]])
     }

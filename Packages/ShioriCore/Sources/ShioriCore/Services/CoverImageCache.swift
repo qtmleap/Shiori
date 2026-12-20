@@ -37,7 +37,7 @@ public final class CoverImageCache {
     private init() {
         let diskCache = try? DataCache(name: "jp.qleap.shiori.covers")
         diskCache?.sizeLimit = 150 * 1024 * 1024
-        self.pipeline = ImagePipeline { config in
+        pipeline = ImagePipeline { config in
             config.dataCache = diskCache
             config.imageCache = ImageCache.shared
             // Store only the processed (resized) thumbnails on disk, not the full originals.
@@ -64,8 +64,10 @@ public final class CoverImageCache {
         var safe = String()
         safe.reserveCapacity(key.count)
         for scalar in key.unicodeScalars {
-            let v = scalar.value
-            let isSafe = (v >= 48 && v <= 57) || (v >= 65 && v <= 90) || (v >= 97 && v <= 122) || v == 45 || v == 95
+            let value = scalar.value
+            let isSafe = (value >= 48 && value <= 57) || (value >= 65 && value <= 90) || (value >= 97 && value <= 122) ||
+                value ==
+                45 || value == 95
             safe.unicodeScalars.append(isSafe ? scalar : UnicodeScalar(95)!)
         }
         return URL(string: "shiori-cover://\(safe)")!
@@ -76,7 +78,7 @@ public final class CoverImageCache {
     private func request(forKey key: String, remoteURL: URL? = nil) -> ImageRequest {
         var request = ImageRequest(
             url: remoteURL ?? Self.placeholderURL(forKey: key),
-            processors: [.resize(size: Self.remoteCoverSize)]
+            processors: [.resize(size: Self.remoteCoverSize)],
         )
         request.imageID = "shiori-cover/\(key)"
         return request
@@ -148,7 +150,7 @@ public final class CoverImageCache {
                     pipeline: pipeline,
                     placeholderRequest: placeholderRequest,
                     remoteRequest: remoteRequest,
-                    localFileURL: localFileURL
+                    localFileURL: localFileURL,
                 )
                 self?.finishLoad(forKey: key, token: token)
                 return image
@@ -175,7 +177,12 @@ public final class CoverImageCache {
     /// Back-compat convenience. Prefer `loadCover(bookId:imageTag:localFileURL:remoteURL:)`.
     public func loadCover(for item: MangaItem, jellyfinClient: JellyfinClient, localFileURL: URL?) async -> UIImage? {
         let remoteURL = item.jellyfinItemId.flatMap { jellyfinClient.coverImageURL(itemId: $0, tag: item.primaryImageTag) }
-        return await loadCover(bookId: item.id, imageTag: item.primaryImageTag, localFileURL: localFileURL, remoteURL: remoteURL)
+        return await loadCover(
+            bookId: item.id,
+            imageTag: item.primaryImageTag,
+            localFileURL: localFileURL,
+            remoteURL: remoteURL,
+        )
     }
 
     /// Cancels the shared load once every awaiting caller has been cancelled.
@@ -200,7 +207,7 @@ public final class CoverImageCache {
         pipeline: ImagePipeline,
         placeholderRequest: ImageRequest,
         remoteRequest: ImageRequest?,
-        localFileURL: URL?
+        localFileURL: URL?,
     ) async -> UIImage? {
         // 1. Nuke disk cache.
         if let disk = pipeline.cache.cachedImage(for: placeholderRequest, caches: [.disk])?.image {
@@ -211,7 +218,8 @@ public final class CoverImageCache {
 
         // 2. Local EPUB: down-sampled fast extraction (no document cache pollution, no full-resolution decode).
         if let localFileURL, FileManager.default.fileExists(atPath: localFileURL.path),
-           let extracted = EPUBParser.extractCoverImageFast(from: localFileURL, maxPixelDimension: localCoverMaxPixel) {
+           let extracted = EPUBParser.extractCoverImageFast(from: localFileURL, maxPixelDimension: localCoverMaxPixel)
+        {
             let container = ImageContainer(image: extracted)
             pipeline.cache.storeCachedImage(container, for: placeholderRequest, caches: [.memory])
             if Task.isCancelled { return extracted }

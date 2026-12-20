@@ -58,7 +58,7 @@ struct ReaderView: View {
     // Slider scrubbing: only the preview card changes while dragging; the page jumps once on release.
     @State var isScrubbing: Bool = false
     @State var scrubPreviewPage: Int = 0
-    @State var scrubPreviewThumb: UIImage? = nil
+    @State var scrubPreviewThumb: UIImage?
     @State var scrubTask: Task<Void, Never>?
 
     @State var showingSettingsSheet = false
@@ -70,9 +70,9 @@ struct ReaderView: View {
     var isDoublePageActive: Bool {
         guard settings.layoutMode == .paged else { return false }
         switch settings.spreadMode {
-        case .single: return false
-        case .double: return true
-        case .auto: return containerSize.width > containerSize.height * 1.05
+            case .single: return false
+            case .double: return true
+            case .auto: return containerSize.width > containerSize.height * 1.05
         }
     }
 
@@ -83,8 +83,8 @@ struct ReaderView: View {
     /// O(1) bookmark lookup for the pages on screen (dictionary lookups, no scan).
     var activeBookmark: ShioriBookmark? {
         if let slot = currentSlot {
-            for p in slot.pageIndices {
-                if let mark = readingState.bookmark(forBookId: book.id, pageIndex: p) {
+            for pageIndex in slot.pageIndices {
+                if let mark = readingState.bookmark(forBookId: book.id, pageIndex: pageIndex) {
                     return mark
                 }
             }
@@ -100,7 +100,8 @@ struct ReaderView: View {
             (darkBackground ? Color.black : Color(uiColor: .systemBackground))
                 .ignoresSafeArea()
 
-            // Full-bleed manga canvas outside safe-area GeometryReader so toggling the HUD/status bar never shifts the page frame.
+            // Full-bleed manga canvas outside safe-area GeometryReader so toggling the HUD/status bar never shifts the page
+            // frame.
             if let document {
                 readerCanvas(document: document)
                     .ignoresSafeArea()
@@ -152,7 +153,7 @@ struct ReaderView: View {
                                 thumb: scrubPreviewThumb,
                                 page: scrubPreviewPage,
                                 pageCount: doc.pageCount,
-                                chapter: doc.chapterTitle(forPage: scrubPreviewPage)
+                                chapter: doc.chapterTitle(forPage: scrubPreviewPage),
                             )
                             .padding(.bottom, 136)
                         }
@@ -225,7 +226,7 @@ struct ReaderView: View {
         }
         .sheet(isPresented: Binding(
             get: { showingSettingsSheet && !isRegularWidth },
-            set: { showingSettingsSheet = $0 }
+            set: { showingSettingsSheet = $0 },
         )) {
             readerSettingsContent
                 .presentationDetents([.medium, .large])
@@ -237,7 +238,7 @@ struct ReaderView: View {
                 pageIndex: currentPage,
                 totalPages: document?.pageCount ?? book.totalPages,
                 chapterTitle: document?.chapterTitle(forPage: currentPage),
-                existing: activeBookmark
+                existing: activeBookmark,
             )
             .presentationDetents([.medium, .large])
         }
@@ -248,7 +249,7 @@ struct ReaderView: View {
                     document: document,
                     widePageIndices: widePageIndices,
                     currentPage: currentPage,
-                    direction: direction
+                    direction: direction,
                 ) { targetPage in
                     jumpToPage(targetPage)
                 }

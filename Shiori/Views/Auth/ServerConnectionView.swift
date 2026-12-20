@@ -57,10 +57,10 @@ struct ServerConnectionView: View {
     var canSubmit: Bool {
         guard !isLoading && hasServerURL else { return false }
         switch authMethod {
-        case .quickConnect:
-            return true
-        case .password:
-            return !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            case .quickConnect:
+                return true
+            case .password:
+                return !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }
 
@@ -117,7 +117,7 @@ struct ServerConnectionView: View {
         .presentationBackground(
             palette.isCustomWarmTheme
                 ? AnyShapeStyle(palette.backgroundTop)
-                : AnyShapeStyle(.regularMaterial)
+                : AnyShapeStyle(.regularMaterial),
         )
     }
 }

@@ -3,17 +3,18 @@ import Foundation
 extension DownloadManager {
     // MARK: - Delegate Hops (main actor)
 
-    fileprivate func handleProgress(taskId: Int, fraction: Double) {
+    private func handleProgress(taskId: Int, fraction: Double) {
         guard let bookId = taskToBookId[taskId] else { return }
         let quality = downloadQualityById[bookId] ?? .original
         let displayFraction = quality == .original ? fraction : fraction * 0.85
         progressById[bookId]?.set(.downloading(progress: displayFraction))
     }
 
-    fileprivate func handleFinished(taskId: Int, staged: Result<(url: URL, size: Int64), Error>) {
+    // swiftlint:disable:next cyclomatic_complexity
+    private func handleFinished(taskId: Int, staged: Result<(url: URL, size: Int64), Error>) {
         progressThrottle.clear(taskId: taskId)
         guard let bookId = taskToBookId.removeValue(forKey: taskId) else {
-            if case .success(let file) = staged { try? FileManager.default.removeItem(at: file.url) }
+            if case let .success(file) = staged { try? FileManager.default.removeItem(at: file.url) }
             return
         }
         activeTasks.removeValue(forKey: bookId)
@@ -22,88 +23,94 @@ extension DownloadManager {
         let progress = progressById[bookId]
 
         switch staged {
-        case .success(let file):
-            if quality == .original {
-                refreshActiveDownloadCount()
-                commitDownloadedFile(bookId: bookId, sourceURL: file.url, size: file.size, progress: progress, handler: handler)
-                return
-            }
+            case let .success(file):
+                if quality == .original {
+                    refreshActiveDownloadCount()
+                    commitDownloadedFile(
+                        bookId: bookId,
+                        sourceURL: file.url,
+                        size: file.size,
+                        progress: progress,
+                        handler: handler,
+                    )
+                    return
+                }
 
-            // Re-encode EPUB images off the main thread using Apple's ImageIO media engine,
-            // sizing each page to match this device's native display density.
-            let displayProfile = DeviceDisplayProfile.current()
-            progress?.set(.downloading(progress: 0.85))
-            let throttleKey = -abs(taskId + 1)
-            let compressTask = Task { [weak self] in
-                let compressedURL = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("\(UUID().uuidString)-opt.epub")
-                let outcome: Result<(url: URL, size: Int64), Error> = await Task.detached(priority: .utility) {
-                    do {
-                        let result = try EPUBCompressor.compress(
-                            inputURL: file.url,
-                            outputURL: compressedURL,
-                            quality: quality,
-                            displayProfile: displayProfile,
-                            onProgress: { [weak self] p in
-                                guard let self else { return }
-                                let mapped = 0.85 + min(max(p, 0.0), 1.0) * 0.15
-                                guard self.progressThrottle.shouldEmit(taskId: throttleKey, progress: mapped) else { return }
-                                Task { @MainActor [weak self] in
-                                    self?.progressById[bookId]?.set(.downloading(progress: mapped))
-                                }
+                // Re-encode EPUB images off the main thread using Apple's ImageIO media engine,
+                // sizing each page to match this device's native display density.
+                let displayProfile = DeviceDisplayProfile.current()
+                progress?.set(.downloading(progress: 0.85))
+                let throttleKey = -abs(taskId + 1)
+                let compressTask = Task { [weak self] in
+                    let compressedURL = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("\(UUID().uuidString)-opt.epub")
+                    let outcome: Result<(url: URL, size: Int64), Error> = await Task.detached(priority: .utility) {
+                        do {
+                            let result = try EPUBCompressor.compress(
+                                inputURL: file.url,
+                                outputURL: compressedURL,
+                                quality: quality,
+                                displayProfile: displayProfile,
+                                onProgress: { [weak self] progress in
+                                    guard let self else { return }
+                                    let mapped = 0.85 + min(max(progress, 0.0), 1.0) * 0.15
+                                    guard progressThrottle.shouldEmit(taskId: throttleKey, progress: mapped) else { return }
+                                    Task { @MainActor [weak self] in
+                                        self?.progressById[bookId]?.set(.downloading(progress: mapped))
+                                    }
+                                },
+                            )
+                            // Only keep the compressed file if it is actually smaller than the original.
+                            if result.compressedBytes > 0 && result.compressedBytes < file.size {
+                                try? FileManager.default.removeItem(at: file.url)
+                                return .success((compressedURL, result.compressedBytes))
+                            } else {
+                                try? FileManager.default.removeItem(at: compressedURL)
+                                return .success((file.url, file.size))
                             }
-                        )
-                        // Only keep the compressed file if it is actually smaller than the original.
-                        if result.compressedBytes > 0 && result.compressedBytes < file.size {
+                        } catch is CancellationError {
+                            try? FileManager.default.removeItem(at: compressedURL)
                             try? FileManager.default.removeItem(at: file.url)
-                            return .success((compressedURL, result.compressedBytes))
-                        } else {
+                            return .failure(CancellationError())
+                        } catch {
+                            // Fall back cleanly to the original downloaded EPUB so downloads never fail on odd archives.
                             try? FileManager.default.removeItem(at: compressedURL)
                             return .success((file.url, file.size))
                         }
-                    } catch is CancellationError {
-                        try? FileManager.default.removeItem(at: compressedURL)
-                        try? FileManager.default.removeItem(at: file.url)
-                        return .failure(CancellationError())
-                    } catch {
-                        // Fall back cleanly to the original downloaded EPUB so downloads never fail on odd archives.
-                        try? FileManager.default.removeItem(at: compressedURL)
-                        return .success((file.url, file.size))
+                    }.value
+
+                    guard let self else {
+                        if case let .success(out) = outcome { try? FileManager.default.removeItem(at: out.url) }
+                        return
                     }
-                }.value
+                    progressThrottle.clear(taskId: throttleKey)
+                    activeCompressionTasks.removeValue(forKey: bookId)
+                    refreshActiveDownloadCount()
 
-                guard let self else {
-                    if case .success(let out) = outcome { try? FileManager.default.removeItem(at: out.url) }
-                    return
-                }
-                self.progressThrottle.clear(taskId: throttleKey)
-                self.activeCompressionTasks.removeValue(forKey: bookId)
-                self.refreshActiveDownloadCount()
-
-                switch outcome {
-                case .success(let finalFile):
-                    self.commitDownloadedFile(
-                        bookId: bookId,
-                        sourceURL: finalFile.url,
-                        size: finalFile.size,
-                        progress: progress,
-                        handler: handler
-                    )
-                case .failure(let error):
-                    if error is CancellationError {
-                        progress?.set(.notDownloaded)
-                    } else {
-                        progress?.set(.failed(error.localizedDescription))
-                        handler?(.failure(error))
+                    switch outcome {
+                        case let .success(finalFile):
+                            commitDownloadedFile(
+                                bookId: bookId,
+                                sourceURL: finalFile.url,
+                                size: finalFile.size,
+                                progress: progress,
+                                handler: handler,
+                            )
+                        case let .failure(error):
+                            if error is CancellationError {
+                                progress?.set(.notDownloaded)
+                            } else {
+                                progress?.set(.failed(error.localizedDescription))
+                                handler?(.failure(error))
+                            }
                     }
                 }
-            }
-            activeCompressionTasks[bookId] = compressTask
-            refreshActiveDownloadCount()
-        case .failure(let error):
-            refreshActiveDownloadCount()
-            progress?.set(.failed(error.localizedDescription))
-            handler?(.failure(error))
+                activeCompressionTasks[bookId] = compressTask
+                refreshActiveDownloadCount()
+            case let .failure(error):
+                refreshActiveDownloadCount()
+                progress?.set(.failed(error.localizedDescription))
+                handler?(.failure(error))
         }
     }
 
@@ -112,7 +119,7 @@ extension DownloadManager {
         sourceURL: URL,
         size: Int64,
         progress: BookDownloadProgress?,
-        handler: ((Result<URL, Error>) -> Void)?
+        handler: ((Result<URL, Error>) -> Void)?,
     ) {
         let dest = booksDirectory.appendingPathComponent("\(bookId).epub")
         do {
@@ -140,7 +147,7 @@ extension DownloadManager {
         }
     }
 
-    fileprivate func handleFailure(taskId: Int, error: Error) {
+    private func handleFailure(taskId: Int, error: Error) {
         progressThrottle.clear(taskId: taskId)
         guard let bookId = taskToBookId.removeValue(forKey: taskId) else { return }
         activeTasks.removeValue(forKey: bookId)
@@ -157,12 +164,12 @@ extension DownloadManager {
 }
 
 extension DownloadManager: URLSessionDownloadDelegate {
-    nonisolated public func urlSession(
+    public nonisolated func urlSession(
         _ session: URLSession,
         downloadTask: URLSessionDownloadTask,
         didWriteData bytesWritten: Int64,
         totalBytesWritten: Int64,
-        totalBytesExpectedToWrite: Int64
+        totalBytesExpectedToWrite: Int64,
     ) {
         let taskId = downloadTask.taskIdentifier
         let fraction = totalBytesExpectedToWrite > 0
@@ -174,10 +181,10 @@ extension DownloadManager: URLSessionDownloadDelegate {
         }
     }
 
-    nonisolated public func urlSession(
+    public nonisolated func urlSession(
         _ session: URLSession,
         downloadTask: URLSessionDownloadTask,
-        didFinishDownloadingTo location: URL
+        didFinishDownloadingTo location: URL,
     ) {
         let taskId = downloadTask.taskIdentifier
         // The system deletes `location` when this method returns, so stage it synchronously (off main).
@@ -195,10 +202,10 @@ extension DownloadManager: URLSessionDownloadDelegate {
         }
     }
 
-    nonisolated public func urlSession(
+    public nonisolated func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
-        didCompleteWithError error: Error?
+        didCompleteWithError error: Error?,
     ) {
         guard let error else { return }
         let taskId = task.taskIdentifier

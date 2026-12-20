@@ -10,7 +10,7 @@ public final class BookDownloadProgress: Identifiable {
     public internal(set) var state: DownloadState
 
     public init(bookId: String, state: DownloadState = .notDownloaded) {
-        self.id = bookId
+        id = bookId
         self.state = state
     }
 
@@ -18,9 +18,9 @@ public final class BookDownloadProgress: Identifiable {
 
     public var fraction: Double {
         switch state {
-        case .downloading(let progress): return progress
-        case .downloaded: return 1.0
-        default: return 0.0
+            case let .downloading(progress): progress
+            case .downloaded: 1.0
+            default: 0.0
         }
     }
 

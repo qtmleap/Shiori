@@ -34,7 +34,7 @@ struct ReaderBottomBar: View {
                         systemName: "plus.magnifyingglass",
                         isActive: loupeModeActive,
                         label: "ルーペ",
-                        action: onToggleLoupe
+                        action: onToggleLoupe,
                     )
                 }
 
@@ -89,11 +89,11 @@ struct ReaderBottomBar: View {
                 Slider(
                     value: Binding(
                         get: { Double(displayedPage) },
-                        set: { onScrubChanged(Int($0.rounded())) }
+                        set: { onScrubChanged(Int($0.rounded())) },
                     ),
-                    in: 0...Double(max(pageCount - 1, 1)),
+                    in: 0 ... Double(max(pageCount - 1, 1)),
                     step: 1,
-                    onEditingChanged: onScrubEditing
+                    onEditingChanged: onScrubEditing,
                 )
                 .tint(Color.accentColor)
                 .environment(\.layoutDirection, direction == .rtl ? .rightToLeft : .leftToRight)

@@ -50,10 +50,10 @@ public enum LibrarySyncPlanner {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return true }
         let lower = trimmed.lowercased()
-        let genericBuckets: Set<String> = [
+        let genericBuckets: Set = [
             "books", "book", "manga", "comics", "comic", "media",
             "data", "library", "calibre", "kindle", "ebooks", "ebook", "novels",
-            "kfx", "epub", "cbz", "cbr", "pdf", "zip", "mobi", "azw3"
+            "kfx", "epub", "cbz", "cbr", "pdf", "zip", "mobi", "azw3",
         ]
         if genericBuckets.contains(lower) || lower.hasPrefix("ku_") || lower.hasPrefix("_") {
             return true
@@ -63,7 +63,8 @@ public enum LibrarySyncPlanner {
         }
         // Amazon ASIN folder names like "B08F1R4VWJ"
         if trimmed.count == 10, trimmed.hasPrefix("B0"),
-           trimmed.allSatisfy({ $0.isASCII && ($0.isUppercase || $0.isNumber) }) {
+           trimmed.allSatisfy({ $0.isASCII && ($0.isUppercase || $0.isNumber) })
+        {
             return true
         }
         return false
@@ -102,7 +103,7 @@ public enum LibrarySyncPlanner {
     /// Cleans polluted series / author metadata. Idempotent.
     public static func sanitizeBook(_ book: MangaItem) -> MangaItem {
         var copy = book
-        if let s = copy.seriesName, isIgnoredFolderName(s) {
+        if let folderName = copy.seriesName, isIgnoredFolderName(folderName) {
             copy.seriesName = MangaItem.inferSeriesName(from: copy.title)
         }
         let cleanedAuthors = MangaItem.parseAuthors(from: copy.author, bookTitle: copy.title)
@@ -129,7 +130,7 @@ public enum LibrarySyncPlanner {
             genres: jfItem.genres,
             publicationYear: jfItem.resolvedYear,
             dateCreated: jfItem.parsedDateCreated,
-            remoteCompleted: jfItem.userData?.played ?? false
+            remoteCompleted: jfItem.userData?.played ?? false,
         )
     }
 
@@ -165,7 +166,7 @@ public enum LibrarySyncPlanner {
                     genres: patch.genres,
                     publicationYear: patch.publicationYear,
                     dateCreated: patch.dateCreated,
-                    remoteCompleted: patch.remoteCompleted
+                    remoteCompleted: patch.remoteCompleted,
                 )
                 plan.updates.append((livePatch, BookDerived(book: after)))
             } else {
@@ -191,7 +192,7 @@ public enum LibrarySyncPlanner {
                     dateAdded: jfItem.parsedDateCreated ?? Date(),
                     tags: jfItem.tags ?? [],
                     genres: jfItem.genres ?? [],
-                    publicationYear: jfItem.resolvedYear
+                    publicationYear: jfItem.resolvedYear,
                 )
                 plan.insertions.append((newBook, BookDerived(book: newBook)))
             }

@@ -22,7 +22,7 @@ struct ContinueReadingCard: View {
                     BookCoverView(
                         book: book,
                         readingState: reading,
-                        downloadProgress: download
+                        downloadProgress: download,
                     )
                     .frame(width: isRegularWidth ? 60 : 52)
                     .shioriReaderZoomSource(id: sourceID)
@@ -82,7 +82,7 @@ struct ShelfListRow: View {
                 BookCoverView(
                     book: book,
                     readingState: reading,
-                    downloadProgress: download
+                    downloadProgress: download,
                 )
                 .frame(width: 52)
                 .shioriReaderZoomSource(id: sourceID)
