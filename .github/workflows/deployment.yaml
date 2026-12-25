@@ -52,7 +52,7 @@ permissions:
 jobs:
   deploy:
     name: Deploy to TestFlight
-    runs-on: macos-15
+    runs-on: macos-27
     # runs-on: [self-hosted, macos-latest]   # qtmleap self-hosted Mac
     environment: testflight
     timeout-minutes: 60
