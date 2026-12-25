@@ -145,7 +145,7 @@ struct AppIconSettingsRow<Label: View>: View {
             LabeledContent {
                 HStack(spacing: 8) {
                     Text(controller.current.displayName)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ShioriPalette(appearance: appearance).secondaryText)
                         .lineLimit(1)
                     AppIconPreview(option: controller.current)
                         .frame(width: 29, height: 29)

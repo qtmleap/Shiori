@@ -1,13 +1,32 @@
 import Foundation
 
-/// One accepted download request. Only what is needed to recognize it after a relaunch; never credentials.
+/// One accepted download request. Only what is needed to recognize or repeat it after a relaunch; never credentials.
 struct PersistedDownloadAttempt: Codable, Equatable, Sendable {
+    /// How far the attempt has come. Only a transfer goes on without the app; the other two are taken up again by the next
+    /// launch (`DownloadManager.resumeWaitingDownloads(with:)`).
+    enum Phase: Codable, Equatable, Sendable {
+        /// Waiting for a free slot.
+        case queued
+        case transferring
+        /// Downloaded into `StagedDownload.directory`, but not validated and installed yet.
+        case staged(fileName: String)
+    }
+
     let bookId: String
-    let token: UUID
+    private(set) var token: UUID
     let serverId: String?
     let userId: String?
     let quality: DownloadQuality
     let createdAt: Date
+    /// The item to request from the server. Optional because ledgers of earlier versions do not have it.
+    let jellyfinItemId: String?
+    /// Optional for the same reason; those only recorded transfers.
+    private var recordedPhase: Phase?
+
+    var phase: Phase {
+        get { recordedPhase ?? .transferring }
+        set { recordedPhase = newValue == .transferring ? nil : newValue }
+    }
 
     init(
         bookId: String,
@@ -15,6 +34,8 @@ struct PersistedDownloadAttempt: Codable, Equatable, Sendable {
         scope: JellyfinLibraryScope?,
         quality: DownloadQuality,
         createdAt: Date = Date(),
+        jellyfinItemId: String? = nil,
+        phase: Phase = .transferring,
     ) {
         self.bookId = bookId
         self.token = token
@@ -22,6 +43,16 @@ struct PersistedDownloadAttempt: Codable, Equatable, Sendable {
         userId = scope?.stableUserId
         self.quality = quality
         self.createdAt = createdAt
+        self.jellyfinItemId = jellyfinItemId
+        self.phase = phase
+    }
+
+    /// The same request as a new attempt, so nothing that still arrives for the old one is mistaken for its result.
+    func requeued() -> PersistedDownloadAttempt {
+        var copy = self
+        copy.token = UUID()
+        copy.phase = .queued
+        return copy
     }
 
     var attempt: DownloadAttempt { DownloadAttempt(bookId: bookId, token: token) }
@@ -80,8 +111,9 @@ struct BackgroundTaskMetadata: Codable, Equatable, Sendable {
     }
 }
 
-/// Durable record of the running transfers, the cancelled ones and the finished ones the library has yet to save. The system continues background transfers while the
-/// app is not running, so after a relaunch this decides which of them are still wanted.
+/// Durable record of the accepted downloads (waiting, running or yet to be processed), the cancelled ones and the finished
+/// ones the library has yet to save. The system continues background transfers while the app is not running, so after a
+/// relaunch this decides which of them are still wanted, and what else has to be started or finished.
 ///
 /// Every change is on disk before the call returns. When it cannot be written the file is removed instead: without an
 /// entry a surviving transfer is discarded, which is safe, while an outdated entry could bring back a deleted book.
@@ -90,6 +122,7 @@ final class DownloadTransferLedger {
     static let tombstoneLifetime: TimeInterval = 7 * 24 * 60 * 60
 
     private struct Contents: Codable {
+        /// The attempt of each book in whatever phase, until it delivered its result.
         var activeAttempts: [String: PersistedDownloadAttempt] = [:]
         /// Cancellation date by token.
         var cancelledTokens: [String: Date] = [:]
@@ -133,8 +166,25 @@ final class DownloadTransferLedger {
         return attempt
     }
 
+    /// Records an attempt that waits for a free slot. Replaces an older attempt for the same book.
+    func enqueue(_ attempt: PersistedDownloadAttempt) {
+        record(attempt, phase: .queued)
+    }
+
     /// Must be called before the transfer starts. Replaces an older attempt for the same book.
     func begin(_ attempt: PersistedDownloadAttempt) {
+        record(attempt, phase: .transferring)
+    }
+
+    /// The transfer of a current attempt is complete; `fileName` in `StagedDownload.directory` is still to be processed.
+    func stage(bookId: String, token: UUID, fileName: String) {
+        guard let attempt = currentAttempt(bookId: bookId, token: token) else { return }
+        record(attempt, phase: .staged(fileName: fileName))
+    }
+
+    private func record(_ attempt: PersistedDownloadAttempt, phase: PersistedDownloadAttempt.Phase) {
+        var attempt = attempt
+        attempt.phase = phase
         contents.activeAttempts[attempt.bookId] = attempt
         save()
     }
@@ -155,11 +205,13 @@ final class DownloadTransferLedger {
         save()
     }
 
-    /// Ends the book's attempt for good.
-    func cancel(bookId: String, recordTombstone: Bool = true, now: Date = Date()) {
-        guard let attempt = contents.activeAttempts.removeValue(forKey: bookId) else { return }
+    /// Ends the book's attempt for good and returns it.
+    @discardableResult
+    func cancel(bookId: String, recordTombstone: Bool = true, now: Date = Date()) -> PersistedDownloadAttempt? {
+        guard let attempt = contents.activeAttempts.removeValue(forKey: bookId) else { return nil }
         if recordTombstone { contents.cancelledTokens[attempt.token.uuidString] = now }
         save()
+        return attempt
     }
 
     func eraseAll() throws {

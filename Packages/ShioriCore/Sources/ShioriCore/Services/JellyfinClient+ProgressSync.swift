@@ -41,22 +41,15 @@ extension JellyfinClient {
     private func sendVoid(_ request: Request<Void>, auth: JellyfinAuthenticatedContext) async throws {
         try ensureCurrent(auth)
         let client = try makeAPIClient(baseURL: auth.session.serverURL, token: auth.token)
-        do {
-            _ = try await client.send(request)
-        } catch {
-            throw mapError(error)
-        }
+        try await authenticatedFetch { _ = try await client.send(request) }
     }
 
     public func fetchUserData(itemId: String, auth: JellyfinAuthenticatedContext) async throws -> JellyfinUserData {
         try ensureCurrent(auth)
         let client = try makeAPIClient(baseURL: auth.session.serverURL, token: auth.token)
-        let userData: JellyfinUserData
-        do {
+        let userData = try await authenticatedFetch {
             let request = Request<JellyfinUserData>(path: "/Users/\(auth.session.userId)/Items/\(itemId)/UserData")
-            userData = try await client.send(request).value
-        } catch {
-            throw mapError(error)
+            return try await client.send(request).value
         }
         // The answer decides whether a local edit is discarded, so it must belong to the current login.
         try ensureCurrent(auth)

@@ -2,67 +2,129 @@ import ShioriCore
 import SwiftUI
 
 extension SettingsView {
-    var jellyfinSection: some View {
-        Section {
-            if jellyfinClient.session != nil {
-                LabeledContent {
-                    HStack(spacing: 6) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                        Text("接続済み")
-                            .foregroundStyle(.secondary)
-                    }
-                } label: {
-                    Label {
-                        Text("ステータス")
-                    } icon: {
-                        JellyfinLogoView(size: 21)
-                            .frame(width: 24, height: 24)
-                    }
-                }
-                .shioriCardRow(appearance)
+    /// Shown only while changes are waiting for a write that failed.
+    @ViewBuilder
+    var persistenceSection: some View {
+        if libraryStore.persistenceWriteError != nil {
+            Section {
+                Label("変更を保存できていません", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(palette.warningText)
+                    .shioriCardRow(appearance)
 
                 Button {
-                    Task {
-                        await libraryStore.syncBooksFromJellyfin()
-                        if let msg = catalog.lastSyncMessage {
-                            toastCenter.show(msg, isError: catalog.lastSyncFailed)
-                        }
-                    }
+                    retryPendingWrites()
                 } label: {
                     HStack {
-                        settingsLabel("今すぐ同期", systemImage: "arrow.triangle.2.circlepath")
+                        settingsLabel("保存を再試行", systemImage: "arrow.clockwise")
                         Spacer()
-                        if catalog.isSyncingJellyfin {
+                        if isRetryingSave {
                             ProgressView()
                         }
                     }
                 }
-                .disabled(catalog.isSyncingJellyfin)
-                .shioriCardRow(appearance)
-            } else {
-                LabeledContent {
-                    Text("未接続")
-                        .foregroundStyle(.secondary)
-                } label: {
-                    Label {
-                        Text("ステータス")
-                    } icon: {
-                        JellyfinLogoView(size: 21)
-                            .frame(width: 24, height: 24)
-                    }
-                }
-                .shioriCardRow(appearance)
-
-                Button {
-                    showingConnectionSheet = true
-                } label: {
-                    settingsLabel("サーバーに接続", systemImage: "link")
-                }
+                .disabled(isRetryingSave)
                 .shioriCardRow(appearance)
             }
+        }
+    }
+
+    var jellyfinSection: some View {
+        Section {
+            switch JellyfinConnectionStatus(
+                hasSession: jellyfinClient.session != nil,
+                isAuthenticationExpired: jellyfinClient.isAuthenticationExpired,
+            ) {
+                case .connected:
+                    connectedRows
+                case .expired:
+                    jellyfinStatusRow {
+                        Label("認証の有効期限が切れました", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(palette.warningText)
+                    }
+                    connectionSheetButton("再ログイン", systemImage: "person.badge.key")
+                case .disconnected:
+                    jellyfinStatusRow {
+                        Text("未接続")
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                    connectionSheetButton("サーバーに接続", systemImage: "link")
+            }
         } header: {
-            Text("Jellyfin")
+            sectionHeader("Jellyfin")
+        }
+    }
+
+    @ViewBuilder
+    private var connectedRows: some View {
+        jellyfinStatusRow {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text("接続済み")
+                    .foregroundStyle(palette.secondaryText)
+            }
+        }
+
+        Button {
+            Task {
+                let outcome = await libraryStore.syncJellyfinLibraryReportingFailure(to: toastCenter)
+                if case .completed = outcome, let message = catalog.lastSyncMessage {
+                    toastCenter.show(message)
+                }
+            }
+        } label: {
+            HStack {
+                settingsLabel("今すぐ同期", systemImage: "arrow.triangle.2.circlepath")
+                Spacer()
+                if catalog.isSyncingJellyfin {
+                    ProgressView()
+                }
+            }
+        }
+        .disabled(catalog.isSyncingJellyfin)
+        .shioriCardRow(appearance)
+    }
+
+    private func jellyfinStatusRow(@ViewBuilder value: () -> some View) -> some View {
+        LabeledContent {
+            value()
+        } label: {
+            Label {
+                Text("ステータス")
+            } icon: {
+                JellyfinLogoView(size: 21)
+                    .frame(width: 24, height: 24)
+            }
+        }
+        .shioriCardRow(appearance)
+    }
+
+    /// Signing in again leaves the local library as it is.
+    private func connectionSheetButton(_ title: LocalizedStringKey, systemImage: String) -> some View {
+        Button {
+            showingConnectionSheet = true
+        } label: {
+            settingsLabel(title, systemImage: systemImage)
+        }
+        .shioriCardRow(appearance)
+    }
+
+    private func sectionHeader(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .foregroundStyle(palette.secondaryText)
+    }
+
+    private func retryPendingWrites() {
+        isRetryingSave = true
+        Task {
+            let saved = await libraryStore.retryPendingPersistenceWrites()
+            isRetryingSave = false
+            if saved {
+                toastCenter.show(String(localized: "保存しました"))
+            } else {
+                let reason = libraryStore.persistenceWriteError ?? ""
+                toastCenter.show(PersistenceFeedback.writeFailure(reason), isError: true)
+            }
         }
     }
 
@@ -88,11 +150,11 @@ extension SettingsView {
                 .shioriCardRow(appearance)
 
             AppIconSettingsRow(controller: appIconController, appearance: appearance) {
-                settingsLabel("アプリアイコン", systemImage: "app.dashed")
+                Text("アプリアイコン")
             }
             .shioriCardRow(appearance)
         } header: {
-            Text("本棚")
+            sectionHeader("本棚")
         }
     }
 
@@ -150,15 +212,13 @@ extension SettingsView {
             Toggle("タップでページ送り", isOn: $settingsStore.settings.tapZonesEnabled)
                 .shioriCardRow(appearance)
         } header: {
-            Text("リーダー")
+            sectionHeader("リーダー")
         }
 
         Section {
             TextReadingStyleControls(style: $settingsStore.settings.textStyle, appearance: appearance)
         } header: {
-            Text("テキストEPUB")
-        } footer: {
-            Text("小説などのテキスト主体のEPUBに適用されます。")
+            sectionHeader("テキストEPUB")
         }
     }
 
@@ -185,9 +245,7 @@ extension SettingsView {
             .disabled(lockManager.isAuthenticating)
             .shioriCardRow(appearance)
         } header: {
-            Text("プライバシー")
-        } footer: {
-            Text("バックグラウンド移行時にアプリをロックし、再開時に\(lockManager.biometricTypeName)で認証します。")
+            sectionHeader("プライバシー")
         }
     }
 }

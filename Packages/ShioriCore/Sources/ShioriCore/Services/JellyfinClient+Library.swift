@@ -7,11 +7,9 @@ extension JellyfinClient {
     public func fetchUserViews() async throws -> [JellyfinBaseItem] {
         guard let session, let token = accessToken else { throw JellyfinError.notAuthenticated }
         let client = try makeAPIClient(baseURL: session.serverURL, token: token)
-        do {
+        return try await authenticatedFetch {
             let response: JellyfinItemsResponse = try await client.send(Request(path: "/Users/\(session.userId)/Views")).value
             return response.items
-        } catch {
-            throw mapError(error)
         }
     }
 
@@ -38,15 +36,13 @@ extension JellyfinClient {
             query.append(("SearchTerm", searchTerm))
         }
 
-        do {
+        return try await authenticatedFetch {
             let req = Request<JellyfinItemsResponse>(
                 path: "/Users/\(session.userId)/Items",
                 method: .get,
                 query: query,
             )
             return try await client.send(req).value.items
-        } catch {
-            throw mapError(error)
         }
     }
 
@@ -60,8 +56,8 @@ extension JellyfinClient {
                 guard let self, let session = self.session, let token = accessToken else { return nil }
                 return JellyfinSnapshotSessionKey(serverURL: session.serverURL, userId: session.userId, token: token)
             },
-            fetchPage: { [weak self] startIndex, limit in
-                do {
+            fetchPage: { startIndex, limit in
+                try await authenticatedFetch {
                     let req = Request<JellyfinItemsResponse>(
                         path: "/Users/\(session.userId)/Items",
                         method: .get,
@@ -69,8 +65,6 @@ extension JellyfinClient {
                     )
                     let response = try await client.send(req).value
                     return JellyfinBookPage(items: response.items, totalRecordCount: response.totalRecordCount)
-                } catch {
-                    throw self?.mapError(error) ?? error
                 }
             },
         )

@@ -4,7 +4,7 @@ import ShioriCore
 import SwiftUI
 
 enum ShioriSupportLinks {
-    static let privacyPolicyURL = URL(string: "https://qleap.jp/shiori/privacy")!
+    static let privacyPolicyURL = URL(string: "https://qleap.jp/term/privacy_policy/")!
     static let supportURL = URL(string: "https://github.com/qtmleap/Shiori/issues")!
 }
 
@@ -41,7 +41,7 @@ extension SettingsView {
                         HStack(spacing: 8) {
                             Text("\(libraryStore.optimizationCompletedCount) / \(libraryStore.optimizationTotalCount)")
                                 .monospacedDigit()
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(palette.secondaryText)
                                 .lineLimit(1)
                             ProgressView()
                         }
@@ -49,15 +49,15 @@ extension SettingsView {
                         let unoptimized = libraryStore.unoptimizedDownloadedBookCount
                         if downloadManager.downloadedBytes == 0 {
                             Text("対象なし")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(palette.secondaryText)
                                 .lineLimit(1)
                         } else if unoptimized > 0 {
                             Text("未最適化 \(unoptimized) 冊")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(palette.secondaryText)
                                 .lineLimit(1)
                         } else {
                             Text("最適化済み")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(palette.secondaryText)
                                 .lineLimit(1)
                         }
                     }
@@ -73,7 +73,7 @@ extension SettingsView {
                     settingsLabel("ダウンロード済み", systemImage: "internaldrive")
                     Spacer()
                     Text(formattedDownloadedSize)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.secondaryText)
                 }
             }
             .shioriCardRow(appearance)
@@ -87,8 +87,7 @@ extension SettingsView {
             .shioriCardRow(appearance)
         } header: {
             Text("ストレージ")
-        } footer: {
-            Text("「高画質」は元解像度のまま、「標準」〜「超軽量」は端末解像度 100% に合わせて HEIC 圧縮します。変換済みの書籍は自動的にスキップされます。")
+                .foregroundStyle(palette.secondaryText)
         }
     }
 
@@ -105,7 +104,7 @@ extension SettingsView {
                 }
                 .shioriCardRow(appearance)
             }
-        } else if hasRetainedOfflineLibrary {
+        } else if accountErasureFailed || libraryStore.hasRetainedOfflineLibrary {
             Section {
                 Button(role: .destructive) {
                     showingDeleteOfflineConfirm = true
@@ -117,11 +116,6 @@ extension SettingsView {
                 .shioriCardRow(appearance)
             }
         }
-    }
-
-    /// While signed out, the only remote books still shown are the ones kept by "sign out and keep downloads".
-    private var hasRetainedOfflineLibrary: Bool {
-        accountErasureFailed || catalog.books.contains { $0.source == .jellyfin }
     }
 
     /// Version, legal and support links, and licenses in one section.
@@ -147,6 +141,8 @@ extension SettingsView {
             guard !showingOptimizationSheet else { return }
             if summary.wasCancelled {
                 toastCenter.show(String(localized: "最適化を中止しました（\(summary.optimizedCount) 冊完了）"))
+            } else if summary.optimizedCount == 0, summary.failedCount > 0 {
+                toastCenter.show(String(localized: "最適化に失敗しました（\(summary.failedCount) 冊）"), isError: true)
             } else if summary.optimizedCount == 0 {
                 toastCenter.show(String(localized: "すべての保存済み書籍は最適化済みです"))
             } else if summary.savedBytes > 0 {

@@ -84,6 +84,16 @@ extension DownloadManager {
         if sizeBytes == nil { refreshLocalFileIndex() }
     }
 
+    /// Takes the files of Jellyfin books among `books` out of device backups; for files stored by earlier versions.
+    /// Imported files exist nowhere else and stay in the backup.
+    func excludeDownloadsFromBackup(of books: [MangaItem]) async {
+        let urls = books.filter { $0.source == .jellyfin }.compactMap(localURL(for:))
+        guard !urls.isEmpty else { return }
+        await Task.detached(priority: .utility) {
+            for url in urls { FileManager.default.excludeFromBackup(url) }
+        }.value
+    }
+
     // MARK: - Lookups
 
     /// `true` when a previously downloaded or imported file for this book is still indexed and on disk.

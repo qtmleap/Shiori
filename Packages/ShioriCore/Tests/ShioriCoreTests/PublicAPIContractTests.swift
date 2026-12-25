@@ -54,6 +54,28 @@ final class PublicAPIContractTests: XCTestCase {
         XCTAssertNotNil(store.onDownloadEvent)
     }
 
+    func testFormatsLoginAndFailureReporting() async {
+        let ext: String? = book.normalizedFileExtension
+        XCTAssertEqual(ext, "epub")
+        XCTAssertTrue(book.isSupportedFormat)
+
+        client.markAuthenticationExpired()
+        XCTAssertFalse(client.isAuthenticationExpired, "signed out")
+        let outcome: JellyfinSyncOutcome = await store.syncJellyfinLibrary()
+        XCTAssertEqual(outcome, .notConnected)
+        await store.syncJellyfinLibrary()
+        XCTAssertFalse(store.hasRetainedOfflineLibrary)
+
+        let writeError: String? = store.persistenceWriteError
+        XCTAssertNil(writeError)
+        let isSaved: Bool = await store.retryPendingPersistenceWrites()
+        XCTAssertTrue(isSaved)
+
+        XCTAssertTrue(store.optimizableBooks(for: .high).isEmpty)
+        let summary: LibraryStore.BatchOptimizationSummary = await store.optimizeDownloadedBooks(quality: .high)
+        XCTAssertEqual([summary.optimizedCount, summary.unchangedCount, summary.failedCount, summary.skippedCount], [0, 0, 0, 0])
+    }
+
     func testAccountsAndRecovery() async throws {
         let observer: UUID = client.addSessionChangeObserver {}
         client.removeSessionChangeObserver(observer)

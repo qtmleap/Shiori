@@ -30,6 +30,8 @@ extension BookshelfView {
                         .frame(width: 32, height: 32)
                         .background(palette.surface.opacity(0.85), in: Circle())
                         .foregroundStyle(palette.primaryText)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("本棚を作成")
             }
@@ -123,7 +125,14 @@ extension BookshelfView {
                 .font(.headline)
                 .foregroundStyle(palette.primaryText)
 
-            if !jellyfinClient.isConnected {
+            if jellyfinClient.isAuthenticationExpired {
+                Button {
+                    showingConnectionSheet = true
+                } label: {
+                    Label("再ログイン", systemImage: "person.badge.key")
+                }
+                .buttonStyle(.borderedProminent)
+            } else if !jellyfinClient.isConnected {
                 Button {
                     showingConnectionSheet = true
                 } label: {
@@ -132,7 +141,7 @@ extension BookshelfView {
                 .buttonStyle(.borderedProminent)
             } else if catalog.isEmpty {
                 Button {
-                    Task { await libraryStore.syncBooksFromJellyfin() }
+                    Task { await libraryStore.syncJellyfinLibraryReportingFailure(to: toastCenter) }
                 } label: {
                     Label("Jellyfin と同期", systemImage: "arrow.triangle.2.circlepath")
                 }

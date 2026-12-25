@@ -35,7 +35,10 @@ struct CaptionedBookTile: View {
                     .shioriReaderZoomSource(id: sourceID)
                 }
                 .buttonStyle(.plain)
-                .bookTileAccessibility(title: book.displayTitle, reading: reading, download: download, open: open)
+                .bookTileAccessibility(
+                    title: book.displayTitle, reading: reading, download: download,
+                    isSupported: book.isSupportedFormat, open: open,
+                )
 
                 if showsContextMenu {
                     cover.bookContextMenu(

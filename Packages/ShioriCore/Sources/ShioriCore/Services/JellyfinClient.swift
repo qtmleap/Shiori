@@ -32,6 +32,14 @@ public enum JellyfinError: LocalizedError {
     }
 }
 
+extension JellyfinError {
+    /// The server answered, but does not accept the login (any more).
+    static func isAuthenticationRefusal(_ error: any Error) -> Bool {
+        guard case let JellyfinError.httpError(statusCode, _) = error else { return false }
+        return statusCode == 401 || statusCode == 403
+    }
+}
+
 private final class JellyfinAPIDelegate: APIClientDelegate, @unchecked Sendable {
     let authHeader: String
     let token: String?
@@ -84,6 +92,9 @@ public final class JellyfinClient {
 
     public private(set) var session: JellyfinServerSession?
     public private(set) var accessToken: String?
+    /// `true` once the server refused the current login (HTTP 401 / 403), until a request succeeds or the user signs in
+    /// again or out.
+    public private(set) var isAuthenticationExpired: Bool = false
     /// Incremented whenever the session or token changes, so requests built for an earlier login are recognizable
     /// even after switching back to the same account.
     @ObservationIgnored public private(set) var sessionEpoch: Int64 = 0
@@ -165,6 +176,7 @@ public final class JellyfinClient {
         apiClientCache.removeAll()
         session = newSession
         accessToken = token
+        isAuthenticationExpired = false
         persist(newSession, token: token)
         notifySessionChangeObservers()
     }
@@ -188,6 +200,7 @@ public final class JellyfinClient {
         authHeaderCache.removeAll()
         session = nil
         accessToken = nil
+        isAuthenticationExpired = false
         sessionEpoch += 1
         if persistsSession {
             defaults.removeObject(forKey: Self.sessionStorageKey)
@@ -213,6 +226,30 @@ public final class JellyfinClient {
             throw JellyfinError.credentialsNotErased
         }
         guard defaults.object(forKey: Self.sessionStorageKey) == nil else { throw JellyfinError.credentialsNotErased }
+    }
+
+    // MARK: - Expired Logins
+
+    /// Call when the server refused a request of the *current* login. Does nothing while signed out.
+    public func markAuthenticationExpired() {
+        guard isConnected, !isAuthenticationExpired else { return }
+        isAuthenticationExpired = true
+    }
+
+    /// Every authenticated API request goes through here, whether for the library, reading progress or the outbox. Maps
+    /// its error and records whether the server still accepts the login. An answer that arrives after the login changed says
+    /// nothing about the new one.
+    func authenticatedFetch<T>(_ request: () async throws -> T) async throws -> T {
+        let epoch = sessionEpoch
+        do {
+            let value = try await request()
+            if epoch == sessionEpoch, isAuthenticationExpired { isAuthenticationExpired = false }
+            return value
+        } catch {
+            let mapped = mapError(error)
+            if epoch == sessionEpoch, JellyfinError.isAuthenticationRefusal(mapped) { markAuthenticationExpired() }
+            throw mapped
+        }
     }
 
     // MARK: - Session Observers

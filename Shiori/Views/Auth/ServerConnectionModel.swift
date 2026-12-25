@@ -34,7 +34,9 @@ final class ServerConnectionModel {
     /// What a sign-in needs from the screen it runs on.
     struct Services {
         let client: any ServerConnecting
-        let syncLibrary: @MainActor () async -> Void
+        let syncLibrary: @MainActor () async -> JellyfinSyncOutcome
+        /// Tells the user that the first sync failed although the sign-in worked.
+        let reportSyncFailure: @MainActor (String) -> Void
         /// Reports success and closes the screen.
         let finish: @MainActor () -> Void
     }
@@ -50,7 +52,14 @@ final class ServerConnectionModel {
     private(set) var quickConnectCode: String?
     private(set) var isLoading = false
     private(set) var isPolling = false
-    private(set) var errorMessage: String?
+    private(set) var errorMessage: String? {
+        didSet {
+            if errorMessage != nil { errorRevision += 1 }
+        }
+    }
+
+    /// Bumped with every new error, so that a repeated message is announced again.
+    private(set) var errorRevision = 0
 
     @ObservationIgnored private(set) var pollingTask: Task<Void, Never>?
     /// Bumped whenever an attempt is started or abandoned: work still in flight for an older one must leave the state
@@ -192,7 +201,11 @@ final class ServerConnectionModel {
 
     private func complete(_ services: Services, generation: Int) async {
         guard isCurrent(generation) else { return }
-        await services.syncLibrary()
+        let outcome = await services.syncLibrary()
+        // Also after the screen was closed meanwhile: the login stands and the library is still out of date.
+        if isCurrent(generation) || isDismissed, let message = SyncFeedback.errorMessage(for: outcome) {
+            services.reportSyncFailure(message)
+        }
         guard isCurrent(generation), !didFinish else { return }
         didFinish = true
         services.finish()

@@ -149,12 +149,16 @@ struct BookshelfView: View {
                                 Button {
                                     selectedFilter = .all
                                 } label: {
-                                    Label("\(selectedFilter.label) ✕", systemImage: "line.3.horizontal.decrease")
-                                        .font(.caption.weight(.semibold))
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(Color.accentColor.opacity(0.16), in: Capsule())
-                                        .foregroundStyle(Color.accentColor)
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "line.3.horizontal.decrease")
+                                        Text(selectedFilter.label)
+                                        Image(systemName: "xmark")
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Color.accentColor.opacity(0.16), in: Capsule())
+                                    .foregroundStyle(Color.accentColor)
                                 }
                                 Spacer()
                             }
@@ -182,7 +186,7 @@ struct BookshelfView: View {
                     .padding(.vertical, 10)
                 }
                 .refreshable {
-                    await libraryStore.syncBooksFromJellyfin()
+                    await libraryStore.syncJellyfinLibraryReportingFailure(to: toastCenter)
                 }
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.width

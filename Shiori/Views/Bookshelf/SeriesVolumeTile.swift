@@ -32,7 +32,10 @@ struct SeriesVolumeTile: View {
                     .shioriReaderZoomSource(id: sourceID)
                 }
                 .buttonStyle(.plain)
-                .bookTileAccessibility(title: book.displayTitle, reading: reading, download: download, open: open)
+                .bookTileAccessibility(
+                    title: book.displayTitle, reading: reading, download: download,
+                    isSupported: book.isSupportedFormat, open: open,
+                )
                 .bookContextMenu(
                     book: book,
                     readingState: reading,

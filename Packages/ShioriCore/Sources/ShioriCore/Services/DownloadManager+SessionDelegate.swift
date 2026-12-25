@@ -98,6 +98,7 @@ extension DownloadManager {
         }
         switch staged {
             case let .success(file):
+                ledger.stage(bookId: attempt.bookId, token: attempt.token, fileName: file.url.lastPathComponent)
                 processingQueue.append(PendingProcessingItem(
                     file: file,
                     attempt: attempt,
@@ -170,6 +171,7 @@ extension DownloadManager {
             finishFailure(bookId: bookId, error: error)
             return
         }
+        FileManager.default.excludeFromBackup(dest)
         EPUBParser.evictCachedDocument(for: dest)
         localMutationGeneration &+= 1
         if cachedFileNames.insert(dest.lastPathComponent).inserted {

@@ -17,6 +17,8 @@ final class DownloadHarness {
     let temporaryDirectory: URL
     let booksDirectory: URL
     let manager: DownloadManager
+    /// Shared by all managers of the harness; `nil` = in memory only.
+    let ledgerURL: URL?
     /// Never reads or writes the real `UserDefaults` / Keychain.
     let client = JellyfinClient(restorePersistedSession: false)
     let bookId = UUID().uuidString
@@ -28,14 +30,13 @@ final class DownloadHarness {
 
     var progress: BookDownloadProgress { manager.progress(for: item) }
 
-    init() throws {
+    init(persistsLedger: Bool = false) throws {
         temporaryDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("download-validation-\(UUID().uuidString)", isDirectory: true)
         booksDirectory = temporaryDirectory.appendingPathComponent("books", isDirectory: true)
         try FileManager.default.createDirectory(at: booksDirectory, withIntermediateDirectories: true)
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [StubDownloadProtocol.self]
-        manager = DownloadManager(booksDirectory: booksDirectory, sessionConfiguration: configuration)
+        ledgerURL = persistsLedger ? temporaryDirectory.appendingPathComponent("ledger.json") : nil
+        manager = Self.makeManager(booksDirectory: booksDirectory, ledgerURL: ledgerURL)
         let session = JellyfinServerSession(
             serverURL: "http://jellyfin.test",
             serverName: "Test",
@@ -47,13 +48,24 @@ final class DownloadHarness {
         client.saveSession(session, token: "token")
     }
 
+    private static func makeManager(booksDirectory: URL, ledgerURL: URL?) -> DownloadManager {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubDownloadProtocol.self]
+        return DownloadManager(booksDirectory: booksDirectory, sessionConfiguration: configuration, ledgerURL: ledgerURL)
+    }
+
+    /// The manager of the next launch: same files and ledger, nothing in memory.
+    func relaunchedManager() -> DownloadManager {
+        Self.makeManager(booksDirectory: booksDirectory, ledgerURL: ledgerURL)
+    }
+
     func tearDown() {
         manager.cancelDownload(bookId: bookId)
         try? FileManager.default.removeItem(at: temporaryDirectory)
     }
 
-    func stub(status: Int = 200, body: Data) {
-        StubDownloadProtocol.register(.init(status: status, body: body), itemId: itemId)
+    func stub(status: Int = 200, body: Data, itemId: String? = nil) {
+        StubDownloadProtocol.register(.init(status: status, body: body), itemId: itemId ?? self.itemId)
     }
 
     func start(
@@ -169,6 +181,23 @@ final class ValidationGate: Sendable {
             state.withLock { $0.firstSawCancellation = cancelled }
         }
         return try DownloadValidator.validateBookFile(at: url)
+    }
+}
+
+extension URL {
+    /// Read through a new instance, because a `URL` caches its resource values.
+    var isExcludedFromBackup: Bool? {
+        try? URL(fileURLWithPath: path).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+    }
+}
+
+extension StagedDownload {
+    /// A finished transfer, as the session delegate leaves it.
+    static func make(_ body: Data) throws -> StagedDownload {
+        try createDirectory()
+        let url = temporaryURL()
+        try body.write(to: url)
+        return StagedDownload(url: url, size: Int64(body.count))
     }
 }
 

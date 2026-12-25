@@ -4,7 +4,9 @@ import SwiftUI
 /// VoiceOver wording shared by every book tile.
 @MainActor
 enum BookTileAccessibility {
-    static func label(title: String, reading: BookReadingState, download: BookDownloadProgress) -> String {
+    static func label(
+        title: String, reading: BookReadingState, download: BookDownloadProgress, isSupported: Bool = true,
+    ) -> String {
         var parts = [title]
         if reading.isCompleted {
             parts.append(String(localized: "読了"))
@@ -15,7 +17,11 @@ enum BookTileAccessibility {
             parts.append("\(percent)%")
         }
         if reading.isFavorite { parts.append(String(localized: "お気に入り")) }
-        if download.state.isDownloaded { parts.append(String(localized: "ダウンロード済み")) }
+        if download.state.isDownloaded {
+            parts.append(String(localized: "ダウンロード済み"))
+        } else if !isSupported {
+            parts.append(String(localized: "非対応の形式"))
+        }
         return parts.joined(separator: "、")
     }
 
@@ -26,12 +32,15 @@ extension View {
     /// One VoiceOver element for a book cover button. `open` is the button's action: the replacement element would
     /// otherwise have none of its own.
     func bookTileAccessibility(
-        title: String, reading: BookReadingState, download: BookDownloadProgress, open: @escaping () -> Void,
+        title: String, reading: BookReadingState, download: BookDownloadProgress, isSupported: Bool = true,
+        open: @escaping () -> Void,
     ) -> some View {
         accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction(.default, open)
-            .accessibilityLabel(BookTileAccessibility.label(title: title, reading: reading, download: download))
+            .accessibilityLabel(BookTileAccessibility.label(
+                title: title, reading: reading, download: download, isSupported: isSupported,
+            ))
             .accessibilityHint(BookTileAccessibility.openHint)
     }
 }
@@ -63,7 +72,10 @@ struct ShelfBookTile: View {
                     .shioriReaderZoomSource(id: sourceID)
                 }
                 .buttonStyle(.plain)
-                .bookTileAccessibility(title: book.displayTitle, reading: reading, download: download, open: open)
+                .bookTileAccessibility(
+                    title: book.displayTitle, reading: reading, download: download,
+                    isSupported: book.isSupportedFormat, open: open,
+                )
                 .bookContextMenu(
                     book: book,
                     readingState: reading,
@@ -114,18 +126,20 @@ struct ShelfSeriesTile: View {
                         )
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .top, spacing: 4) {
-                            Text(group.name)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(palette.primaryText)
-                                .lineLimit(2, reservesSpace: true)
-                            Spacer(minLength: 2)
+                        Text(group.name)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(palette.primaryText)
+                            .lineLimit(2, reservesSpace: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        // Same height as a single book's status row, so covers stay level on the plank.
+                        HStack(spacing: 6) {
                             Text("\(group.books.count)冊")
-                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .font(.caption2.monospacedDigit())
                                 .foregroundStyle(palette.secondaryText)
+                                .fixedSize()
+                            SeriesOverallProgressBar(books: group.books)
                         }
-                        SeriesOverallProgressBar(books: group.books)
-                            .frame(minHeight: statusHeight, alignment: .top)
+                        .frame(minHeight: statusHeight, alignment: .top)
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -210,7 +224,10 @@ struct CategoryBookTile: View {
                     .shioriReaderZoomSource(id: sourceID)
                 }
                 .buttonStyle(.plain)
-                .bookTileAccessibility(title: book.displayTitle, reading: reading, download: download, open: open)
+                .bookTileAccessibility(
+                    title: book.displayTitle, reading: reading, download: download,
+                    isSupported: book.isSupportedFormat, open: open,
+                )
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(book.displayTitle)

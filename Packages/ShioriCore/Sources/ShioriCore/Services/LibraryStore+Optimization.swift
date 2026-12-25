@@ -12,9 +12,11 @@ typealias DownloadedBookCompressor = @Sendable (
 /// What happened to one book of the batch.
 private enum OptimizationStep {
     case cancelled
-    /// Unreadable, or deleted / replaced while it was being compressed: nothing was changed.
+    /// Unreadable before or after the compression, or deleted / replaced during it: nothing was changed.
     case failed
-    case finished(savedBytes: Int64)
+    /// Could not be made any smaller; the file was left as it is.
+    case unchanged
+    case optimized(savedBytes: Int64)
 }
 
 /// Distinguishes a file from a newer one written to the same path.
@@ -82,60 +84,63 @@ extension LibraryStore {
     }
 
     public struct BatchOptimizationSummary: Sendable, Equatable {
-        public let optimizedCount: Int
-        public let skippedCount: Int
-        public let savedBytes: Int64
-        public let wasCancelled: Bool
+        /// Downloads replaced by a smaller copy.
+        public internal(set) var optimizedCount = 0
+        /// Downloads that already had the requested quality.
+        public internal(set) var skippedCount = 0
+        /// Downloads that could not be made any smaller.
+        public internal(set) var unchangedCount = 0
+        /// Downloads that could not be optimized. Their files are intact.
+        public internal(set) var failedCount = 0
+        public internal(set) var savedBytes: Int64 = 0
+        public internal(set) var wasCancelled = false
     }
 
     // MARK: - Download Optimization
 
-    /// Number of locally downloaded books that have not yet been optimized to at least `target`.
-    public func optimizableBookCount(for target: DownloadQuality) -> Int {
-        guard target != .original else { return 0 }
-        return catalog.books.reduce(into: 0) { count, book in
-            if downloadManager.hasLocalFile(book), book.needsOptimization(for: target) {
-                count += 1
-            }
-        }
+    /// Only files that can be downloaded again are ever re-compressed: an imported file or sample is the user's original.
+    private func isOptimizable(_ book: MangaItem) -> Bool {
+        book.source == .jellyfin && downloadManager.hasLocalFile(book)
     }
 
-    /// Number of locally downloaded books that have never been optimized (`optimizedQuality == nil`).
+    /// Downloaded Jellyfin books that have not yet been optimized to at least `target`.
+    public func optimizableBooks(for target: DownloadQuality) -> [MangaItem] {
+        guard target != .original else { return [] }
+        return catalog.books.filter { isOptimizable($0) && $0.needsOptimization(for: target) }
+    }
+
+    public func optimizableBookCount(for target: DownloadQuality) -> Int {
+        optimizableBooks(for: target).count
+    }
+
+    /// Number of downloaded Jellyfin books that have never been optimized (`optimizedQuality == nil`).
     public var unoptimizedDownloadedBookCount: Int {
-        catalog.books.reduce(into: 0) { count, book in
-            if downloadManager.hasLocalFile(book), !book.isOptimized {
-                count += 1
-            }
-        }
+        catalog.books.count(where: { isOptimizable($0) && !$0.isOptimized })
     }
 
     public func cancelDownloadOptimization() {
         optimizationTask?.cancel()
     }
 
-    /// Optimizes already-downloaded EPUB files in-place using `EPUBCompressor`, skipping any book whose
-    /// persisted DB flag (`optimizedQuality`) is already at or above `quality`.
+    /// Optimizes already-downloaded Jellyfin books in-place using `EPUBCompressor`, skipping any book whose
+    /// persisted DB flag (`optimizedQuality`) is already at or above `quality`. Imported books are never touched.
     @discardableResult
     // swiftlint:disable:next cyclomatic_complexity
     public func optimizeDownloadedBooks(
         quality: DownloadQuality,
         displayProfile: DeviceDisplayProfile? = nil,
     ) async -> BatchOptimizationSummary {
-        guard quality != .original else {
-            return BatchOptimizationSummary(optimizedCount: 0, skippedCount: 0, savedBytes: 0, wasCancelled: false)
-        }
+        guard quality != .original else { return BatchOptimizationSummary() }
         if let existing = optimizationTask {
             return await existing.value
         }
 
         let resolvedProfile = displayProfile ?? DeviceDisplayProfile.current()
-        let allDownloaded = catalog.peekAll().filter { downloadManager.hasLocalFile($0) }
+        let allDownloaded = catalog.peekAll().filter(isOptimizable)
         let targets = allDownloaded.filter { $0.needsOptimization(for: quality) }
         let skipped = allDownloaded.count - targets.count
 
-        guard !targets.isEmpty else {
-            return BatchOptimizationSummary(optimizedCount: 0, skippedCount: skipped, savedBytes: 0, wasCancelled: false)
-        }
+        guard !targets.isEmpty else { return BatchOptimizationSummary(skippedCount: skipped) }
 
         var initialItems: [BookOptimizationItem] = []
         initialItems.reserveCapacity(targets.count)
@@ -167,13 +172,10 @@ extension LibraryStore {
                 self.downloadManager.refreshLocalFileIndex()
             }
 
-            var optimizedCount = 0
-            var totalSavedBytes: Int64 = 0
-            var cancelled = false
-
+            var summary = BatchOptimizationSummary(skippedCount: skipped)
             for (index, book) in targets.enumerated() {
                 if Task.isCancelled {
-                    cancelled = true
+                    summary.wasCancelled = true
                     break
                 }
                 let step = await self.optimizeBook(
@@ -184,24 +186,20 @@ extension LibraryStore {
                 )
                 switch step {
                     case .cancelled:
-                        cancelled = true
+                        summary.wasCancelled = true
                     case .failed:
                         self.optimizationItems[index].status = .failed
-                        self.optimizationCompletedCount += 1
-                    case let .finished(savedBytes):
-                        totalSavedBytes += savedBytes
-                        optimizedCount += 1
-                        self.optimizationCompletedCount += 1
+                        summary.failedCount += 1
+                    case .unchanged:
+                        summary.unchangedCount += 1
+                    case let .optimized(savedBytes):
+                        summary.optimizedCount += 1
+                        summary.savedBytes += savedBytes
                 }
-                if cancelled { break }
+                if summary.wasCancelled { break }
+                self.optimizationCompletedCount += 1
             }
-
-            return BatchOptimizationSummary(
-                optimizedCount: optimizedCount,
-                skippedCount: skipped,
-                savedBytes: totalSavedBytes,
-                wasCancelled: cancelled,
-            )
+            return summary
         }
 
         optimizationTask = task
@@ -224,10 +222,13 @@ extension LibraryStore {
 
         let tempOut = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-opt.epub")
         defer { try? FileManager.default.removeItem(at: tempOut) }
-        let compress = compressDownloadedBook
+        let (compress, validate) = (compressDownloadedBook, validateOptimizedBook)
         let report = progressReporter(at: index)
         let worker = Task.detached(priority: .utility) {
-            try await compress(localURL, tempOut, quality, displayProfile, report)
+            let result = try await compress(localURL, tempOut, quality, displayProfile, report)
+            // An unreadable copy must never replace a readable download.
+            if result.isSmaller { _ = try validate(tempOut) }
+            return result
         }
         let compression = await withTaskCancellationHandler {
             await worker.result
@@ -243,20 +244,22 @@ extension LibraryStore {
               FileIdentity(url: localURL) == source
         else { return .failed }
 
-        let isSmaller = result.compressedBytes > 0 && result.compressedBytes < result.originalBytes
-        if isSmaller {
+        if result.isSmaller {
             do {
                 _ = try FileManager.default.replaceItemAt(localURL, withItemAt: tempOut)
             } catch {
                 return .failed
             }
+            FileManager.default.excludeFromBackup(localURL)
             EPUBParser.evictCachedDocument(for: localURL)
         }
-        return .finished(savedBytes: recordOptimization(of: id, at: index, quality: quality, result: result))
+        let savedBytes = recordOptimization(of: id, at: index, quality: quality, result: result)
+        return result.isSmaller ? .optimized(savedBytes: savedBytes) : .unchanged
     }
 
     private func localFileURL(forBookId id: String) -> URL? {
-        catalog.peek(id: id).flatMap { downloadManager.localURL(for: $0) }
+        guard let book = catalog.peek(id: id), isOptimizable(book) else { return nil }
+        return downloadManager.localURL(for: book)
     }
 
     /// Updates the item row, the totals and the persisted book; returns the bytes saved.
@@ -266,7 +269,7 @@ extension LibraryStore {
         quality: DownloadQuality,
         result: EPUBCompressor.Result,
     ) -> Int64 {
-        let replaced = result.compressedBytes > 0 && result.compressedBytes < result.originalBytes
+        let replaced = result.isSmaller
         let newSize = replaced ? result.compressedBytes : result.originalBytes
         let saved = result.originalBytes - newSize
         optimizationItems[index].status = replaced
@@ -308,6 +311,10 @@ extension LibraryStore {
             onProgress: report,
         )
     }
+}
+
+extension EPUBCompressor.Result {
+    fileprivate var isSmaller: Bool { compressedBytes > 0 && compressedBytes < originalBytes }
 }
 
 /// Lock-protected throttle for per-book page compression progress callbacks.

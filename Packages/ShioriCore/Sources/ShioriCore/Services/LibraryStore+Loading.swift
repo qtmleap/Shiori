@@ -81,6 +81,8 @@ extension LibraryStore {
         // Anything inserted or edited before the load finished (e.g. an "Open in" import) is preserved.
         let locallyEdited = publishLoadedState(loaded)
         recordLegacyOwnerOfCurrentSession()
+        let storedBooks = allKnownBooks
+        backupExclusionTask = Task { [downloadManager] in await downloadManager.excludeDownloadsFromBackup(of: storedBooks) }
 
         if let legacySettings = loaded.legacySettings {
             settingsStore.settings = legacySettings

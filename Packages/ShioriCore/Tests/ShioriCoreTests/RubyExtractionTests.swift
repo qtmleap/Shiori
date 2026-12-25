@@ -110,7 +110,7 @@ final class RubyExtractionTests: XCTestCase {
     }
 
     func testStructureCacheKeepsAnnotationsAndDropsOlderRecords() throws {
-        XCTAssertEqual(EPUBMetaRecord.currentVersion, 5)
+        XCTAssertEqual(EPUBMetaRecord.currentVersion, 6)
         let url = try writeArchive([
             EPUBFixtures.container(),
             EPUBFixtures.opf(manifest: EPUBFixtures.item("p1", "p1.xhtml"), spine: "<itemref idref=\"p1\"/>"),

@@ -156,7 +156,7 @@ final class EPUBParserStructureTests: XCTestCase {
         ])
         XCTAssertEqual(document.imagePaths, ["1.jpg", "2.jpg", "10.jpg"])
         XCTAssertEqual(document.metadata.coverImagePath, "1.jpg")
-        XCTAssertEqual(document.metadata.pageProgressionDirection, .rtl)
+        XCTAssertNil(document.metadata.pageProgressionDirection, "the user's own reading direction applies")
         XCTAssertTrue(document.metadata.isFixedLayout)
 
         let chapters = try openArchive(["ch10/1.jpg", "ch2/10.jpg", "ch2/9.jpg"].map { Fixture.image($0) })

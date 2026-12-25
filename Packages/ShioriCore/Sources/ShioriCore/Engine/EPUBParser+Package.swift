@@ -257,7 +257,8 @@ extension EPUBParser {
             title: nil,
             author: nil,
             language: "ja",
-            pageProgressionDirection: .rtl,
+            // Unknown, so that the reader falls back to the user's own reading direction.
+            pageProgressionDirection: nil,
             isFixedLayout: true,
             coverImagePath: imagePaths.first,
         )

@@ -34,6 +34,7 @@ extension LibraryStore {
         let container = try ShioriPersistenceSchema.makeContainer(spec: storeSpec)
         dataStore = ShioriSwiftDataStore(container: container)
         writer = ShioriPersistenceWriter(container: container)
+        observeWriteOutcomes()
     }
 
     /// Returns once nothing uses the database any more; both properties are `nil` afterwards.
@@ -41,6 +42,8 @@ extension LibraryStore {
         await writer?.quiesceAndShutdown()
         writer = nil
         dataStore = nil
+        // The writes it complained about were dropped.
+        persistenceWriteError = nil
         // Sequence numbers of the closed writer.
         pendingPersistenceSeq.removeAll()
     }

@@ -27,11 +27,6 @@ extension ServerConnectionView {
                             Text("Jellyfin サーバーに接続")
                                 .font(.title3.weight(.bold))
                                 .foregroundStyle(palette.primaryText)
-
-                            Text("蔵書や漫画を同期して、すぐに読み始められます。")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
                         }
                     }
                     .padding(.bottom, 4)
@@ -91,15 +86,6 @@ extension ServerConnectionView {
                             .shioriCardRow(appearance)
                     }
                 }
-
-                if let errorMessage = model.errorMessage, model.authMethod == .quickConnect && model.quickConnectCode != nil {
-                    Section {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
-                            .font(.caption)
-                            .shioriCardRow(appearance)
-                    }
-                }
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
@@ -139,11 +125,6 @@ extension ServerConnectionView {
                                 Text("Jellyfin サーバーに接続")
                                     .font(.title2.weight(.bold))
                                     .foregroundStyle(palette.primaryText)
-
-                                Text("蔵書や漫画を同期して、すぐに読み始められます。")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .multilineTextAlignment(.center)
                             }
                         } else {
                             JellyfinLogoView(size: 44, showWordmark: true)
@@ -214,6 +195,10 @@ extension ServerConnectionView {
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
+                                } else if model.errorMessage != nil {
+                                    Text("期限切れ")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
                                 }
 
                                 HStack(spacing: 12) {
@@ -273,16 +258,6 @@ extension ServerConnectionView {
                                         .stroke(Color.primary.opacity(0.08), lineWidth: 1),
                                 )
                             }
-                        }
-
-                        if let errorMessage = model.errorMessage {
-                            Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.red)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
 
                         if model.authMethod == .password || model.quickConnectCode == nil {

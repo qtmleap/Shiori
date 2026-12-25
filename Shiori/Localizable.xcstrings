@@ -2641,17 +2641,6 @@
         }
       }
     },
-    "蔵書や漫画を同期して、すぐに読み始められます。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sync your books and manga to start reading right away."
-          }
-        }
-      }
-    },
     "あとで": {
       "extractionState": "manual",
       "localizations": {
@@ -2703,17 +2692,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Disable Shiori app lock"
-          }
-        }
-      }
-    },
-    "バックグラウンド移行時にアプリをロックし、再開時に%@で認証します。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Locks the app when entering the background and requires %@ to unlock."
           }
         }
       }
@@ -3253,38 +3231,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "まだこの画質で最適化されていない保存済み書籍を HEIC 圧縮します（高画質は元解像度維持、軽量・超軽量は端末解像度 100%）。"
-          }
-        }
-      }
-    },
-    "「高画質」は元解像度のまま、「標準」〜「超軽量」は端末解像度 100% に合わせて HEIC 圧縮します。変換済みの書籍は自動的にスキップされます。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "High keeps original resolution; Standard through Ultra Compact fit 100% display resolution using HEIC. Already optimized books are skipped."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「高画質」は元解像度のまま、「標準」〜「超軽量」は端末解像度 100% に合わせて HEIC 圧縮します。変換済みの書籍は自動的にスキップされます。"
-          }
-        }
-      }
-    },
-    "まだこの画質で最適化されていない保存済み書籍を HEIC 圧縮します（高画質は元解像度維持、標準〜超軽量は端末解像度 100%）。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compresses downloaded books to HEIC (High keeps original resolution; Standard to Ultra Compact fit 100% display resolution)."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "まだこの画質で最適化されていない保存済み書籍を HEIC 圧縮します（高画質は元解像度維持、標準〜超軽量は端末解像度 100%）。"
           }
         }
       }
@@ -4352,6 +4298,227 @@
           "stringUnit": {
             "state": "translated",
             "value": "The signed-out account's books, downloads, bookmarks and reading history are removed from this device. This cannot be undone."
+          }
+        }
+      }
+    },
+    "この形式には対応していません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This format is not supported"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この形式には対応していません"
+          }
+        }
+      }
+    },
+    "この形式には対応していません（%@）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This format is not supported (%@)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この形式には対応していません（%@）"
+          }
+        }
+      }
+    },
+    "非対応の形式": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported format"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "非対応の形式"
+          }
+        }
+      }
+    },
+    "認証の有効期限が切れました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your sign-in has expired"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "認証の有効期限が切れました"
+          }
+        }
+      }
+    },
+    "認証の有効期限が切れました。再ログインしてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your sign-in has expired. Please sign in again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "認証の有効期限が切れました。再ログインしてください。"
+          }
+        }
+      }
+    },
+    "再ログイン": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign In Again"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再ログイン"
+          }
+        }
+      }
+    },
+    "サーバーまたはアカウントが切り替わったため、同期を中止しました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync stopped because the server or account changed"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバーまたはアカウントが切り替わったため、同期を中止しました"
+          }
+        }
+      }
+    },
+    "保存に失敗しました: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not save: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存に失敗しました: %@"
+          }
+        }
+      }
+    },
+    "変更を保存できていません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes are not saved"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更を保存できていません"
+          }
+        }
+      }
+    },
+    "保存を再試行": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry Saving"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存を再試行"
+          }
+        }
+      }
+    },
+    "保存しました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存しました"
+          }
+        }
+      }
+    },
+    "期限切れ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expired"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "期限切れ"
+          }
+        }
+      }
+    },
+    "未最適化の書籍を HEIC 圧縮します。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compresses books that aren't optimized yet using HEIC."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未最適化の書籍を HEIC 圧縮します。"
           }
         }
       }

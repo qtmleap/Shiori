@@ -128,7 +128,9 @@ final class ConnectionHarness {
     let clock = ManualClock()
     let librarySync = Gate()
     let model: ServerConnectionModel
+    var syncOutcome: JellyfinSyncOutcome = .completed(JellyfinReconciliationSummary())
     private(set) var syncs = 0
+    private(set) var syncFailures: [String] = []
     private(set) var completions = 0
 
     init() {
@@ -143,7 +145,9 @@ final class ConnectionHarness {
             syncLibrary: {
                 self.syncs += 1
                 await self.librarySync.pass()
+                return self.syncOutcome
             },
+            reportSyncFailure: { self.syncFailures.append($0) },
             finish: { self.completions += 1 },
         )
     }

@@ -41,6 +41,7 @@ final class MockJellyfinServer: Sendable {
         var items: [String: Item] = [:]
         var calls: [Call] = []
         var statusByItemId: [String: Int] = [:]
+        var listingStatus: Int?
         var heldEndpoint: String?
         var held: [@Sendable () -> Void] = []
     }
@@ -88,6 +89,8 @@ final class MockJellyfinServer: Sendable {
     }
 
     func setStatus(_ status: Int?, itemId: String) { state.withLock { $0.statusByItemId[itemId] = status } }
+
+    func setListingStatus(_ status: Int?) { state.withLock { $0.listingStatus = status } }
 
     /// Withholds responses of `endpoint` until `release()`. Reads are answered with the state at arrival, writes take
     /// effect on release (a slow server).
@@ -137,6 +140,7 @@ final class MockJellyfinServer: Sendable {
 
     private static func read(_ call: Call, state: State) -> (Int, Data) {
         guard let id = call.itemId else {
+            if let status = state.listingStatus { return (status, Data()) }
             let items = state.items.sorted { $0.key < $1.key }.map { id, item in
                 JellyfinBaseItem(
                     id: id,

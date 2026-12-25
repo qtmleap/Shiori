@@ -78,6 +78,9 @@ public final class LibraryStore {
     public internal(set) var persistenceLoadFailed = false
     public internal(set) var persistenceLoadErrorMessage: String?
     public internal(set) var persistenceFailureKind: PersistenceFailureKind?
+    /// Why the latest changes could not be saved; `nil` once they are. They stay queued, see
+    /// `retryPendingPersistenceWrites()`.
+    public internal(set) var persistenceWriteError: String?
 
     @ObservationIgnored var writer: ShioriPersistenceWriter?
     @ObservationIgnored let storeSpec: PersistenceStoreSpec
@@ -101,6 +104,8 @@ public final class LibraryStore {
     @ObservationIgnored let legacyStateURL: URL?
     @ObservationIgnored private(set) var loadTask: Task<Void, Never>?
     @ObservationIgnored var optimizationTask: Task<BatchOptimizationSummary, Never>?
+    /// Marks the downloads of earlier versions after a load (see `DownloadManager.excludeDownloadsFromBackup(of:)`).
+    @ObservationIgnored var backupExclusionTask: Task<Void, Never>?
     /// Last book whose progress changed; a *different* book becoming active re-sorts derived groupings once.
     @ObservationIgnored var lastActiveBookId: String?
     @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
@@ -141,6 +146,11 @@ public final class LibraryStore {
     /// Test seam (H3): gate or replace the compression step of download optimization. It only writes `output`;
     /// the guarded file replacement stays in `LibraryStore`.
     @ObservationIgnored var compressDownloadedBook: DownloadedBookCompressor = LibraryStore.compressWithEPUBCompressor
+
+    /// Test seam: replace the check an optimized copy has to pass before it takes the place of the download.
+    @ObservationIgnored var validateOptimizedBook: @Sendable (URL) throws -> ValidatedBookMetadata = {
+        try DownloadValidator.validateBookFile(at: $0)
+    }
 
     static let sanitizedVersionKey = "shiori.catalogSanitizedVersion"
     /// Set once the legacy JSON library is known to be in SwiftData, so emptying the library never re-imports it.
@@ -195,6 +205,7 @@ public final class LibraryStore {
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             self.legacyStateURL = docs?.appendingPathComponent("shiori_library_state.json")
         }
+        observeWriteOutcomes()
         observeDownloads()
         jellyfinClient.addSessionChangeObserver { [weak self] in self?.rebindToCurrentSession() }
         if inMemoryStore, container == nil, storeSpec == nil {
@@ -279,8 +290,8 @@ public final class LibraryStore {
     // MARK: - Persistence Control
 
     /// Commits all queued SwiftData writes, then pushes the Jellyfin outbox. Call on reader close / backgrounding.
-    /// Failures are kept queued for the next drain and exposed via `ShioriPersistenceWriter.lastWriteError`; nothing
-    /// is sent to the server while local writes cannot be saved.
+    /// Failures are kept queued for the next drain and exposed via `persistenceWriteError`; nothing is sent to the
+    /// server while local writes cannot be saved.
     public func flushPendingWrites() async {
         if !catalog.isLoaded { await waitUntilLoaded() }
         guard !persistenceLoadFailed, let writer, !writer.isReadOnly else { return }

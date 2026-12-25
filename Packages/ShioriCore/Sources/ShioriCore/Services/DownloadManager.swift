@@ -139,6 +139,7 @@ public final class DownloadManager: NSObject {
         removeDiscardedFiles(among: names)
         refreshLocalFileIndex()
         if usesBackgroundSession {
+            removeOrphanedStagedFiles()
             // Created right away: the system delivers the events of a relaunch to the recreated session.
             let session = downloadSession
             Task { await self.reconcile(survivors: session.tasks.2) }
@@ -186,7 +187,8 @@ public final class DownloadManager: NSObject {
         quality: DownloadQuality = .original,
         onComplete: @escaping (Result<URL, Error>) -> Void,
     ) {
-        let progress = progress(for: item)
+        // Also records the name of the book's current file.
+        _ = progress(for: item)
         // The file is named after the ID.
         guard let jfItemId = item.jellyfinItemId, (item.id as NSString).lastPathComponent == item.id, item.id != ".." else {
             onComplete(.failure(JellyfinError.invalidURL))
@@ -194,23 +196,42 @@ public final class DownloadManager: NSObject {
             return
         }
         guard !isTransferInFlight(bookId: item.id) else { return }
-        downloadGenerations[item.id, default: 0] += 1
         // A stale signal must not complete the events of a later background launch.
         if backgroundCompletionHandlers.isEmpty { didFinishBackgroundEvents = false }
-        let scope = jellyfinClient.session.map(JellyfinLibraryScope.init(session:))
-        let attempt = PersistedDownloadAttempt(bookId: item.id, scope: scope, quality: quality)
-        attempts[item.id] = attempt
         completionHandlers[item.id] = onComplete
+        enqueue(PersistedDownloadAttempt(
+            bookId: item.id,
+            scope: jellyfinClient.session.map(JellyfinLibraryScope.init(session:)),
+            quality: quality,
+            jellyfinItemId: jfItemId,
+            phase: .queued,
+        ), with: jellyfinClient)
+        refreshActiveDownloadCount()
+        startQueuedDownloads()
+    }
+
+    /// Makes `attempt` the current one of its book.
+    func beginAttempt(_ attempt: PersistedDownloadAttempt) {
+        downloadGenerations[attempt.bookId, default: 0] += 1
+        attempts[attempt.bookId] = attempt
+        let progress = progress(for: attempt.bookId)
         progress.lastErrorMessage = nil
         progress.set(.downloading(progress: 0.0))
+    }
+
+    /// Call `startQueuedDownloads()` afterwards.
+    func enqueue(_ attempt: PersistedDownloadAttempt, with jellyfinClient: JellyfinClient) {
+        let scope = jellyfinClient.session.map(JellyfinLibraryScope.init(session:))
+        beginAttempt(attempt)
+        // On disk before it waits: the app may be terminated long before its turn.
+        ledger.enqueue(attempt)
         pendingQueue.append(QueuedDownload(attempt: attempt) {
             guard jellyfinClient.session.map(JellyfinLibraryScope.init(session:)) == scope else {
                 throw JellyfinSnapshotError.sessionChanged
             }
-            return try jellyfinClient.downloadURLRequest(for: jfItemId)
+            guard let itemId = attempt.jellyfinItemId else { throw JellyfinError.invalidURL }
+            return try jellyfinClient.downloadURLRequest(for: itemId)
         })
-        refreshActiveDownloadCount()
-        startQueuedDownloads()
     }
 
     public func cancelDownload(bookId: String) {
@@ -220,7 +241,11 @@ public final class DownloadManager: NSObject {
     func cancelDownload(bookId: String, recordTombstone: Bool) {
         downloadGenerations[bookId, default: 0] += 1
         attempts.removeValue(forKey: bookId)
-        ledger.cancel(bookId: bookId, recordTombstone: recordTombstone)
+        let cancelled = ledger.cancel(bookId: bookId, recordTombstone: recordTombstone)
+        // Processing cleans up after itself; a file of an earlier launch may not have been taken up yet.
+        if case let .staged(fileName) = cancelled?.phase, activeCompressionTasks[bookId] == nil {
+            try? FileManager.default.removeItem(at: StagedDownload.directory.appendingPathComponent(fileName))
+        }
         if let task = activeTasks.removeValue(forKey: bookId) {
             taskToAttempt.removeValue(forKey: task.taskIdentifier)
             progressThrottle.clear(taskId: task.taskIdentifier)

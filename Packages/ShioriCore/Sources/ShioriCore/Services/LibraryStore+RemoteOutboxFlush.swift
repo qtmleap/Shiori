@@ -328,6 +328,7 @@ extension LibraryStore {
                 if let stale { return stale }
                 removePendingMutation(mutation)
                 return .dropped
+            // The client has marked the login as expired (see `JellyfinClient.isAuthenticationExpired`).
             case .httpError(statusCode: 401, _), .httpError(statusCode: 403, _), .notAuthenticated:
                 outcome = .abortAuth
             case let .httpError(statusCode, _) where (400 ..< 500).contains(statusCode) && ![408, 429].contains(statusCode):

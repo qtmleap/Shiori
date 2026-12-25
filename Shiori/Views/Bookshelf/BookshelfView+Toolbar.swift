@@ -96,9 +96,15 @@ extension BookshelfView {
                 } label: {
                     Label("本棚を作成", systemImage: "folder.badge.plus")
                 }
-                if jellyfinClient.isConnected {
+                if jellyfinClient.isAuthenticationExpired {
                     Button {
-                        Task { await libraryStore.syncBooksFromJellyfin() }
+                        showingConnectionSheet = true
+                    } label: {
+                        Label("再ログイン", systemImage: "person.badge.key")
+                    }
+                } else if jellyfinClient.isConnected {
+                    Button {
+                        Task { await libraryStore.syncJellyfinLibraryReportingFailure(to: toastCenter) }
                     } label: {
                         Label("Jellyfin と同期", systemImage: "arrow.triangle.2.circlepath")
                     }

@@ -14,6 +14,8 @@ struct BookDetailSheet: View {
     @State private var confirmingMarkAsUnread = false
     @State private var confirmingDeleteDownload = false
     @State private var confirmingRemove = false
+    /// Errors of this sheet; the app's toasts are hidden behind it.
+    @State private var sheetToasts = AppToastCenter()
 
     var body: some View {
         // O(1) live lookups: catalog metadata / shelves from the catalog, progress from `BookReadingState`.
@@ -78,6 +80,11 @@ struct BookDetailSheet: View {
                         }
                     } else if case let .downloading(fraction) = download.state {
                         downloadProgressRow(fraction)
+                    } else if liveBook.source == .jellyfin, !liveBook.isSupportedFormat {
+                        Button {} label: {
+                            Label(UnsupportedFormatFeedback.message(for: liveBook), systemImage: "icloud.slash")
+                        }
+                        .disabled(true)
                     } else if liveBook.source == .jellyfin {
                         Button {
                             libraryStore.downloadBook(libraryStore.live(book))
@@ -85,13 +92,6 @@ struct BookDetailSheet: View {
                             Label("ダウンロード", systemImage: "arrow.down.circle.fill")
                                 .font(.headline)
                         }
-                    }
-
-                    // A failed re-download keeps the old file readable, so the error is shown next to the actions.
-                    if let message = download.lastErrorMessage {
-                        Label(message, systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
                     }
 
                     Button {
@@ -177,11 +177,16 @@ struct BookDetailSheet: View {
                     Button("完了") { dismiss() }
                 }
             }
+            // A failed re-download keeps the old file readable, so the rows stay as they are.
+            .onChange(of: download.lastErrorMessage, initial: true) { _, message in
+                if let message { sheetToasts.show(message, isError: true) }
+            }
             // The library switched to another account or was erased.
             .onChange(of: libraryStore.activeSessionRevision) { _, _ in
                 if libraryStore.activeBook(id: book.id) == nil { dismiss() }
             }
         }
+        .appToastOverlay(sheetToasts)
     }
 
     private func downloadProgressRow(_ fraction: Double) -> some View {

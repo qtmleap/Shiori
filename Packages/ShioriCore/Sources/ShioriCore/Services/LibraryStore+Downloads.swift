@@ -33,6 +33,7 @@ extension LibraryStore {
             self?.onDownloadEvent?(.failed(bookId: bookId, message: error.localizedDescription))
         }
         if boundScope != nil { downloadManager.cancelDownloads(notMatchingScope: boundScope) }
+        downloadManager.resumeWaitingDownloads(with: jellyfinClient)
     }
 
     /// Queues a download; the outcome is reported through `onDownloadEvent`.

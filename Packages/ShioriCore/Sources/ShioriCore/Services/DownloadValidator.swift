@@ -115,9 +115,15 @@ struct StagedDownload: Sendable {
     let url: URL
     let size: Int64
 
-    /// Holds nothing but files of unfinished downloads.
+    /// Holds nothing but files of unfinished downloads. Not the temporary directory, which the system may empty while the
+    /// app is not running; excluded from backups instead.
     static var directory: URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("ShioriDownloads", isDirectory: true)
+        URL.applicationSupportDirectory.appendingPathComponent("Shiori/StagedDownloads", isDirectory: true)
+    }
+
+    static func createDirectory() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        FileManager.default.excludeFromBackup(directory)
     }
 
     static func temporaryURL(suffix: String = "") -> URL {
@@ -128,7 +134,7 @@ struct StagedDownload: Sendable {
     /// Error bodies (non-2xx) are never copied.
     static func stage(_ location: URL, response: URLResponse?, requestURL: URL?) throws -> StagedDownload {
         try DownloadValidator.validateHTTPResponse(response, requestURL: requestURL)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try createDirectory()
         let tempCopy = temporaryURL()
         try FileManager.default.moveItem(at: location, to: tempCopy)
         let size = DownloadValidator.byteCount(of: tempCopy)

@@ -112,6 +112,7 @@ struct ShelfListRow: View {
                             }
                             ShelfListRowStatus(
                                 reading: reading, download: download, secondaryColor: palette.secondaryText,
+                                isSupported: book.isSupportedFormat,
                             )
                         }
                         Spacer(minLength: 0)
@@ -119,7 +120,10 @@ struct ShelfListRow: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .bookTileAccessibility(title: book.title, reading: reading, download: download, open: open)
+                .bookTileAccessibility(
+                    title: book.title, reading: reading, download: download,
+                    isSupported: book.isSupportedFormat, open: open,
+                )
 
                 Button {
                     onShowDetail()
@@ -142,6 +146,7 @@ struct ShelfListRowStatus: View {
     let reading: BookReadingState
     let download: BookDownloadProgress
     var secondaryColor: Color = .secondary
+    var isSupported: Bool = true
 
     var body: some View {
         HStack(spacing: 8) {
@@ -152,6 +157,10 @@ struct ShelfListRowStatus: View {
             }
             if download.state.isDownloaded {
                 Label("DL済", systemImage: "checkmark.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(secondaryColor)
+            } else if !isSupported {
+                Label("非対応の形式", systemImage: "icloud.slash")
                     .font(.caption2)
                     .foregroundStyle(secondaryColor)
             }

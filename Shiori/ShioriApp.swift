@@ -24,11 +24,7 @@ struct ShioriApp: App {
         if let accent = UIColor(named: "AccentColor") {
             UIView.appearance().tintColor = accent
         }
-        UITabBar.appearance().unselectedItemTintColor = UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor(white: 0.68, alpha: 1.0)
-                : UIColor(red: 0.42, green: 0.36, blue: 0.30, alpha: 1.0)
-        }
+        Self.configureTabBarAppearance()
         let isTestHost = Self.isHostingUnitTests
         let jf = JellyfinClient(restorePersistedSession: !isTestHost)
         let testBooks = FileManager.default.temporaryDirectory.appendingPathComponent("unit-test-host-books")
@@ -78,6 +74,34 @@ struct ShioriApp: App {
                     break
             }
         }
+    }
+
+    /// Inactive items dark enough for the Maple tab bar (about 7:1). `unselectedItemTintColor` alone does not reach
+    /// every item layout.
+    private static func configureTabBarAppearance() {
+        let inactive = UIColor { trait in
+            trait.userInterfaceStyle == .dark
+                ? UIColor(white: 0.68, alpha: 1.0)
+                : UIColor(red: 0.34, green: 0.26, blue: 0.18, alpha: 1.0)
+        }
+        let standard = UITabBarAppearance()
+        standard.configureWithDefaultBackground()
+        let scrollEdge = UITabBarAppearance()
+        scrollEdge.configureWithTransparentBackground()
+        for appearance in [standard, scrollEdge] {
+            let layouts = [
+                appearance.stackedLayoutAppearance,
+                appearance.inlineLayoutAppearance,
+                appearance.compactInlineLayoutAppearance,
+            ]
+            for layout in layouts {
+                layout.normal.iconColor = inactive
+                layout.normal.titleTextAttributes = [.foregroundColor: inactive]
+            }
+        }
+        UITabBar.appearance().standardAppearance = standard
+        UITabBar.appearance().scrollEdgeAppearance = scrollEdge
+        UITabBar.appearance().unselectedItemTintColor = inactive
     }
 
     /// App Store the update check asks, from the device region.

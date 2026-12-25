@@ -76,6 +76,15 @@ final class BookOpener {
     }
 
     private func download(_ book: MangaItem, thenOpen request: PendingBookOpen, in library: LibraryStore) {
+        // Nothing is fetched for a file the reader could not open anyway.
+        guard book.isSupportedFormat else {
+            toasts?.show(UnsupportedFormatFeedback.message(for: book), isError: true)
+            return
+        }
+        guard !library.jellyfinClient.isAuthenticationExpired else {
+            toasts?.show(SyncFeedback.authenticationExpiredMessage, isError: true)
+            return
+        }
         guard library.jellyfinClient.isConnected else {
             toasts?.show(String(localized: "Jellyfin サーバーに接続していません"), isError: true)
             return

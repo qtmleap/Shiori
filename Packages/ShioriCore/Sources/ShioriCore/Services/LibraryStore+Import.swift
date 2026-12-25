@@ -92,18 +92,41 @@ extension LibraryStore {
 
     // MARK: - Local Import (background)
 
-    /// Imports several files one after another. Files that cannot be read are skipped and leave nothing behind.
+    /// Imports several files one after another and returns once they are saved. Files that cannot be read or saved are
+    /// skipped and leave nothing behind, so they can be imported again.
     public func importLocalBooks(from securityScopedURLs: [URL]) async -> LocalImportSummary {
-        var imported: [MangaItem] = []
+        guard !securityScopedURLs.isEmpty else { return LocalImportSummary(imported: [], firstErrorMessage: nil) }
+        if !catalog.isLoaded { await waitUntilLoaded() }
+        guard !persistenceLoadFailed, let writer, !writer.isReadOnly else {
+            return LocalImportSummary(imported: [], firstErrorMessage: Self.persistenceUnavailableMessage)
+        }
+        var inserted: [InsertedImport] = []
         var firstErrorMessage: String?
         for url in securityScopedURLs {
             do {
-                try await imported.append(importLocalEPUB(from: url))
+                try await inserted.append(insertLocalBook(from: url))
             } catch {
                 firstErrorMessage = firstErrorMessage ?? error.localizedDescription
             }
         }
-        return LocalImportSummary(imported: imported, firstErrorMessage: firstErrorMessage)
+        var writeError: any Error = PersistenceWriteError.readOnlyStore
+        do {
+            try await writer.flush()
+        } catch {
+            writeError = error
+        }
+        // Not simply all or nothing: some may have been committed before a failure, and a database that became read-only
+        // meanwhile drops writes without one.
+        let unsaved = inserted.filter { ($0.sequence ?? .max) > writer.committedSequence }.map(\.item)
+        if !unsaved.isEmpty {
+            removeBooks(unsaved)
+            let unsavedIds = Set(unsaved.map(\.id))
+            inserted.removeAll { unsavedIds.contains($0.item.id) }
+            firstErrorMessage = firstErrorMessage ?? writeError.localizedDescription
+        }
+        // Not before: a failed import must not cost the user the samples.
+        if !inserted.isEmpty { pruneSampleBooksIfRealLibraryExists() }
+        return LocalImportSummary(imported: inserted.map(\.item), firstErrorMessage: firstErrorMessage)
     }
 
     private struct ImportedEPUB: Sendable {
@@ -112,9 +135,22 @@ extension LibraryStore {
         let sizeBytes: Int64?
     }
 
+    private struct InsertedImport {
+        let item: MangaItem
+        /// Of the write that saves it; `nil` when the database is read-only.
+        let sequence: Int64?
+    }
+
+    /// Imports one file without waiting until it is saved. User-facing imports go through `importLocalBooks(from:)`.
+    public func importLocalEPUB(from securityScopedURL: URL) async throws -> MangaItem {
+        let item = try await insertLocalBook(from: securityScopedURL).item
+        pruneSampleBooksIfRealLibraryExists()
+        return item
+    }
+
     /// Copies and parses an EPUB off the main thread, then inserts it at the front of the library.
     /// The security scope stays open for the whole operation.
-    public func importLocalEPUB(from securityScopedURL: URL) async throws -> MangaItem {
+    private func insertLocalBook(from securityScopedURL: URL) async throws -> InsertedImport {
         guard !isErasingLibrary else { throw CancellationError() }
         let didAccess = securityScopedURL.startAccessingSecurityScopedResource()
         defer {
@@ -173,8 +209,6 @@ extension LibraryStore {
         downloadManager.registerLocalFile(named: item.localFileName ?? "", bookId: item.id, sizeBytes: imported.sizeBytes)
         catalog.insert([(item, imported.derived)], atFront: true)
         readingState.seed([item])
-        writer?.upsertBook(item)
-        pruneSampleBooksIfRealLibraryExists()
-        return item
+        return InsertedImport(item: item, sequence: writer?.enqueue { $0.upsertBook(item) })
     }
 }

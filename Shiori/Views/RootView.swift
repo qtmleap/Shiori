@@ -131,6 +131,13 @@ struct RootView: View {
                     hasCompletedOnboarding = true
                 },
             )
+            .environment(toastCenter)
+        }
+        .onChange(of: libraryStore.persistenceWriteError, initial: true) { _, reason in
+            if let reason { toastCenter.show(PersistenceFeedback.writeFailure(reason), isError: true) }
+        }
+        .onChange(of: jellyfinClient.isAuthenticationExpired) { _, isExpired in
+            if isExpired { toastCenter.show(SyncFeedback.authenticationExpiredMessage, isError: true) }
         }
         .onAppear {
             opener.attach(library: libraryStore, toasts: toastCenter)

@@ -5,6 +5,8 @@ extension MockJellyfinServer {
     struct Authentication: Sendable {
         var passwords = ["reader": "secret"]
         var isQuickConnectEnabled = true
+        /// Answer to the question whether it is enabled.
+        var quickConnectStatus = 200
         /// Account that approved the pending Quick Connect code, if any.
         var quickConnectUser: String?
         /// Answers every login attempt instead of checking it.
@@ -24,7 +26,9 @@ extension MockJellyfinServer {
         guard let path = request.url?.path else { return nil }
         let answers: [String: (inout Authentication, URLRequest) -> (status: Int, body: String)] = [
             "GET /System/Info/Public": { _, _ in (200, #"{"ServerName":"Mock","Id":"srv-1","Version":"10.9.0"}"#) },
-            "GET /QuickConnect/Enabled": { state, _ in (200, "\(state.isQuickConnectEnabled)") },
+            "GET /QuickConnect/Enabled": { state, _ in
+                (state.quickConnectStatus, "\(state.isQuickConnectEnabled)")
+            },
             "POST /QuickConnect/Initiate": { state, _ in
                 state.quickConnectUser = nil
                 return (200, Self.quickConnectState(approved: false))

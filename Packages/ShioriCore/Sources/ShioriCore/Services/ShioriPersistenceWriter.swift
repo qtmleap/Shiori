@@ -33,6 +33,8 @@ public final class ShioriPersistenceWriter {
     public var coalescingDelayNanoseconds: UInt64
     /// Error of the most recent transaction (`nil` once a transaction commits).
     public private(set) var lastWriteError: (any Error)?
+    /// Called with the error of every transaction that nothing newer superseded, or `nil` when it was committed.
+    var onTransactionSettled: (@MainActor ((any Error)?) -> Void)?
     /// When `true` every enqueue is dropped (set after a failed launch load so an unreadable store is never
     /// overwritten with a partial library).
     public var isReadOnly = false
@@ -141,6 +143,7 @@ public final class ShioriPersistenceWriter {
             carried.merge(newer: pending)
             pending = carried
         }
+        onTransactionSettled?(result.error)
     }
 
     /// Drains everything and waits until all queued transactions finished; throws if the last one failed (its

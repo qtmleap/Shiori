@@ -112,42 +112,6 @@ extension DownloadManager {
         }
     }
 
-    // MARK: - Relaunch
-
-    /// Takes over the transfers the system continued while the app was not running, then admits new downloads. Tasks
-    /// that were cancelled, superseded or belong to another account are cancelled instead.
-    func reconcile(survivors: [URLSessionDownloadTask]) {
-        for task in survivors {
-            guard let metadata = BackgroundTaskMetadata(taskDescription: task.taskDescription),
-                  let attempt = adoptAttempt(metadata)
-            else {
-                task.cancel()
-                continue
-            }
-            // Its result is already on the way through `delegateEvents`.
-            guard task.state != .completed, !isTransferInFlight(bookId: attempt.bookId) else { continue }
-            activeTasks[attempt.bookId] = task
-            taskToAttempt[task.taskIdentifier] = attempt
-        }
-        hasReconciledSurvivors = true
-        continueQueues()
-    }
-
-    /// The attempt a task of an earlier launch belongs to, if it is still wanted.
-    func adoptAttempt(_ metadata: BackgroundTaskMetadata) -> DownloadAttempt? {
-        guard let persisted = ledger.currentAttempt(bookId: metadata.bookId, token: metadata.token) else { return nil }
-        if let current = attempts[metadata.bookId] {
-            return current.token == metadata.token ? current.attempt : nil
-        }
-        if let acceptedScope, !persisted.belongs(to: acceptedScope) {
-            ledger.cancel(bookId: metadata.bookId)
-            return nil
-        }
-        attempts[metadata.bookId] = persisted
-        progress(for: metadata.bookId).set(.downloading(progress: 0.0))
-        return persisted.attempt
-    }
-
     // MARK: - Background Events
 
     /// Stores the system's completion handler (`application(_:handleEventsForBackgroundURLSession:completionHandler:)`).

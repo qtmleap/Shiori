@@ -85,6 +85,7 @@ extension LibraryStore {
             unfinishedErasureScope = nil
         }
         downloadManager.cancelDownloads(notMatchingScope: scope)
+        downloadManager.resumeWaitingDownloads(with: jellyfinClient)
         sharedCaches.resetCovers()
         publishBooks(allKnownBooks)
         if catalog.isLoaded, !persistenceLoadFailed { recordLegacyOwnerOfCurrentSession() }
@@ -146,6 +147,11 @@ extension LibraryStore {
         if let boundScope { offlineScopePolicy = .scope(boundScope) }
         jellyfinClient.signOut()
         sharedCaches.clearCoverMemory()
+    }
+
+    /// Whether the user signed out, kept the downloads, and still sees remote books of that account.
+    public var hasRetainedOfflineLibrary: Bool {
+        jellyfinClient.session == nil && retainedOfflineScope != nil && catalog.books.contains { $0.source == .jellyfin }
     }
 
     private var retainedOfflineScope: JellyfinLibraryScope? {

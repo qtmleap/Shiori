@@ -20,6 +20,13 @@ extension LibraryStore {
         _ = await reconcileJellyfinLibrary()
     }
 
+    /// `reconcileJellyfinLibrary()` for callers that react to the outcome. A refused login ends as `.failed` and sets
+    /// `JellyfinClient.isAuthenticationExpired`.
+    @discardableResult
+    public func syncJellyfinLibrary() async -> JellyfinSyncOutcome {
+        await reconcileJellyfinLibrary()
+    }
+
     /// Fetches a complete, verified snapshot of every Jellyfin Book and reconciles the local library against it:
     /// server metadata is rebuilt, new items are inserted, reappearing items are revived with their progress, and
     /// remote-only rows the server no longer lists are hidden (reversibly). Downloads, in-flight transfers, local

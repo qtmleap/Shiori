@@ -17,6 +17,7 @@ extension JellyfinClient {
         }
     }
 
+    /// Throws when the server could not be asked, which says nothing about whether Quick Connect is enabled.
     public func isQuickConnectEnabled(serverURL: String) async throws -> Bool {
         let client = try makeAPIClient(baseURL: serverURL)
         do {
@@ -28,7 +29,10 @@ extension JellyfinClient {
                 .lowercased()
             return text == "true"
         } catch {
-            return false
+            let mapped = mapError(error)
+            // Servers from before Quick Connect do not have the endpoint.
+            if case JellyfinError.httpError(statusCode: 404, _) = mapped { return false }
+            throw mapped
         }
     }
 

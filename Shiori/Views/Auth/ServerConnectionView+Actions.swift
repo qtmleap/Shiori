@@ -25,6 +25,10 @@ extension ServerConnectionView {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+            } else if model.errorMessage != nil {
+                Text("期限切れ")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 6)
@@ -54,16 +58,6 @@ extension ServerConnectionView {
     var primaryActionBar: some View {
         let palette = ShioriPalette(appearance: appearance)
         return VStack(spacing: 8) {
-            if let errorMessage = model.errorMessage {
-                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.red)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-
             Button {
                 Task {
                     switch model.authMethod {
@@ -111,9 +105,11 @@ extension ServerConnectionView {
     }
 
     var services: ServerConnectionModel.Services {
-        ServerConnectionModel.Services(
+        let toasts = appToasts
+        return ServerConnectionModel.Services(
             client: jellyfinClient,
-            syncLibrary: { await libraryStore.syncBooksFromJellyfin() },
+            syncLibrary: { await libraryStore.syncJellyfinLibraryAwaitingResult() },
+            reportSyncFailure: { toasts?.show($0, isError: true) },
             finish: {
                 onComplete?()
                 dismiss()

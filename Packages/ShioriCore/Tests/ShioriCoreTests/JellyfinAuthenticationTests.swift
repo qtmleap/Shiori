@@ -168,6 +168,25 @@ final class JellyfinAuthenticationTests: XCTestCase {
         XCTAssertEqual(server.authenticationRequests.map { $0.url?.lastPathComponent }, ["Enabled"])
     }
 
+    func testUnreachableServerIsNotReportedAsDisabledQuickConnect() async throws {
+        for status in [500, 503] {
+            server.authentication.withLock { $0.quickConnectStatus = status }
+            let reported = await httpStatus { try await client.initiateQuickConnect(serverURL: server.url) }
+            XCTAssertEqual(reported, status)
+        }
+        server.authentication.withLock { $0.quickConnectStatus = 404 }
+        let isEnabled = try await client.isQuickConnectEnabled(serverURL: server.url)
+        XCTAssertFalse(isEnabled, "a server without the feature")
+
+        server.stop()
+        do {
+            _ = try await client.initiateQuickConnect(serverURL: server.url)
+            XCTFail("expected an error")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .cannotConnectToHost, "\(error)")
+        }
+    }
+
     // MARK: Server URL
 
     func testServerURLNormalization() {
@@ -187,7 +206,10 @@ final class JellyfinAuthenticationTests: XCTestCase {
             ("jf.home.arpa:8096", "http://jf.home.arpa:8096"),
             ("jf.internal", "http://jf.internal"),
             ("notlocal.lan.example.com", "https://notlocal.lan.example.com"),
-            ("8.8.8.8", "http://8.8.8.8"),
+            ("8.8.8.8", "https://8.8.8.8"),
+            ("203.0.113.7:8096/jellyfin", "https://203.0.113.7:8096/jellyfin"),
+            ("http://8.8.8.8", "http://8.8.8.8"),
+            ("[2001:4860:4860::8888]:8096", "https://[2001:4860:4860::8888]:8096"),
             ("https://example.com/media/jellyfin//", "https://example.com/media/jellyfin"),
             ("192.168.1.10", "http://192.168.1.10"),
             ("192.168.1.10:8096/", "http://192.168.1.10:8096"),
@@ -200,6 +222,25 @@ final class JellyfinAuthenticationTests: XCTestCase {
         ]
         for (raw, expected) in table {
             XCTAssertEqual(JellyfinClient.normalizeServerURL(raw), expected, "input: \(raw)")
+        }
+    }
+
+    func testOnlyAddressesOutsideThePublicInternetDefaultToHTTP() {
+        let hosts: [(isPrivate: Bool, addresses: [String])] = [
+            (true, [
+                "10.0.0.1", "10.255.255.255", "172.16.0.1", "172.31.255.255", "192.168.0.1", "127.0.0.1", "169.254.1.1",
+                "100.64.0.1", "100.127.255.255", "::1", "fe80::1", "febf::1", "fe80::1%en0", "fd7a:115c:a1e0::1",
+                "::ffff:192.168.1.10",
+            ]),
+            (false, [
+                "9.255.255.255", "11.0.0.1", "172.15.255.255", "172.32.0.1", "192.167.1.1", "192.169.1.1", "169.253.1.1",
+                "100.63.255.255", "100.128.0.1", "1.1.1.1", "2606:4700::1111", "fec0::1", "::ffff:8.8.8.8", "::2",
+            ]),
+        ]
+        for (isPrivate, addresses) in hosts {
+            for address in addresses {
+                XCTAssertEqual(JellyfinClient.isLocalOrPrivateHost(address), isPrivate, address)
+            }
         }
     }
 

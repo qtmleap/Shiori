@@ -79,6 +79,32 @@ struct ShioriPalette {
         }
     }
 
+    /// Ink of warnings; system orange is unreadable on the warm surfaces.
+    var warningText: Color {
+        switch appearance {
+            case .walnut: Color(red: 1.0, green: 0.70, blue: 0.30)
+            case .maple: Color(red: 0.62, green: 0.30, blue: 0.0)
+            case .system: .red
+        }
+    }
+
+    /// Opaque gradient of a cover without artwork.
+    var placeholderTop: Color {
+        switch appearance {
+            case .walnut: Color(red: 0.30, green: 0.23, blue: 0.17)
+            case .maple: Color(red: 0.86, green: 0.78, blue: 0.65)
+            case .system: Color(uiColor: .systemGray5)
+        }
+    }
+
+    var placeholderBottom: Color {
+        switch appearance {
+            case .walnut: Color(red: 0.20, green: 0.15, blue: 0.11)
+            case .maple: Color(red: 0.78, green: 0.68, blue: 0.53)
+            case .system: Color(uiColor: .systemGray4)
+        }
+    }
+
     var backgroundGradient: LinearGradient {
         LinearGradient(
             colors: [backgroundTop, backgroundBottom],
@@ -102,6 +128,7 @@ struct ShioriScreenBackgroundModifier: ViewModifier {
             .toolbarBackground(palette.tabBarBackground, for: .tabBar)
             .toolbarBackground(palette.isCustomWarmTheme ? .visible : .automatic, for: .tabBar)
             .tint(.accentColor)
+            .environment(\.shioriAppearance, appearance)
     }
 }
 
@@ -120,7 +147,13 @@ struct ShioriSheetBackgroundModifier: ViewModifier {
                 .isCustomWarmTheme ? AnyShapeStyle(palette.backgroundTop) : AnyShapeStyle(.regularMaterial))
             .preferredColorScheme(palette.preferredColorScheme)
             .tint(.accentColor)
+            .environment(\.shioriAppearance, appearance)
     }
+}
+
+extension EnvironmentValues {
+    /// Appearance of the enclosing screen, including a shelf's own override.
+    @Entry var shioriAppearance: ShelfAppearance?
 }
 
 extension View {

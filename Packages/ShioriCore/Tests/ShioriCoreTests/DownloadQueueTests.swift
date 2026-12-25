@@ -215,7 +215,7 @@ final class DownloadQueueTests: XCTestCase {
                 )
             }
             let summary = await store.optimizeDownloadedBooks(quality: .compact)
-            XCTAssertEqual(summary.optimizedCount, 1)
+            XCTAssertEqual([summary.optimizedCount, summary.unchangedCount], shrinks ? [1, 0] : [0, 1])
             XCTAssertEqual(store.book(id: harness.bookId)?.optimizedQuality, shrinks ? .compact : previous)
         }
     }

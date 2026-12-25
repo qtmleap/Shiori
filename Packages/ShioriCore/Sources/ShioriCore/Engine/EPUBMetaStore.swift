@@ -38,7 +38,8 @@ struct EPUBMetaRecord: Codable {
     /// v3: CRLF inside a paragraph collapses like any other source line break; prefixed package documents are read.
     /// v4: records are bound to the file's inode.
     /// v5: ruby readings are kept as annotations.
-    static let currentVersion = 5
+    /// v6: image archives no longer claim to be read right to left.
+    static let currentVersion = 6
 
     struct PageRecord: Codable {
         var imagePath: String?

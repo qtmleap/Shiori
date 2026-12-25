@@ -22,6 +22,8 @@ struct DownloadStateBadge: View {
     let progress: BookDownloadProgress
     /// `true` when the cloud-only badge may be shown (caller folds in `book.source == .jellyfin`).
     let showCloudBadge: Bool
+    /// `false` marks a cloud book that cannot be downloaded.
+    var isSupported: Bool = true
 
     var body: some View {
         switch progress.state {
@@ -36,7 +38,7 @@ struct DownloadStateBadge: View {
                 }
                 .frame(width: 22, height: 22)
             case .notDownloaded where showCloudBadge:
-                Image(systemName: "icloud.and.arrow.down")
+                Image(systemName: isSupported ? "icloud.and.arrow.down" : "icloud.slash")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.white)
                     .padding(4)
@@ -251,8 +253,13 @@ struct BookContextMenuItems: View {
         }
         if book.source == .jellyfin && !downloadProgress.state.isDownloaded && !downloadProgress.isDownloading {
             Button { libraryStore.downloadBook(libraryStore.live(book)) } label: {
-                Label("ダウンロード", systemImage: "arrow.down.circle")
+                if book.isSupportedFormat {
+                    Label("ダウンロード", systemImage: "arrow.down.circle")
+                } else {
+                    Label("非対応の形式", systemImage: "icloud.slash")
+                }
             }
+            .disabled(!book.isSupportedFormat)
         }
         if allowsDelete {
             if LibraryStore.canRemoveFromLibrary(book) {

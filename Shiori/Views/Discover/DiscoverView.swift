@@ -8,6 +8,7 @@ struct DiscoverView: View {
     @Environment(LibraryStore.self) private var libraryStore
     @Environment(CatalogStore.self) private var catalog
     @Environment(SettingsStore.self) private var settingsStore
+    @Environment(AppToastCenter.self) private var toastCenter: AppToastCenter?
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var randomSeed: UInt64 = .init(Date().timeIntervalSince1970)
@@ -100,7 +101,7 @@ struct DiscoverView: View {
                         .padding(.vertical, 12)
                     }
                     .refreshable {
-                        await libraryStore.syncBooksFromJellyfin()
+                        await libraryStore.syncJellyfinLibraryReportingFailure(to: toastCenter)
                     }
                 }
             }

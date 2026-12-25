@@ -38,11 +38,12 @@ extension BookshelfView {
         Task {
             let summary = await libraryStore.importLocalBooks(from: urls)
             isImporting = false
-            if let message = summary.firstErrorMessage {
-                toastCenter?.show(message, isError: true)
-            } else {
-                toastCenter?.show(String(localized: "\(summary.imported.count)冊をインポートしました"))
-            }
+            let result = PersistenceFeedback.importResult(
+                count: summary.imported.count,
+                firstError: summary.firstErrorMessage,
+                writeError: libraryStore.persistenceWriteError,
+            )
+            toastCenter?.show(result.message, isError: result.isError)
         }
     }
 }

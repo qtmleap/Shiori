@@ -81,7 +81,9 @@ struct SeriesDetailView: View {
         .shioriScreenStyle(appearance)
         .toolbar {
             // `hasLocalFile` tracks only `localFilesRevision` (not per-book progress ticks).
-            let downloadable = booksInSeries.filter { $0.source == .jellyfin && !downloadManager.hasLocalFile($0) }
+            let downloadable = booksInSeries.filter {
+                $0.source == .jellyfin && $0.isSupportedFormat && !downloadManager.hasLocalFile($0)
+            }
             if !downloadable.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {

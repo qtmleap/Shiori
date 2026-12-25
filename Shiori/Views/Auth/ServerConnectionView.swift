@@ -17,6 +17,8 @@ struct ServerConnectionView: View {
     @Environment(SettingsStore.self) var settingsStore
     @Environment(\.dismiss) var dismiss
     @Environment(\.horizontalSizeClass) var sizeClass
+    /// Outlives this screen, so a failed first sync is still told after it closed.
+    @Environment(AppToastCenter.self) var appToasts: AppToastCenter?
 
     var isRegularWidth: Bool {
         sizeClass == .regular
@@ -29,6 +31,8 @@ struct ServerConnectionView: View {
     typealias AuthMethod = ServerConnectionModel.AuthMethod
 
     @State var model = ServerConnectionModel()
+    /// Errors of this screen; the app's toasts are hidden behind it.
+    @State private var screenToasts = AppToastCenter()
 
     var appearance: ShelfAppearance {
         settingsStore.shelfAppearance
@@ -80,6 +84,11 @@ struct ServerConnectionView: View {
         .onDisappear {
             model.dismiss()
         }
+        .onChange(of: model.errorRevision) { _, _ in
+            if let message = model.errorMessage { screenToasts.show(message, isError: true) }
+        }
+        // Clears the primary action bar.
+        .appToastOverlay(screenToasts, bottomPadding: 88)
         .preferredColorScheme(palette.preferredColorScheme)
         .tint(.accentColor)
         .presentationBackground(

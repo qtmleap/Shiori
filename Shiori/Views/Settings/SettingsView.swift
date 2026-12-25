@@ -20,11 +20,16 @@ struct SettingsView: View {
     @State var showingDeleteOfflineConfirm = false
     /// Books left behind by a failed erasure are hidden, so the delete button has to stay for a retry.
     @State var accountErasureFailed = false
+    @State var isRetryingSave = false
     @State var appIconController = AppIconController()
     @Environment(\.scenePhase) private var scenePhase
 
     var appearance: ShelfAppearance {
         settingsStore.shelfAppearance
+    }
+
+    var palette: ShioriPalette {
+        ShioriPalette(appearance: appearance)
     }
 
     /// Cached byte total (no disk I/O in `body`); refreshed asynchronously by `.task`.
@@ -46,6 +51,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                persistenceSection
                 jellyfinSection
                 appearanceSection
                 readerSection
@@ -104,7 +110,7 @@ struct SettingsView: View {
                 }
                 Button("キャンセル", role: .cancel) {}
             } message: {
-                Text("まだこの画質で最適化されていない保存済み書籍を HEIC 圧縮します（高画質は元解像度維持、標準〜超軽量は端末解像度 100%）。")
+                Text("未最適化の書籍を HEIC 圧縮します。")
             }
             .confirmationDialog("キャッシュを削除しますか？", isPresented: $showingClearCacheConfirm, titleVisibility: .visible) {
                 Button("キャッシュを削除", role: .destructive) {
