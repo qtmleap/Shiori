@@ -121,6 +121,65 @@ final class JellyfinAuthenticationTests: XCTestCase {
         }
     }
 
+    // MARK: Checking a Login Without Signing In
+
+    func testAuthenticatingChangesNothingBeforeTheSessionIsInstalled() async throws {
+        server.approveQuickConnect(user: "phone")
+        server.authentication.withLock { $0.passwords["other"] = "secret" }
+        try await logIn()
+        let (before, epoch, stored) = (client.session, client.sessionEpoch, credentials.values)
+        var changes = 0
+        client.addSessionChangeObserver { changes += 1 }
+
+        let byPassword = try await client.authenticate(serverURL: server.url, username: "other", password: "secret")
+        let byCode = try await client.authenticate(
+            serverURL: server.url, serverInfo: info, quickConnectSecret: MockJellyfinServer.quickConnectSecret,
+        )
+        XCTAssertEqual(byPassword.accessToken, "token-other")
+        XCTAssertEqual(byPassword.serverSession.username, "other")
+        XCTAssertEqual(byCode.accessToken, "token-phone")
+        for current in try [XCTUnwrap(client), launch()] {
+            XCTAssertEqual(current.session, before)
+            XCTAssertEqual(current.accessToken, "token-reader")
+        }
+        XCTAssertEqual(client.sessionEpoch, epoch)
+        XCTAssertEqual(credentials.values, stored)
+        XCTAssertEqual(changes, 0)
+
+        client.installSession(byPassword)
+        for current in try [XCTUnwrap(client), launch()] {
+            XCTAssertEqual(current.session, byPassword.serverSession)
+            XCTAssertEqual(current.accessToken, "token-other")
+        }
+        XCTAssertEqual(changes, 1)
+    }
+
+    func testCancelledSignInsDoNotReplaceTheLogin() async throws {
+        let session = try await logIn()
+        server.approveQuickConnect(user: "phone")
+        let (client, info, url) = try (XCTUnwrap(client), info, server.url)
+        let attempts = [
+            Task {
+                try await client.authenticateWithQuickConnect(
+                    serverURL: url, serverInfo: info, secret: MockJellyfinServer.quickConnectSecret,
+                )
+            },
+            Task { try await client.signIn(serverURL: url, username: "reader", password: "secret") },
+        ]
+        for attempt in attempts {
+            attempt.cancel()
+            guard case .failure = await attempt.result else { return XCTFail("signed in") }
+        }
+        XCTAssertEqual(client.session, session)
+        XCTAssertEqual(client.accessToken, "token-reader")
+    }
+
+    func testSignInProbesTheServerAndInstallsTheSession() async throws {
+        let session = try await client.signIn(serverURL: " \(server.url)/ ", username: "reader", password: "secret")
+        XCTAssertEqual(session.serverURL, server.url)
+        XCTAssertEqual(launch().session, session)
+    }
+
     // MARK: Quick Connect
 
     func testQuickConnectFromCodeToSession() async throws {

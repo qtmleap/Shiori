@@ -84,7 +84,7 @@ struct RootView: View {
                 .environment(\.readerTransition, ReaderTransitionContext(namespace: readerZoomNamespace, box: transitionBox))
                 .environment(\.bookOpener, opener)
                 .environment(toastCenter)
-                .fullScreenCover(item: $opener.readerLaunch, onDismiss: opener.readerDidClose) { request in
+                .fullScreenCover(item: $opener.readerLaunch, onDismiss: readerDidDismiss) { request in
                     ReaderView(
                         book: request.book,
                         initialPage: request.initialPage,
@@ -92,6 +92,8 @@ struct RootView: View {
                         onOpenNextVolume: opener.openAfterReader,
                     )
                     .shioriReaderZoomDestination(sourceID: request.sourceID, namespace: readerZoomNamespace)
+                    // Attached outside the `.environment(toastCenter)` above, so the cover does not inherit it.
+                    .environment(toastCenter)
                 }
             } else {
                 // Lightweight launch placeholder while the persisted library loads in the background
@@ -198,6 +200,12 @@ struct RootView: View {
                 return !libraryStore.catalog.lastSyncFailed
             },
         )
+    }
+
+    private func readerDidDismiss() {
+        opener.readerDidClose()
+        // Last, so that an unsaved library is not replaced by another message.
+        PersistenceFeedback.reportOutstandingFailure(libraryStore.persistenceWriteError, to: toastCenter)
     }
 
     private func openBook(_ book: MangaItem, page: Int?) {

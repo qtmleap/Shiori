@@ -7,6 +7,8 @@ enum SyncFeedback {
     static func errorMessage(for outcome: JellyfinSyncOutcome, isAuthenticationExpired: Bool = false) -> String? {
         let message: String? = switch outcome {
             case let .failed(reason): String(localized: "同期エラー: \(reason)")
+            case let .partialSyncFailure(failedOutboundCount, message):
+                String(localized: "一部の変更を同期できませんでした（\(failedOutboundCount) 件）: \(message)")
             case .sessionChanged: String(localized: "サーバーまたはアカウントが切り替わったため、同期を中止しました")
             case .notConnected: String(localized: "Jellyfin サーバーに接続していません")
             case .completed, .alreadyRunning, .cancelled: nil
@@ -50,6 +52,13 @@ enum PersistenceFeedback {
         String(localized: "保存に失敗しました: \(reason)")
     }
 
+    /// Tells again about a save that is still failing: the reader may have been in front of the first toast.
+    @MainActor
+    static func reportOutstandingFailure(_ reason: String?, to toasts: AppToastCenter) {
+        guard let reason else { return }
+        toasts.show(writeFailure(reason), isError: true)
+    }
+
     /// Never reports success for books that are not on disk.
     static func importResult(
         count: Int, firstError: String?, writeError: String?,
@@ -57,6 +66,33 @@ enum PersistenceFeedback {
         if let firstError { return (firstError, true) }
         if let writeError { return (writeFailure(writeError), true) }
         return (String(localized: "\(count)冊をインポートしました"), false)
+    }
+}
+
+/// Wording of a finished batch optimization. A failed book is always mentioned.
+@MainActor
+enum OptimizationFeedback {
+    static func result(
+        optimized: Int, failed: Int, savedBytes: Int64, wasCancelled: Bool,
+    ) -> (message: String, isError: Bool) {
+        if wasCancelled {
+            return failed > 0
+                ? (String(localized: "最適化を中止しました（\(optimized) 冊完了、\(failed) 冊失敗）"), true)
+                : (String(localized: "最適化を中止しました（\(optimized) 冊完了）"), false)
+        }
+        if failed > 0 {
+            return optimized > 0
+                ? (String(localized: "\(optimized) 冊を最適化しました（\(failed) 冊は失敗）"), true)
+                : (String(localized: "最適化に失敗しました（\(failed) 冊）"), true)
+        }
+        if optimized == 0 {
+            return (String(localized: "すべての保存済み書籍は最適化済みです"), false)
+        }
+        if savedBytes > 0 {
+            let savedText = ByteSizeText.total(savedBytes)
+            return (String(localized: "\(optimized) 冊を最適化しました（\(savedText) 節約）"), false)
+        }
+        return (String(localized: "\(optimized) 冊を最適化済みとして記録しました"), false)
     }
 }
 

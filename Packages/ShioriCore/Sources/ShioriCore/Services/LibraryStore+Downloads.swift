@@ -32,6 +32,9 @@ extension LibraryStore {
         downloadManager.onDownloadFailed = { [weak self] bookId, error in
             self?.onDownloadEvent?(.failed(bookId: bookId, message: error.localizedDescription))
         }
+        downloadManager.onAuthenticationRefused = { [weak self] accessToken in
+            self?.jellyfinClient.noteAuthenticationRefusal(ofToken: accessToken)
+        }
         if boundScope != nil { downloadManager.cancelDownloads(notMatchingScope: boundScope) }
         downloadManager.resumeWaitingDownloads(with: jellyfinClient)
     }

@@ -26,7 +26,51 @@ final class Gate {
     }
 }
 
+/// Answers the sign-in requests, so that the real `JellyfinClient` can run it offline.
+private final class SignInStubProtocol: URLProtocol {
+    override static func canInit(with _: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        let json: [String: Any]
+        if url.path.hasSuffix("/System/Info/Public") {
+            json = ["ServerName": "Test", "Id": "server"]
+        } else if url.path.contains("/Users/Authenticate"), let name = requestedName() {
+            json = ["User": ["Id": "user-\(name)", "Name": name], "AccessToken": "token-\(name)", "ServerId": "server"]
+        } else {
+            client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+            return
+        }
+        guard let body = try? JSONSerialization.data(withJSONObject: json),
+              let response = HTTPURLResponse(
+                  url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"],
+              )
+        else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    /// `URLSession` hands a protocol the body as a stream.
+    private func requestedName() -> String? {
+        var data = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 1024)
+            while case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 {
+                data.append(buffer, count: count)
+            }
+        }
+        let fields = try? JSONSerialization.jsonObject(with: data) as? [String: String]
+        return fields?["Username"] ?? fields?["Secret"]
+    }
+}
+
 /// Jellyfin scripted in memory: each Quick Connect start issues `secret1`, `secret2`… and a secret is approved by hand.
+/// Signing in runs on a real `JellyfinClient`, so its session shows what was actually installed.
 @MainActor
 final class ScriptedServer: ServerConnecting {
     var approved: Set<String> = []
@@ -38,15 +82,16 @@ final class ScriptedServer: ServerConnecting {
     private(set) var initiations = 0
     private(set) var checks: [String] = []
     private(set) var authenticated: [String] = []
+    /// User names of the sessions the screen asked to install.
+    private(set) var installed: [String] = []
+    let jellyfin: JellyfinClient = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SignInStubProtocol.self]
+        return JellyfinClient(sessionConfiguration: configuration, restorePersistedSession: false)
+    }()
 
     private func decode<T: Decodable>(_ json: String) throws -> T {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
-    }
-
-    private func session(_ url: String) -> JellyfinServerSession {
-        JellyfinServerSession(
-            serverURL: url, serverName: "Test", serverId: "server", userId: "user", username: "reader", deviceId: "d",
-        )
     }
 
     func fetchPublicInfo(serverURL: String) async throws -> (normalizedURL: String, info: JellyfinPublicInfo) {
@@ -67,22 +112,30 @@ final class ScriptedServer: ServerConnecting {
         return try decode(#"{"Secret":"\#(secret)","Code":"0","Authenticated":\#(approved.contains(secret))}"#)
     }
 
-    func authenticateWithQuickConnect(
-        serverURL: String, serverInfo _: JellyfinPublicInfo, secret: String,
-    ) async throws -> JellyfinServerSession {
+    func authenticate(
+        serverURL: String, serverInfo: JellyfinPublicInfo, quickConnectSecret: String,
+    ) async throws -> JellyfinSession {
+        let session = try await jellyfin.authenticate(
+            serverURL: serverURL, serverInfo: serverInfo, quickConnectSecret: quickConnectSecret,
+        )
         await authentication.pass()
-        authenticated.append(secret)
-        return session(serverURL)
+        authenticated.append(quickConnectSecret)
+        return session
     }
 
-    func authenticateByName(
-        serverURL: String, serverInfo _: JellyfinPublicInfo, username: String, password _: String,
-    ) async throws -> JellyfinServerSession {
+    /// The answer can be held back after the server gave it, like a response that arrives late.
+    func authenticate(serverURL: String, username: String, password: String) async throws -> JellyfinSession {
         let error = passwordError
+        let session = try await jellyfin.authenticate(serverURL: serverURL, username: username, password: password)
         await authentication.pass()
         if let error { throw error }
         authenticated.append(username)
-        return session(serverURL)
+        return session
+    }
+
+    func installSession(_ session: JellyfinSession) {
+        jellyfin.installSession(session)
+        installed.append(jellyfin.session?.username ?? "")
     }
 }
 
@@ -157,10 +210,12 @@ final class ConnectionHarness {
     }
 
     /// Starts a sign-in that runs on into whichever gate the test closed.
-    func signIn(_ method: ServerConnectionModel.AuthMethod) async throws -> Task<Void, Never> {
+    func signIn(
+        _ method: ServerConnectionModel.AuthMethod, username: String = "reader",
+    ) async throws -> Task<Void, Never> {
         model.authMethod = method
         if method == .password {
-            model.username = "reader"
+            model.username = username
             return Task { await self.model.loginWithPassword(using: self.services) }
         }
         await connect()

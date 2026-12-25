@@ -139,18 +139,13 @@ extension SettingsView {
         Task {
             let summary = await libraryStore.optimizeDownloadedBooks(quality: quality)
             guard !showingOptimizationSheet else { return }
-            if summary.wasCancelled {
-                toastCenter.show(String(localized: "最適化を中止しました（\(summary.optimizedCount) 冊完了）"))
-            } else if summary.optimizedCount == 0, summary.failedCount > 0 {
-                toastCenter.show(String(localized: "最適化に失敗しました（\(summary.failedCount) 冊）"), isError: true)
-            } else if summary.optimizedCount == 0 {
-                toastCenter.show(String(localized: "すべての保存済み書籍は最適化済みです"))
-            } else if summary.savedBytes > 0 {
-                let savedText = ByteSizeText.total(summary.savedBytes)
-                toastCenter.show(String(localized: "\(summary.optimizedCount) 冊を最適化しました（\(savedText) 節約）"))
-            } else {
-                toastCenter.show(String(localized: "\(summary.optimizedCount) 冊を最適化済みとして記録しました"))
-            }
+            let result = OptimizationFeedback.result(
+                optimized: summary.optimizedCount,
+                failed: summary.failedCount,
+                savedBytes: summary.savedBytes,
+                wasCancelled: summary.wasCancelled,
+            )
+            toastCenter.show(result.message, isError: result.isError)
         }
     }
 }

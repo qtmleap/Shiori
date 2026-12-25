@@ -15,7 +15,7 @@ enum SameOriginPolicy {
     }
 
     private static func isAuthenticated(_ request: URLRequest) -> Bool {
-        ["Authorization", "X-Emby-Token"].contains { request.value(forHTTPHeaderField: $0) != nil }
+        ["Authorization", JellyfinClient.accessTokenHeader].contains { request.value(forHTTPHeaderField: $0) != nil }
     }
 
     private static func origin(of url: URL?) -> [String]? {

@@ -64,53 +64,96 @@ extension JellyfinClient {
         }
     }
 
+    // MARK: - Signing In
+
+    /// Signs in with an approved Quick Connect code. Leaves the current login alone when the calling task was cancelled
+    /// meanwhile.
     public func authenticateWithQuickConnect(
         serverURL: String,
         serverInfo: JellyfinPublicInfo,
         secret: String,
     ) async throws -> JellyfinServerSession {
-        let client = try makeAPIClient(baseURL: serverURL)
-        do {
-            let req = Request<JellyfinAuthResponse>(
-                path: "/Users/AuthenticateWithQuickConnect",
-                method: .post,
-                body: ["Secret": secret],
-            )
-            let auth = try await client.send(req).value
-            let newSession = JellyfinServerSession(
-                serverURL: serverURL,
-                serverName: serverInfo.serverName ?? "Jellyfin",
-                serverId: Self.resolvedServerId(
-                    authServerId: auth.serverId,
-                    publicInfoId: serverInfo.id,
-                    serverURL: serverURL,
-                ),
-                userId: auth.user.id,
-                username: auth.user.name,
-                deviceId: deviceId,
-            )
-            saveSession(newSession, token: auth.accessToken)
-            return newSession
-        } catch {
-            throw mapError(error)
-        }
+        try await installUnlessCancelled(
+            authenticate(serverURL: serverURL, serverInfo: serverInfo, quickConnectSecret: secret),
+        )
     }
 
+    /// Signs in with a password. Leaves the current login alone when the calling task was cancelled meanwhile.
     public func authenticateByName(
         serverURL: String,
         serverInfo: JellyfinPublicInfo,
         username: String,
         password: String,
     ) async throws -> JellyfinServerSession {
+        try await installUnlessCancelled(
+            authenticate(serverURL: serverURL, serverInfo: serverInfo, username: username, password: password),
+        )
+    }
+
+    /// Asks the server for its identity and signs in. Leaves the current login alone when the calling task was cancelled
+    /// meanwhile.
+    @discardableResult
+    public func signIn(serverURL: String, username: String, password: String) async throws -> JellyfinServerSession {
+        try await installUnlessCancelled(authenticate(serverURL: serverURL, username: username, password: password))
+    }
+
+    /// Checks the password with the server without signing in: nothing is stored or active before `installSession(_:)`.
+    public func authenticate(serverURL: String, username: String, password: String) async throws -> JellyfinSession {
+        let (normalized, info) = try await fetchPublicInfo(serverURL: serverURL)
+        return try await authenticate(serverURL: normalized, serverInfo: info, username: username, password: password)
+    }
+
+    /// Exchanges an approved Quick Connect secret without signing in: nothing is stored or active before
+    /// `installSession(_:)`.
+    public func authenticate(
+        serverURL: String,
+        serverInfo: JellyfinPublicInfo,
+        quickConnectSecret: String,
+    ) async throws -> JellyfinSession {
+        try await requestLogin(
+            path: "/Users/AuthenticateWithQuickConnect",
+            body: ["Secret": quickConnectSecret],
+            serverURL: serverURL,
+            serverInfo: serverInfo,
+        )
+    }
+
+    /// Makes an authenticated login the active one. Synchronous, so a caller can check right before it that the login is
+    /// still wanted.
+    public func installSession(_ session: JellyfinSession) {
+        saveSession(session.serverSession, token: session.accessToken)
+    }
+
+    private func installUnlessCancelled(_ session: JellyfinSession) throws -> JellyfinServerSession {
+        try Task.checkCancellation()
+        installSession(session)
+        return session.serverSession
+    }
+
+    private func authenticate(
+        serverURL: String,
+        serverInfo: JellyfinPublicInfo,
+        username: String,
+        password: String,
+    ) async throws -> JellyfinSession {
+        try await requestLogin(
+            path: "/Users/AuthenticateByName",
+            body: ["Username": username, "Pw": password],
+            serverURL: serverURL,
+            serverInfo: serverInfo,
+        )
+    }
+
+    private func requestLogin(
+        path: String,
+        body: [String: String],
+        serverURL: String,
+        serverInfo: JellyfinPublicInfo,
+    ) async throws -> JellyfinSession {
         let client = try makeAPIClient(baseURL: serverURL)
         do {
-            let req = Request<JellyfinAuthResponse>(
-                path: "/Users/AuthenticateByName",
-                method: .post,
-                body: ["Username": username, "Pw": password],
-            )
-            let auth = try await client.send(req).value
-            let newSession = JellyfinServerSession(
+            let auth = try await client.send(Request<JellyfinAuthResponse>(path: path, method: .post, body: body)).value
+            let serverSession = JellyfinServerSession(
                 serverURL: serverURL,
                 serverName: serverInfo.serverName ?? "Jellyfin",
                 serverId: Self.resolvedServerId(
@@ -122,8 +165,7 @@ extension JellyfinClient {
                 username: auth.user.name,
                 deviceId: deviceId,
             )
-            saveSession(newSession, token: auth.accessToken)
-            return newSession
+            return JellyfinSession(serverSession: serverSession, accessToken: auth.accessToken)
         } catch {
             throw mapError(error)
         }

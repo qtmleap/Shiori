@@ -237,7 +237,12 @@ public struct JellyfinReconciliationSummary: Sendable, Equatable {
 
 /// Result of one Jellyfin library sync / reconciliation attempt.
 public enum JellyfinSyncOutcome: Sendable, Equatable {
+    /// The library matches the server and every local edit that could be sent has arrived there.
     case completed(JellyfinReconciliationSummary)
+    /// The library was updated from the server, but `failedOutboundCount` local edits did not get there: refused, held
+    /// back after an earlier refusal or conflict, or not sent because of another failure. They stay queued. `message` is
+    /// the reason of the first one.
+    case partialSyncFailure(failedOutboundCount: Int, message: String)
     /// Another sync already holds the shared `isSyncingJellyfin` flag; nothing was done.
     case alreadyRunning
     case notConnected

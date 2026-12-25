@@ -29,14 +29,21 @@ public enum BookDownloadEvent: Sendable, Equatable {
 struct DownloadTaskReference: Sendable {
     let taskId: Int
     let taskDescription: String?
+    /// The login the request was sent with. In memory only.
+    let accessToken: String?
 
-    init(taskId: Int, taskDescription: String?) {
+    init(taskId: Int, taskDescription: String?, accessToken: String? = nil) {
         self.taskId = taskId
         self.taskDescription = taskDescription
+        self.accessToken = accessToken
     }
 
     init(_ task: URLSessionTask) {
-        self.init(taskId: task.taskIdentifier, taskDescription: task.taskDescription)
+        self.init(
+            taskId: task.taskIdentifier,
+            taskDescription: task.taskDescription,
+            accessToken: task.originalRequest?.value(forHTTPHeaderField: JellyfinClient.accessTokenHeader),
+        )
     }
 }
 
@@ -44,6 +51,8 @@ enum DownloadDelegateEvent: Sendable {
     case progress(DownloadTaskReference, fraction: Double)
     case finished(DownloadTaskReference, Result<StagedDownload, Error>)
     case failed(DownloadTaskReference, Error)
+    /// The transfers the system knows of after a relaunch, behind the events that were already waiting.
+    case survivorsListed([URLSessionDownloadTask])
     case backgroundEventsFinished
 }
 
@@ -59,8 +68,12 @@ extension DownloadManager {
             case let .failed(task, error):
                 guard let attempt = claimAttempt(task) else { return }
                 finishFailure(bookId: attempt.bookId, error: error)
+            case let .survivorsListed(tasks):
+                reconcile(survivors: tasks)
             case .backgroundEventsFinished:
                 didFinishBackgroundEvents = true
+                // Whatever has not arrived by now never will. Before the reconciliation it is too early to tell.
+                if hasReconciledSurvivors { recoverInterruptedTransfers() }
                 completeBackgroundEventsIfIdle()
         }
     }
@@ -93,7 +106,10 @@ extension DownloadManager {
 
     private func handleFinished(_ task: DownloadTaskReference, staged: Result<StagedDownload, Error>) {
         guard let attempt = claimAttempt(task) else {
-            if case let .success(file) = staged { try? FileManager.default.removeItem(at: file.url) }
+            // Unless it was found on disk and taken up before this event was handled.
+            if case let .success(file) = staged, !ledger.isStaged(file.url.lastPathComponent) {
+                try? FileManager.default.removeItem(at: file.url)
+            }
             return
         }
         switch staged {
@@ -106,6 +122,10 @@ extension DownloadManager {
                 ))
                 continueQueues()
             case let .failure(error):
+                // First, so that whoever is told about the failure already knows the reason.
+                if error as? DownloadValidationError == .httpStatus(401), let accessToken = task.accessToken {
+                    onAuthenticationRefused?(accessToken)
+                }
                 finishFailure(bookId: attempt.bookId, error: error)
         }
     }
@@ -259,6 +279,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
                 location,
                 response: downloadTask.response,
                 requestURL: downloadTask.originalRequest?.url,
+                token: BackgroundTaskMetadata(taskDescription: downloadTask.taskDescription)?.token,
             )
         }
         delegateEvents.yield(.finished(DownloadTaskReference(downloadTask), staged))

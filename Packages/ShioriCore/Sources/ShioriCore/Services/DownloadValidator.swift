@@ -130,12 +130,25 @@ struct StagedDownload: Sendable {
         directory.appendingPathComponent("\(UUID().uuidString)\(suffix).epub")
     }
 
+    /// Names the attempt, so the file can be found again when the app ends before the ledger refers to it. Still unique: a
+    /// transfer the system delivers twice must not replace a file that is already being processed.
+    static func url(for token: UUID) -> URL {
+        directory.appendingPathComponent("\(namePrefix(for: token))\(UUID().uuidString).epub")
+    }
+
+    static func namePrefix(for token: UUID) -> String { "transfer-\(token.uuidString)-" }
+
     /// Must run synchronously inside `didFinishDownloadingTo`, before the system deletes `location`.
-    /// Error bodies (non-2xx) are never copied.
-    static func stage(_ location: URL, response: URLResponse?, requestURL: URL?) throws -> StagedDownload {
+    /// Error bodies (non-2xx) are never copied. `token`: the attempt the file belongs to, if known.
+    static func stage(
+        _ location: URL,
+        response: URLResponse?,
+        requestURL: URL?,
+        token: UUID? = nil,
+    ) throws -> StagedDownload {
         try DownloadValidator.validateHTTPResponse(response, requestURL: requestURL)
         try createDirectory()
-        let tempCopy = temporaryURL()
+        let tempCopy = token.map(url(for:)) ?? temporaryURL()
         try FileManager.default.moveItem(at: location, to: tempCopy)
         let size = DownloadValidator.byteCount(of: tempCopy)
         guard size > 0 else {

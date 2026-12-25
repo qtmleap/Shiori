@@ -56,6 +56,18 @@ public struct JellyfinServerSession: Codable, Equatable, Sendable {
     }
 }
 
+/// A login the server accepted, but which is not (necessarily) the active one: see `JellyfinClient.installSession(_:)`.
+/// Holds the access token, so it must never be logged or stored as it is.
+public struct JellyfinSession: Equatable, Sendable {
+    public let serverSession: JellyfinServerSession
+    public let accessToken: String
+
+    public init(serverSession: JellyfinServerSession, accessToken: String) {
+        self.serverSession = serverSession
+        self.accessToken = accessToken
+    }
+}
+
 public struct JellyfinPublicInfo: Codable, Sendable {
     public let localAddress: String?
     public let serverName: String?

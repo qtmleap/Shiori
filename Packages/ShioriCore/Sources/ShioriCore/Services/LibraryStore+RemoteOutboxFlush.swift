@@ -4,7 +4,7 @@ import Foundation
 struct ActiveOutboxFlush {
     let sessionKey: JellyfinSyncSessionKey
     let recency: OutboxRecencyPolicy
-    let task: Task<RemoteOutboxFlushResult, Never>
+    let task: Task<OutboxFlushReport, Never>
 }
 
 /// Whether progress edits are checked against the server's state before they are sent. Shared by reference, so a caller
@@ -16,26 +16,6 @@ final class OutboxRecencyPolicy {
     init(checkServerRecency: Bool) {
         self.checkServerRecency = checkServerRecency
     }
-}
-
-private enum PushOutcome: Equatable {
-    case succeeded
-    /// A newer edit replaced this one, or it was already sent; nothing to do.
-    case superseded
-    /// Stays queued without blocking others (hidden row, or no longer owned by this account).
-    case skipped
-    /// The server no longer knows the item, or the book was deleted.
-    case dropped
-    /// The server had newer progress, which was adopted instead.
-    case resolvedFromServer
-    /// The server has newer activity but no usable position. Stays queued: neither side may overwrite the other.
-    case unresolvedConflict
-    /// The server refuses this very edit; sending it again cannot help. Does not affect other edits.
-    case rejectedPermanent(String)
-    case cancelled
-    case persistenceFailed
-    case abortAuth
-    case abortTransient
 }
 
 extension LibraryStore {
@@ -62,8 +42,8 @@ extension LibraryStore {
         progressPushDelayTasks.removeValue(forKey: key)?.cancel()
         Task { @MainActor [weak self] in
             let recency = OutboxRecencyPolicy(checkServerRecency: false)
-            guard await self?.send(mutation, sessionKey: sessionKey, recency: recency) == .abortTransient else { return }
-            self?.scheduleOutboxBackoff()
+            guard let outcome = await self?.send(mutation, sessionKey: sessionKey, recency: recency) else { return }
+            if outcome.isTransientFailure { self?.scheduleOutboxBackoff() }
         }
     }
 
@@ -87,24 +67,29 @@ extension LibraryStore {
     }
 
     /// Sends every unsent edit of the current account, oldest first, and stops at the first failure that would hit the
-    /// remaining ones too. Concurrent calls share one flush, with the strictest `checkServerRecency` of them. Edits restored from disk or that failed before are always
-    /// checked against the server's state first; `checkServerRecency` extends that to all progress edits.
+    /// remaining ones too. Concurrent calls share one flush, with the strictest `checkServerRecency` of them. Edits
+    /// restored from disk or that failed before are always checked against the server's state first; `checkServerRecency`
+    /// extends that to all progress edits.
     @discardableResult
     public func flushPendingRemoteMutations(checkServerRecency: Bool = true) async -> RemoteOutboxFlushResult {
+        await flushOutbox(checkServerRecency: checkServerRecency).result
+    }
+
+    func flushOutbox(checkServerRecency: Bool) async -> OutboxFlushReport {
         if !catalog.isLoaded { await waitUntilLoaded() }
         rebindToCurrentSession()
         while let active = activeOutboxFlush {
             if checkServerRecency, active.sessionKey == currentJellyfinSyncKey() { active.recency.checkServerRecency = true }
-            let result = await active.task.value
-            if active.sessionKey == currentJellyfinSyncKey() { return result }
+            let report = await active.task.value
+            if active.sessionKey == currentJellyfinSyncKey() { return report }
         }
-        guard canSendOutbox, let sessionKey = currentJellyfinSyncKey() else { return RemoteOutboxFlushResult() }
+        guard canSendOutbox, let sessionKey = currentJellyfinSyncKey() else { return OutboxFlushReport() }
         let recency = OutboxRecencyPolicy(checkServerRecency: checkServerRecency)
         let task = Task { @MainActor [weak self] in
-            guard let self else { return RemoteOutboxFlushResult() }
-            let result = await runOutboxFlush(sessionKey: sessionKey, recency: recency)
+            guard let self else { return OutboxFlushReport() }
+            let report = await runOutboxFlush(sessionKey: sessionKey, recency: recency)
             activeOutboxFlush = nil
-            return result
+            return report
         }
         activeOutboxFlush = ActiveOutboxFlush(sessionKey: sessionKey, recency: recency, task: task)
         return await task.value
@@ -127,21 +112,27 @@ extension LibraryStore {
     private func runOutboxFlush(
         sessionKey: JellyfinSyncSessionKey,
         recency: OutboxRecencyPolicy,
-    ) async -> RemoteOutboxFlushResult {
+    ) async -> OutboxFlushReport {
         outboxBackoffTask?.cancel()
         outboxBackoffTask = nil
-        var result = RemoteOutboxFlushResult()
+        var report = OutboxFlushReport()
         var attempted: [PendingRemoteMutationKey: Int64] = [:]
         // Repeats for edits made while earlier ones were being sent.
         while true {
             let batch = pendingMutations(ownedBy: sessionKey.session).filter { attempted[$0.key] != $0.generation }
-            if batch.isEmpty { return result }
-            for mutation in batch {
+            if batch.isEmpty { return report }
+            for (index, mutation) in batch.enumerated() {
                 attempted[mutation.key] = mutation.generation
                 progressPushDelayTasks.removeValue(forKey: mutation.key)?.cancel()
                 let outcome = await send(mutation, sessionKey: sessionKey, recency: recency)
-                if outcome == .abortTransient { scheduleOutboxBackoff() }
-                guard result.record(outcome) else { return result }
+                if outcome.isTransientFailure { scheduleOutboxBackoff() }
+                report.record(outcome, of: mutation.key)
+                guard !outcome.stopsFlush else {
+                    // Edits of hidden books would not have been sent anyway.
+                    let untried = batch[(index + 1)...].map(\.key).filter { catalog.contains(id: $0.bookId) }
+                    report.recordUntried(untried, after: outcome)
+                    return report
+                }
             }
         }
     }
@@ -199,7 +190,7 @@ extension LibraryStore {
         do {
             try await waitUntilDurable(mutation.key)
         } catch {
-            return .persistenceFailed
+            return .persistenceFailed(error.localizedDescription)
         }
         if let obstacle = obstacle(to: mutation, sessionKey: sessionKey) { return obstacle }
         do {
@@ -243,7 +234,9 @@ extension LibraryStore {
     private func obstacle(to mutation: PendingRemoteMutation, sessionKey: JellyfinSyncSessionKey) -> PushOutcome? {
         guard canSendOutbox, currentJellyfinSyncKey() == sessionKey else { return .cancelled }
         guard pendingRemoteMutations[mutation.key]?.generation == mutation.generation else { return .superseded }
-        if rejectedMutations[mutation.key]?.generation == mutation.generation { return .skipped }
+        if let rejected = rejectedMutations[mutation.key], rejected.generation == mutation.generation {
+            return .heldRejection(rejected.message)
+        }
         guard let book = catalog.peek(id: mutation.key.bookId) else {
             // Edits of hidden books wait for their return, those of other accounts for their login.
             if isKnownOutsideCatalog(mutation.key.bookId) { return .skipped }
@@ -313,15 +306,20 @@ extension LibraryStore {
         ), auth: auth)
     }
 
+    private static func isInterruption(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
+            || error as? JellyfinSnapshotError == .sessionChanged
+    }
+
     private func handleFailure(
         _ error: Error,
         of mutation: PendingRemoteMutation,
         sessionKey: JellyfinSyncSessionKey,
     ) -> PushOutcome {
-        if error is CancellationError || (error as? URLError)?.code == .cancelled { return .cancelled }
-        if error as? JellyfinSnapshotError == .sessionChanged { return .cancelled }
+        if Self.isInterruption(error) { return .cancelled }
         let stale = staleness(of: mutation, sessionKey: sessionKey)
         if stale == .cancelled { return .cancelled }
+        let message = error.localizedDescription
         let outcome: PushOutcome
         switch error as? JellyfinError {
             case .httpError(statusCode: 404, _):
@@ -329,44 +327,22 @@ extension LibraryStore {
                 removePendingMutation(mutation)
                 return .dropped
             // The client has marked the login as expired (see `JellyfinClient.isAuthenticationExpired`).
-            case .httpError(statusCode: 401, _), .httpError(statusCode: 403, _), .notAuthenticated:
-                outcome = .abortAuth
+            case .httpError(statusCode: 401, _), .notAuthenticated:
+                outcome = .abortAuth(message)
             case let .httpError(statusCode, _) where (400 ..< 500).contains(statusCode) && ![408, 429].contains(statusCode):
                 if let stale { return stale }
-                let message = error.localizedDescription
+                // Only this item is off limits, and the permission may be granted later.
+                guard statusCode != 403 else {
+                    outcome = .forbidden(message)
+                    break
+                }
                 rejectedMutations[mutation.key] = RejectedRemoteMutation(generation: mutation.generation, message: message)
                 return .rejectedPermanent(message)
             default:
-                outcome = .abortTransient
+                outcome = .abortTransient(message)
         }
         // By the time it is retried, another device may have moved on.
         if pendingRemoteMutations[mutation.key] != nil { requiresRecencyCheckKeys.insert(mutation.key) }
         return outcome
-    }
-}
-
-extension RemoteOutboxFlushResult {
-    /// Counts `outcome`; `false` when the flush has to stop.
-    fileprivate mutating func record(_ outcome: PushOutcome) -> Bool {
-        switch outcome {
-            case .superseded, .skipped:
-                return true
-            case .cancelled:
-                return false
-            case .succeeded:
-                succeeded += 1
-            case .dropped:
-                dropped += 1
-            case .resolvedFromServer:
-                resolvedFromServer += 1
-            case .unresolvedConflict, .rejectedPermanent:
-                failed += 1
-            case .persistenceFailed, .abortAuth, .abortTransient:
-                failed += 1
-                attempted += 1
-                return false
-        }
-        attempted += 1
-        return true
     }
 }

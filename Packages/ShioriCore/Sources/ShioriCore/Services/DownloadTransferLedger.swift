@@ -3,7 +3,8 @@ import Foundation
 /// One accepted download request. Only what is needed to recognize or repeat it after a relaunch; never credentials.
 struct PersistedDownloadAttempt: Codable, Equatable, Sendable {
     /// How far the attempt has come. Only a transfer goes on without the app; the other two are taken up again by the next
-    /// launch (`DownloadManager.resumeWaitingDownloads(with:)`).
+    /// launch (`DownloadManager.resumeWaitingDownloads(with:)`). A transfer the app or the system lost becomes one of them
+    /// (`DownloadManager.recoverInterruptedTransfers(except:)`).
     enum Phase: Codable, Equatable, Sendable {
         /// Waiting for a free slot.
         case queued
@@ -180,6 +181,11 @@ final class DownloadTransferLedger {
     func stage(bookId: String, token: UUID, fileName: String) {
         guard let attempt = currentAttempt(bookId: bookId, token: token) else { return }
         record(attempt, phase: .staged(fileName: fileName))
+    }
+
+    /// Whether the file in `StagedDownload.directory` is still to be processed.
+    func isStaged(_ fileName: String) -> Bool {
+        contents.activeAttempts.values.contains { $0.phase == .staged(fileName: fileName) }
     }
 
     private func record(_ attempt: PersistedDownloadAttempt, phase: PersistedDownloadAttempt.Phase) {

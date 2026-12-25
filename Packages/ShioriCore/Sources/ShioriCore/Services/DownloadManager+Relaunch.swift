@@ -4,9 +4,10 @@ import Foundation
 extension DownloadManager {
     // MARK: - Running Transfers
 
-    /// Takes over the transfers the system continued while the app was not running, then admits new downloads. Tasks
-    /// that were cancelled, superseded or belong to another account are cancelled instead.
+    /// Takes over the transfers the system continued while the app was not running, recovers those it does not know, then
+    /// admits new downloads. Tasks that were cancelled, superseded or belong to another account are cancelled instead.
     func reconcile(survivors: [URLSessionDownloadTask]) {
+        var awaited: Set<UUID> = []
         for task in survivors {
             guard let metadata = BackgroundTaskMetadata(taskDescription: task.taskDescription),
                   let attempt = adoptAttempt(metadata)
@@ -14,12 +15,44 @@ extension DownloadManager {
                 task.cancel()
                 continue
             }
-            // Its result is already on the way through `delegateEvents`.
-            guard task.state != .completed, !isTransferInFlight(bookId: attempt.bookId) else { continue }
+            guard task.state != .completed else {
+                // Its result is already on the way through `delegateEvents`.
+                awaited.insert(attempt.token)
+                continue
+            }
+            guard !isTransferInFlight(bookId: attempt.bookId) else { continue }
             activeTasks[attempt.bookId] = task
             taskToAttempt[task.taskIdentifier] = attempt
         }
+        recoverInterruptedTransfers(except: didFinishBackgroundEvents ? [] : awaited)
         hasReconciledSurvivors = true
+        continueQueues()
+    }
+
+    /// Continues the attempts recorded as transfers that no task belongs to. If the app ended between moving the file and
+    /// recording it, the file is processed now; otherwise the book is requested again. `awaited`: tokens of finished tasks
+    /// whose result is still to be delivered.
+    func recoverInterruptedTransfers(except awaited: Set<UUID> = []) {
+        let lost = ledger.activeAttempts.filter {
+            $0.phase == .transferring && !ledger.isCancelled($0.token) && activeTasks[$0.bookId] == nil
+        }
+        guard !lost.isEmpty else { return }
+        let names = Self.stagedFileNames()
+        for attempt in lost {
+            if let acceptedScope, !attempt.belongs(to: acceptedScope) {
+                cancelDownload(bookId: attempt.bookId)
+                continue
+            }
+            let files = Self.stagedFiles(of: attempt.token, among: names)
+            if let fileName = files.first(where: { resumeProcessing(of: attempt, fileName: $0) }) {
+                ledger.stage(bookId: attempt.bookId, token: attempt.token, fileName: fileName)
+            } else if !awaited.contains(attempt.token) {
+                // It may have been adopted for an event that arrived earlier.
+                attempts[attempt.bookId] = nil
+                ledger.enqueue(attempt.requeued())
+            }
+        }
+        if let resumingClient { resumeWaitingDownloads(with: resumingClient) }
         continueQueues()
     }
 
@@ -47,6 +80,7 @@ extension DownloadManager {
     ///
     /// Without a login they stay in the ledger: it may merely not be readable yet (device locked since its restart).
     func resumeWaitingDownloads(with jellyfinClient: JellyfinClient) {
+        resumingClient = jellyfinClient
         guard let scope = jellyfinClient.session.map(JellyfinLibraryScope.init(session:)) else { return }
         let waiting = ledger.activeAttempts
             .filter { $0.phase != .transferring && attempts[$0.bookId] == nil && $0.belongs(to: scope) }
@@ -83,15 +117,28 @@ extension DownloadManager {
 
     // MARK: - Leftover Files
 
-    /// Files in `StagedDownload.directory` that no attempt refers to: the app ended while they were being processed, or
-    /// before their arrival was recorded.
+    nonisolated static func stagedFileNames() -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: StagedDownload.directory.path)) ?? []
+    }
+
+    /// Files an attempt's transfer delivered. More than one when the system delivered it again after a relaunch.
+    nonisolated static func stagedFiles(of token: UUID, among names: [String]) -> [String] {
+        let prefix = StagedDownload.namePrefix(for: token)
+        return names.filter { $0.hasPrefix(prefix) }
+    }
+
+    /// Files in `StagedDownload.directory` that no attempt needs: the app ended while they were being processed, or their
+    /// attempt is over. The file of a transfer whose arrival was not recorded any more is still wanted.
     nonisolated static func orphanedStagedFiles(
         among names: [String],
         attempts: [PersistedDownloadAttempt],
     ) -> [String] {
-        let wanted = Set(attempts.compactMap { attempt -> String? in
-            guard case let .staged(fileName) = attempt.phase else { return nil }
-            return fileName
+        let wanted = Set(attempts.flatMap { attempt -> [String] in
+            switch attempt.phase {
+                case .queued: []
+                case .transferring: stagedFiles(of: attempt.token, among: names)
+                case let .staged(fileName): [fileName]
+            }
         })
         return names.filter { !wanted.contains($0) }
     }
@@ -99,8 +146,7 @@ extension DownloadManager {
     /// Only for the process's single owner of the directory, and before its session exists, which would add new files.
     func removeOrphanedStagedFiles() {
         let directory = StagedDownload.directory
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        Self.removeInBackground(Self.orphanedStagedFiles(among: names, attempts: ledger.activeAttempts)
+        Self.removeInBackground(Self.orphanedStagedFiles(among: Self.stagedFileNames(), attempts: ledger.activeAttempts)
             .map(directory.appendingPathComponent))
     }
 }

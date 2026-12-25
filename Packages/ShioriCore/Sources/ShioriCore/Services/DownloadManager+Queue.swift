@@ -129,7 +129,7 @@ extension DownloadManager {
     }
 
     func completeBackgroundEventsIfIdle() {
-        guard didFinishBackgroundEvents, !backgroundCompletionHandlers.isEmpty,
+        guard didFinishBackgroundEvents, hasReconciledSurvivors, !backgroundCompletionHandlers.isEmpty,
               activeCompressionTasks.isEmpty, processingQueue.isEmpty, pendingBackgroundFinalizations == 0 else { return }
         didFinishBackgroundEvents = false
         let handlers = backgroundCompletionHandlers

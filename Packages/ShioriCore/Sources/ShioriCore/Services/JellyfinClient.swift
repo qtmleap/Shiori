@@ -33,10 +33,11 @@ public enum JellyfinError: LocalizedError {
 }
 
 extension JellyfinError {
-    /// The server answered, but does not accept the login (any more).
+    /// The server answered, but does not accept the login (any more). HTTP 403 is no such answer: the server knows who is
+    /// asking and only refuses this one item or action.
     static func isAuthenticationRefusal(_ error: any Error) -> Bool {
         guard case let JellyfinError.httpError(statusCode, _) = error else { return false }
-        return statusCode == 401 || statusCode == 403
+        return statusCode == 401
     }
 }
 
@@ -53,7 +54,7 @@ private final class JellyfinAPIDelegate: APIClientDelegate, @unchecked Sendable 
         request.setValue(authHeader, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token, !token.isEmpty {
-            request.setValue(token, forHTTPHeaderField: "X-Emby-Token")
+            request.setValue(token, forHTTPHeaderField: JellyfinClient.accessTokenHeader)
         }
     }
 }
@@ -86,13 +87,14 @@ public final class JellyfinClient {
     public static let sessionStorageKey = "shiori.jellyfin.session"
     public static let tokenKeychainKey = "shiori.jellyfin.accessToken"
     public static let deviceIdStorageKey = "shiori.jellyfin.deviceId"
+    nonisolated static let accessTokenHeader = "X-Emby-Token"
     public static let progressTicksScale: Int64 = ReadingProgressMath.epubDefaultRunTimeTicks
     /// Minimum interval between automatic reading-progress pushes per book.
     public static let progressSyncInterval: TimeInterval = 30
 
     public private(set) var session: JellyfinServerSession?
     public private(set) var accessToken: String?
-    /// `true` once the server refused the current login (HTTP 401 / 403), until a request succeeds or the user signs in
+    /// `true` once the server refused the current login (HTTP 401), until a request succeeds or the user signs in
     /// again or out.
     public private(set) var isAuthenticationExpired: Bool = false
     /// Incremented whenever the session or token changes, so requests built for an earlier login are recognizable
@@ -234,6 +236,12 @@ public final class JellyfinClient {
     public func markAuthenticationExpired() {
         guard isConnected, !isAuthenticationExpired else { return }
         isAuthenticationExpired = true
+    }
+
+    /// Call when a request sent with `token` outside of `authenticatedFetch` (a file download) was answered with HTTP 401.
+    /// Says nothing about the current login when that has another token.
+    func noteAuthenticationRefusal(ofToken token: String) {
+        if token == accessToken { markAuthenticationExpired() }
     }
 
     /// Every authenticated API request goes through here, whether for the library, reading progress or the outbox. Maps

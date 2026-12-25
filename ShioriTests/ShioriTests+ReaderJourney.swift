@@ -11,7 +11,7 @@ private final class DownwardPan: UIPanGestureRecognizer {
 
 /// SwiftUI only builds its accessibility tree while an assistive client is attached. UI automation switches this
 /// flag on for XCUITest; an in-process test has to do the same (simulator only, private libAccessibility symbols).
-private enum AutomationAccessibility {
+enum AutomationAccessibility {
     private typealias Getter = @convention(c) () -> Int32
     private typealias Setter = @convention(c) (Int32) -> Void
 
@@ -25,6 +25,26 @@ private enum AutomationAccessibility {
         set(1)
         return { set(previous) }
     }
+}
+
+/// Depth-first search of what an assistive client would see under `node`.
+@MainActor
+func findAccessibilityElement(in node: NSObject, where matches: (NSObject) -> Bool) -> NSObject? {
+    if matches(node) { return node }
+    var children: [NSObject] = []
+    if let elements = node.accessibilityElements {
+        children = elements.compactMap { $0 as? NSObject }
+    } else {
+        let count = node.accessibilityElementCount()
+        if count != NSNotFound {
+            children = (0 ..< count).compactMap { node.accessibilityElement(at: $0) as? NSObject }
+        }
+    }
+    if children.isEmpty, let view = node as? UIView { children = view.subviews }
+    for child in children {
+        if let found = findAccessibilityElement(in: child, where: matches) { return found }
+    }
+    return nil
 }
 
 /// The real `ReaderView`, presented full screen over a plain controller, on a synthetic right-to-left CBZ (or, with
@@ -163,7 +183,18 @@ final class ReaderJourney {
     /// Leaves the confirmation dialog without confirming across iOS 18 and iOS 26.
     func cancelConfirmation() async throws {
         let alert = try await presentedConfirmation()
-        alert.dismiss(animated: false)
+        let cancelAction = alert.actions.first { $0.style == .cancel }
+        let choose = NSSelectorFromString("_dismissWithAction:")
+        if let cancelAction, alert.responds(to: choose) {
+            alert.perform(choose, with: cancelAction)
+        } else {
+            alert.dismiss(animated: false)
+            if let cancelAction, let rawHandler = cancelAction.value(forKey: "handler") {
+                typealias ActionHandler = @convention(block) (UIAlertAction) -> Void
+                let handler = unsafeBitCast(rawHandler as AnyObject, to: ActionHandler.self)
+                handler(cancelAction)
+            }
+        }
         try await waitUntil("confirmation dismissal") { confirmation == nil }
     }
 
@@ -179,18 +210,7 @@ final class ReaderJourney {
     }
 
     private static func button(labelled label: String, in node: NSObject) -> NSObject? {
-        if node.accessibilityLabel == label, node.accessibilityTraits.contains(.button) { return node }
-        var children: [NSObject] = []
-        if let elements = node.accessibilityElements {
-            children = elements.compactMap { $0 as? NSObject }
-        } else {
-            let count = node.accessibilityElementCount()
-            if count != NSNotFound {
-                children = (0 ..< count).compactMap { node.accessibilityElement(at: $0) as? NSObject }
-            }
-        }
-        if children.isEmpty, let view = node as? UIView { children = view.subviews }
-        return children.lazy.compactMap { button(labelled: label, in: $0) }.first
+        findAccessibilityElement(in: node) { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) }
     }
 
     func close() async throws {

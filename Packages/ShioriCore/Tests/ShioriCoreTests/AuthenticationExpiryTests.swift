@@ -13,25 +13,23 @@ final class AuthenticationExpiryTests: MockDeviceTestCase {
     func testRefusedLibraryFetchMarksTheLoginAndAnAcceptedOneClearsIt() async throws {
         let server = makeServer(["1": .init()])
         let device = try await makeSignedInDevice(server)
-        for status in [401, 403] {
-            server.setListingStatus(status)
-            let refused = await device.store.syncJellyfinLibrary()
-            guard case .failed = refused else { return XCTFail("\(refused)") }
-            XCTAssertEqual(device.store.lastJellyfinSyncOutcome, refused)
-            XCTAssertTrue(device.client.isAuthenticationExpired, "\(status)")
-            XCTAssertTrue(device.client.isConnected, "the user decides when to sign in again")
-            XCTAssertNotNil(device.store.book(id: "jf-1"), "the library is untouched")
+        server.setListingStatus(401)
+        let refused = await device.store.syncJellyfinLibrary()
+        guard case .failed = refused else { return XCTFail("\(refused)") }
+        XCTAssertEqual(device.store.lastJellyfinSyncOutcome, refused)
+        XCTAssertTrue(device.client.isAuthenticationExpired)
+        XCTAssertTrue(device.client.isConnected, "the user decides when to sign in again")
+        XCTAssertNotNil(device.store.book(id: "jf-1"), "the library is untouched")
 
-            server.setListingStatus(nil)
-            guard case .completed = await device.store.syncJellyfinLibrary() else { return XCTFail("sync failed") }
-            XCTAssertFalse(device.client.isAuthenticationExpired)
-        }
+        server.setListingStatus(nil)
+        guard case .completed = await device.store.syncJellyfinLibrary() else { return XCTFail("sync failed") }
+        XCTAssertFalse(device.client.isAuthenticationExpired)
     }
 
     func testOtherFailuresSayNothingAboutTheLogin() async throws {
         let server = makeServer([:])
         let device = try await makeSignedInDevice(server)
-        for status in [404, 500, 503] {
+        for status in [403, 404, 500, 503] {
             server.setListingStatus(status)
             guard case .failed = await device.store.syncJellyfinLibrary() else { return XCTFail("\(status)") }
             XCTAssertFalse(device.client.isAuthenticationExpired, "\(status)")
@@ -41,7 +39,8 @@ final class AuthenticationExpiryTests: MockDeviceTestCase {
         XCTAssertFalse(device.client.isAuthenticationExpired, "offline")
     }
 
-    func testRefusedOutboxFlushMarksTheLoginAndKeepsTheEdit() async throws {
+    /// Either way the edit is kept, but HTTP 403 only concerns the one item.
+    func testRefusedOutboxFlushKeepsTheEditAndMarksTheLoginOnlyOn401() async throws {
         for status in [401, 403] {
             let server = makeServer(["1": .init()])
             let device = try await makeSignedInDevice(server)
@@ -50,7 +49,7 @@ final class AuthenticationExpiryTests: MockDeviceTestCase {
 
             await device.store.flushPendingRemoteMutations(checkServerRecency: false)
 
-            XCTAssertTrue(device.client.isAuthenticationExpired, "\(status)")
+            XCTAssertEqual(device.client.isAuthenticationExpired, status == 401, "\(status)")
             XCTAssertEqual(device.store.pendingRemoteMutations.count, 1)
             server.setStatus(nil, itemId: "1")
             await device.store.flushPendingRemoteMutations()

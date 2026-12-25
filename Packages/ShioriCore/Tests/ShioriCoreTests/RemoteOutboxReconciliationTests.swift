@@ -21,7 +21,9 @@ final class RemoteOutboxReconciliationTests: MockDeviceTestCase {
         // The server rejects the push for now, so the sync sees its stale "not favorite".
         server.setStatus(500, itemId: "1")
         device.signIn()
-        guard case .completed = await device.store.reconcileJellyfinLibrary() else { return XCTFail("sync failed") }
+        guard case .partialSyncFailure(failedOutboundCount: 1, _) = await device.store.reconcileJellyfinLibrary() else {
+            return XCTFail("the edit was not sent")
+        }
         XCTAssertEqual(device.store.book(id: "jf-1")?.isFavorite, true)
         XCTAssertEqual(server.item("1")?.isFavorite, false)
         XCTAssertEqual(device.persistedOutbox.count, 1)

@@ -31,11 +31,12 @@ extension LibraryStore {
     /// server metadata is rebuilt, new items are inserted, reappearing items are revived with their progress, and
     /// remote-only rows the server no longer lists are hidden (reversibly). Downloads, in-flight transfers, local
     /// imports, samples and other servers' rows are never hidden. Fetch failures, cancellation, session changes or an
-    /// unloaded / unwritable store leave the library untouched; `.completed` is returned only after the changes were
-    /// committed to disk (a failed commit returns `.failed` and keeps the changes queued for retry).
+    /// unloaded / unwritable store leave the library untouched; `.completed` and `.partialSyncFailure` are returned only
+    /// after the changes were committed to disk (a failed commit returns `.failed` and keeps the changes queued for retry).
     ///
-    /// Unsent local edits are pushed first (best effort). Whatever is still unsent, or edited while the listing is
-    /// being fetched, is fenced off from the fetched user data.
+    /// Unsent local edits are pushed first. Those the server did not take turn the outcome into `.partialSyncFailure`, but
+    /// the listing is applied nevertheless; edits of hidden books merely wait and do not count. Whatever is still unsent,
+    /// or edited while the listing is being fetched, is fenced off from the fetched user data.
     @discardableResult
     public func reconcileJellyfinLibrary() async -> JellyfinSyncOutcome {
         guard let key = currentJellyfinSyncKey() else { return .notConnected }
@@ -49,7 +50,7 @@ extension LibraryStore {
         guard !persistenceLoadFailed, hasHydratedOutbox else {
             return finishJellyfinSync(.failed(Self.persistenceUnavailableMessage))
         }
-        await flushPendingRemoteMutations(checkServerRecency: true)
+        let outbound = await flushOutbox(checkServerRecency: true)
         if let stop = syncInterruption(isSessionCurrent) { return finishJellyfinSync(stop) }
 
         let fence = captureReconciliationFence(for: JellyfinLibraryScope(session: key.session))
@@ -59,7 +60,12 @@ extension LibraryStore {
         } catch {
             return finishJellyfinSync(Self.outcome(for: error))
         }
-        return await runJellyfinReconciliation(remote: remote, fence: fence, isSessionCurrent: isSessionCurrent)
+        let outcome = await runJellyfinReconciliation(remote: remote, fence: fence, isSessionCurrent: isSessionCurrent)
+        guard case .completed = outcome else { return finishJellyfinSync(outcome) }
+        // Some may have been sent, replaced or discarded since.
+        let unsent = outbound.failures.filter { pendingRemoteMutations[$0.key] != nil }
+        guard let first = unsent.first else { return finishJellyfinSync(outcome) }
+        return finishJellyfinSync(.partialSyncFailure(failedOutboundCount: unsent.count, message: first.reason))
     }
 
     /// Reconciles against a caller-supplied snapshot. `remote` **must** be complete and verified (e.g. from
@@ -84,7 +90,9 @@ extension LibraryStore {
         guard fence.scope == scope, boundScope?.isSameAccount(as: scope) ?? true else {
             return finishJellyfinSync(.sessionChanged)
         }
-        return await runJellyfinReconciliation(remote: remote, fence: fence, isSessionCurrent: isSessionCurrent)
+        return await finishJellyfinSync(
+            runJellyfinReconciliation(remote: remote, fence: fence, isSessionCurrent: isSessionCurrent),
+        )
     }
 
     /// Live lookup of a hidden (server-missing) Jellyfin row.
@@ -99,25 +107,26 @@ extension LibraryStore {
         return JellyfinSyncSessionKey(session: session, token: token, epoch: jellyfinClient.sessionEpoch)
     }
 
+    /// The caller reports the outcome (`finishJellyfinSync`).
     private func runJellyfinReconciliation(
         remote: [JellyfinBaseItem],
         fence: ReconciliationFence,
         isSessionCurrent: @escaping @MainActor () -> Bool,
     ) async -> JellyfinSyncOutcome {
-        if let stop = syncInterruption(isSessionCurrent) { return finishJellyfinSync(stop) }
+        if let stop = syncInterruption(isSessionCurrent) { return stop }
         if !catalog.isLoaded { await waitUntilLoaded() }
-        if let stop = syncInterruption(isSessionCurrent) { return finishJellyfinSync(stop) }
+        if let stop = syncInterruption(isSessionCurrent) { return stop }
         // Never reconcile against a library that failed to load (it would look empty), and never start destructive
         // changes while earlier writes cannot be committed.
         guard !persistenceLoadFailed, hasHydratedOutbox, let writer else {
-            return finishJellyfinSync(.failed(Self.persistenceUnavailableMessage))
+            return .failed(Self.persistenceUnavailableMessage)
         }
         do {
             try await writer.flush()
         } catch {
-            return finishJellyfinSync(.failed(error.localizedDescription))
+            return .failed(error.localizedDescription)
         }
-        if let stop = syncInterruption(isSessionCurrent) { return finishJellyfinSync(stop) }
+        if let stop = syncInterruption(isSessionCurrent) { return stop }
 
         let active = catalog.peekAll()
         let hidden = Array(hiddenRemoteBooks.values)
@@ -138,7 +147,7 @@ extension LibraryStore {
                 verifiedLegacyOwner: legacyOwner,
             )
         }.value
-        if let stop = syncInterruption(isSessionCurrent) { return finishJellyfinSync(stop) }
+        if let stop = syncInterruption(isSessionCurrent) { return stop }
 
         // From here to the single persistence enqueue everything is synchronous on the main actor (atomic with
         // respect to cancellation and session changes).
@@ -148,11 +157,11 @@ extension LibraryStore {
         do {
             try await writer.flush()
         } catch {
-            return finishJellyfinSync(.failed(error.localizedDescription))
+            return .failed(error.localizedDescription)
         }
         // Edits made while a row was hidden can be sent now.
         if summary.restored > 0 { flushPendingRemoteMutationsInBackground() }
-        return finishJellyfinSync(.completed(summary))
+        return .completed(summary)
     }
 
     static var persistenceUnavailableMessage: String {
@@ -327,6 +336,10 @@ extension LibraryStore {
             case let .completed(summary):
                 catalog.lastSyncFailed = false
                 catalog.lastSyncMessage = ShioriL10n.text("\(summary.remoteCount) 冊を同期しました")
+            case let .partialSyncFailure(count, message):
+                // Fetching the library again would not help: the outbox repeats what is worth repeating.
+                catalog.lastSyncFailed = false
+                catalog.lastSyncMessage = ShioriL10n.text("一部の変更を同期できませんでした（\(count) 件）: \(message)")
             case .sessionChanged:
                 catalog.lastSyncFailed = true
                 let reason = JellyfinSnapshotError.sessionChanged.localizedDescription

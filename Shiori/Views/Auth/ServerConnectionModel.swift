@@ -9,12 +9,12 @@ protocol ServerConnecting {
     func fetchPublicInfo(serverURL: String) async throws -> (normalizedURL: String, info: JellyfinPublicInfo)
     func initiateQuickConnect(serverURL: String) async throws -> QuickConnectResult
     func checkQuickConnect(serverURL: String, secret: String) async throws -> QuickConnectResult
-    func authenticateWithQuickConnect(
-        serverURL: String, serverInfo: JellyfinPublicInfo, secret: String,
-    ) async throws -> JellyfinServerSession
-    func authenticateByName(
-        serverURL: String, serverInfo: JellyfinPublicInfo, username: String, password: String,
-    ) async throws -> JellyfinServerSession
+    /// Neither `authenticate` signs in: nothing is stored or active until `installSession`.
+    func authenticate(
+        serverURL: String, serverInfo: JellyfinPublicInfo, quickConnectSecret: String,
+    ) async throws -> JellyfinSession
+    func authenticate(serverURL: String, username: String, password: String) async throws -> JellyfinSession
+    func installSession(_ session: JellyfinSession)
 }
 
 extension JellyfinClient: ServerConnecting {}
@@ -137,16 +137,15 @@ final class ServerConnectionModel {
         }
 
         do {
-            let (normalized, info) = try await services.client.fetchPublicInfo(serverURL: serverURLInput)
+            let (normalized, _) = try await services.client.fetchPublicInfo(serverURL: serverURLInput)
             guard isCurrent(generation) else { return }
             serverURLInput = normalized
-            _ = try await services.client.authenticateByName(
+            let session = try await services.client.authenticate(
                 serverURL: normalized,
-                serverInfo: info,
                 username: username.trimmingCharacters(in: .whitespaces),
                 password: password,
             )
-            await complete(services, generation: generation)
+            await signIn(session, using: services, generation: generation)
         } catch {
             guard isCurrent(generation) else { return }
             errorMessage = error.localizedDescription
@@ -179,14 +178,14 @@ final class ServerConnectionModel {
                     let status = try await services.client.checkQuickConnect(serverURL: url, secret: secret)
                     guard isCurrent(generation) else { return }
                     if status.authenticated == true {
-                        _ = try await services.client.authenticateWithQuickConnect(
+                        let session = try await services.client.authenticate(
                             serverURL: url,
                             serverInfo: info,
-                            secret: secret,
+                            quickConnectSecret: secret,
                         )
                         guard isCurrent(generation) else { return }
                         isPolling = false
-                        await complete(services, generation: generation)
+                        await signIn(session, using: services, generation: generation)
                         return
                     }
                 } catch {
@@ -199,8 +198,10 @@ final class ServerConnectionModel {
         }
     }
 
-    private func complete(_ services: Services, generation: Int) async {
+    private func signIn(_ session: JellyfinSession, using services: Services, generation: Int) async {
+        // An abandoned attempt must leave the login as it is. No `await` between this check and the install.
         guard isCurrent(generation) else { return }
+        services.client.installSession(session)
         let outcome = await services.syncLibrary()
         // Also after the screen was closed meanwhile: the login stands and the library is still out of date.
         if isCurrent(generation) || isDismissed, let message = SyncFeedback.errorMessage(for: outcome) {

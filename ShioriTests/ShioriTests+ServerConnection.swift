@@ -23,6 +23,7 @@ extension ShioriTests {
         await harness.clock.tick()
         await poll.value
         XCTAssertEqual(harness.server.authenticated, ["secret1"])
+        XCTAssertEqual(harness.server.jellyfin.accessToken, "token-secret1")
         XCTAssertEqual(harness.syncs, 1)
         XCTAssertEqual(harness.completions, 1)
         XCTAssertFalse(harness.model.isPolling)
@@ -136,6 +137,9 @@ extension ShioriTests {
         await harness.model.loginWithPassword(using: harness.services)
         XCTAssertNil(harness.model.errorMessage)
         XCTAssertEqual(harness.server.authenticated, ["reader"])
+        XCTAssertEqual(harness.server.installed, ["reader"])
+        XCTAssertEqual(harness.server.jellyfin.session?.username, "reader")
+        XCTAssertEqual(harness.server.jellyfin.accessToken, "token-reader")
         XCTAssertEqual(harness.completions, 1)
     }
 
@@ -156,12 +160,45 @@ extension ShioriTests {
                 harness.server.authentication.release()
                 await signIn.value
 
+                XCTAssertEqual(harness.server.installed, [], "\(method) dismisses: \(dismisses)")
+                XCTAssertNil(harness.server.jellyfin.session, "\(method) dismisses: \(dismisses)")
+                XCTAssertNil(harness.server.jellyfin.accessToken, "\(method) dismisses: \(dismisses)")
                 XCTAssertEqual(harness.syncs, 0, "\(method) dismisses: \(dismisses)")
                 XCTAssertEqual(harness.completions, 0, "\(method) dismisses: \(dismisses)")
                 XCTAssertNil(harness.model.errorMessage)
                 XCTAssertFalse(harness.model.isLoading)
                 XCTAssertFalse(harness.model.isPolling)
             }
+        }
+    }
+
+    func testAbandonedPasswordLoginLeavesTheInstalledSessionAlone() async throws {
+        for cancelsTask in [true, false] {
+            let harness = ConnectionHarness()
+            let first = try await harness.signIn(.password, username: "first")
+            await first.value
+            let epoch = harness.server.jellyfin.sessionEpoch
+
+            harness.server.authentication.holdNext()
+            // A new screen: this one already reported success.
+            let second = try await harness.signIn(.password, username: "second")
+            try await waitUntil("second login") { harness.server.authentication.isHolding }
+            XCTAssertEqual(harness.server.jellyfin.session?.username, "first", "Checking a password signs nobody in")
+
+            if cancelsTask {
+                second.cancel()
+            } else {
+                harness.model.dismiss()
+            }
+            harness.server.authentication.release()
+            await second.value
+
+            XCTAssertEqual(harness.server.installed, ["first"], "cancels: \(cancelsTask)")
+            XCTAssertEqual(harness.server.jellyfin.session?.username, "first")
+            XCTAssertEqual(harness.server.jellyfin.accessToken, "token-first")
+            XCTAssertEqual(harness.server.jellyfin.sessionEpoch, epoch)
+            XCTAssertEqual(harness.syncs, 1)
+            XCTAssertFalse(harness.model.isLoading)
         }
     }
 
@@ -203,6 +240,7 @@ extension ShioriTests {
             XCTAssertEqual(harness.model.quickConnectCode, "000002")
             XCTAssertTrue(harness.model.isPolling, "The new code is still awaiting approval")
             XCTAssertNotNil(harness.model.pollingTask)
+            XCTAssertEqual(harness.server.installed, duringSync ? ["secret1"] : [], "A replaced code never signs in")
             XCTAssertEqual(harness.syncs, duringSync ? 1 : 0)
             XCTAssertEqual(harness.completions, 0)
             harness.model.dismiss()
@@ -215,16 +253,20 @@ extension ShioriTests {
             let harness = ConnectionHarness()
             harness.server.passwordError = oldError
             harness.server.authentication.holdNext()
-            let old = try await harness.signIn(.password)
+            let old = try await harness.signIn(.password, username: "old")
             try await waitUntil("old login") { harness.server.authentication.isHolding }
+            XCTAssertNil(harness.server.jellyfin.session)
 
             harness.server.passwordError = nil
             harness.librarySync.holdNext()
-            let new = try await harness.signIn(.password)
+            let new = try await harness.signIn(.password, username: "new")
             try await waitUntil("new login") { harness.librarySync.isHolding }
             harness.server.authentication.release()
             await old.value
 
+            XCTAssertEqual(harness.server.installed, ["new"], "The superseded answer is never installed")
+            XCTAssertEqual(harness.server.jellyfin.session?.username, "new")
+            XCTAssertEqual(harness.server.jellyfin.accessToken, "token-new")
             XCTAssertNil(harness.model.errorMessage)
             XCTAssertTrue(harness.model.isLoading, "The new login is still syncing")
             XCTAssertEqual(harness.syncs, 1)

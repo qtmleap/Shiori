@@ -29,6 +29,7 @@ public final class CatalogStore {
     public internal(set) var shelves: [CustomShelf] = CustomShelf.defaultShelves
     public internal(set) var isSyncingJellyfin: Bool = false
     public internal(set) var lastSyncMessage: String?
+    /// The library is out of date. `false` when only local edits were not sent (`JellyfinSyncOutcome.partialSyncFailure`).
     public internal(set) var lastSyncFailed: Bool = false
 
     // MARK: Storage (not observed directly)

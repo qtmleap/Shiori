@@ -1,5 +1,6 @@
 @testable import Shiori
 import ShioriCore
+import UIKit
 import XCTest
 
 @MainActor
@@ -80,6 +81,63 @@ extension ShioriTests {
         XCTAssertNotNil(SyncFeedback.errorMessage(for: .notConnected))
         XCTAssertNotNil(SyncFeedback.errorMessage(for: .sessionChanged))
         XCTAssertEqual(SyncFeedback.errorMessage(for: .failed("offline"))?.contains("offline"), true)
+    }
+
+    func testRejectedOutboundEditsAreNeverReportedAsSuccess() async throws {
+        let partial = JellyfinSyncOutcome.partialSyncFailure(failedOutboundCount: 3, message: "forbidden")
+        let message = try XCTUnwrap(SyncFeedback.errorMessage(for: partial))
+        XCTAssertTrue(message.contains("3"))
+        XCTAssertTrue(message.contains("forbidden"))
+
+        let harness = ConnectionHarness()
+        harness.syncOutcome = partial
+        let signIn = try await harness.signIn(.password)
+        await signIn.value
+        XCTAssertEqual(harness.syncFailures, [message])
+    }
+
+    func testFailedOptimizationsAreNeverHidden() {
+        let partial = OptimizationFeedback.result(optimized: 4, failed: 2, savedBytes: 1000, wasCancelled: false)
+        XCTAssertTrue(partial.isError)
+        XCTAssertTrue(partial.message.contains("4"))
+        XCTAssertTrue(partial.message.contains("2"))
+
+        XCTAssertTrue(OptimizationFeedback.result(optimized: 0, failed: 2, savedBytes: 0, wasCancelled: false).isError)
+        XCTAssertTrue(OptimizationFeedback.result(optimized: 1, failed: 2, savedBytes: 0, wasCancelled: true).isError)
+        XCTAssertFalse(OptimizationFeedback.result(optimized: 1, failed: 0, savedBytes: 0, wasCancelled: true).isError)
+        XCTAssertFalse(OptimizationFeedback.result(optimized: 4, failed: 0, savedBytes: 9, wasCancelled: false).isError)
+    }
+
+    func testAnOutstandingWriteFailureIsToldAgainAfterTheReader() {
+        let toasts = AppToastCenter()
+        PersistenceFeedback.reportOutstandingFailure(nil, to: toasts)
+        XCTAssertNil(toasts.toast)
+
+        toasts.show(PersistenceFeedback.writeFailure("disk full"), isError: true)
+        toasts.dismiss()
+        PersistenceFeedback.reportOutstandingFailure("disk full", to: toasts)
+        XCTAssertEqual(toasts.toast?.message, PersistenceFeedback.writeFailure("disk full"))
+        XCTAssertEqual(toasts.toast?.isError, true)
+    }
+
+    /// The app's toast center lives behind the reader's full-screen cover, so the reader has to show it too.
+    func testAToastRaisedWhileReadingIsVisibleInTheReader() async throws {
+        let restoreAccessibility = try AutomationAccessibility.enable()
+        defer { restoreAccessibility() }
+        let fixture = try LockHostFixture(lockEnabled: false)
+        addTeardownBlock { @MainActor in await fixture.tearDown() }
+        fixture.host(RootView(initialReaderLaunch: ReaderLaunchRequest(book: fixture.book, initialPage: 1)))
+        var reader: UIViewController? { fixture.window.rootViewController?.presentedViewController }
+        try await waitUntil("reader") { reader?.viewIfLoaded?.window != nil }
+
+        // Raised through the opener, which writes to the same center as a failed save does.
+        let message = PersistenceFeedback.writeFailure("disk full")
+        fixture.library.onDownloadEvent?(.failed(bookId: "other", message: message))
+        try await waitUntil("toast inside the reader") {
+            reader.flatMap { presented in
+                findAccessibilityElement(in: presented.view) { $0.accessibilityLabel == message }
+            } != nil
+        }
     }
 
     func testExpiredLoginReplacesTheSyncError() {

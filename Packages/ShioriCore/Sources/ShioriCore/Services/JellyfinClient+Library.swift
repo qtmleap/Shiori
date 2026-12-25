@@ -95,7 +95,7 @@ extension JellyfinClient {
     private func authenticatedRequest(url: URL, token: String) -> URLRequest {
         var request = URLRequest(url: url)
         request.setValue(authHeader(token: token), forHTTPHeaderField: "Authorization")
-        request.setValue(token, forHTTPHeaderField: "X-Emby-Token")
+        request.setValue(token, forHTTPHeaderField: Self.accessTokenHeader)
         return request
     }
 

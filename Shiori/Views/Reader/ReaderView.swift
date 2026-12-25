@@ -29,6 +29,8 @@ struct ReaderView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.horizontalSizeClass) var sizeClass
     @Environment(\.scenePhase) var scenePhase
+    /// The app's toasts, which the full-screen cover hides; repeated here so that a failed save is seen while reading.
+    @Environment(AppToastCenter.self) private var toastCenter: AppToastCenter?
 
     var readingState: ReadingStateStore { libraryStore.readingState }
     var settingsStore: SettingsStore { libraryStore.settingsStore }
@@ -207,6 +209,10 @@ struct ReaderView: View {
                     }
                 }
             }
+        }
+        .overlay {
+            // Clears the bottom HUD.
+            if let toastCenter { AppToastOverlay(center: toastCenter, bottomPadding: showHUD ? 136 : 48) }
         }
         // Guarantees white status bar text on dark background & hides status bar reliably inside fullScreenCover
         .preferredColorScheme(darkBackground ? .dark : .light)

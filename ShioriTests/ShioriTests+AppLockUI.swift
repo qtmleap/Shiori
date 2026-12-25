@@ -7,7 +7,7 @@ import XCTest
 
 /// Device-owner authentication the test opens and closes at will.
 @MainActor
-private final class FakeAuthenticator: BiometricAuthEvaluating {
+final class FakeAuthenticator: BiometricAuthEvaluating {
     var succeeds = true
     private(set) var evaluations = 0
 
@@ -24,11 +24,11 @@ private final class FakeAuthenticator: BiometricAuthEvaluating {
 /// Drives the `scenePhase` that the hosted `RootView` observes.
 @Observable
 @MainActor
-private final class ScenePhaseModel {
+final class ScenePhaseModel {
     var phase: ScenePhase = .active
 }
 
-private struct PhasedHost<Content: View>: View {
+struct PhasedHost<Content: View>: View {
     let model: ScenePhaseModel
     let content: Content
 
@@ -39,7 +39,7 @@ private struct PhasedHost<Content: View>: View {
 
 /// Real `RootView` in a real window: in-memory library, temporary files, private defaults, no network or Keychain.
 @MainActor
-private final class LockHostFixture {
+final class LockHostFixture {
     let suiteName = "applock-ui-\(UUID().uuidString)"
     let defaults: UserDefaults
     let directory: URL

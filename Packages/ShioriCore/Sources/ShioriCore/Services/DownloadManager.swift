@@ -54,6 +54,8 @@ public final class DownloadManager: NSObject {
     @ObservationIgnored public var onBackgroundDownloadCommitted: (@MainActor (DownloadCompletionResult) async -> Void)?
     /// Called for every failed attempt except cancelled ones. `LibraryStore` installs it.
     @ObservationIgnored var onDownloadFailed: (@MainActor (_ bookId: String, _ error: any Error) -> Void)?
+    /// Called with the access token of a download request the server answered with HTTP 401. `LibraryStore` installs it.
+    @ObservationIgnored var onAuthenticationRefused: (@MainActor (_ accessToken: String) -> Void)?
     @ObservationIgnored var pendingBackgroundFinalizations = 0
     @ObservationIgnored var backgroundCompletionHandlers: [@MainActor () -> Void] = []
     @ObservationIgnored var didFinishBackgroundEvents = false
@@ -87,6 +89,8 @@ public final class DownloadManager: NSObject {
     @ObservationIgnored nonisolated let delegateEvents: AsyncStream<DownloadDelegateEvent>.Continuation
     /// `false` until the transfers that survived a relaunch are known; no new ones start before that.
     @ObservationIgnored var hasReconciledSurvivors: Bool
+    /// Builds the requests of downloads that have to be repeated (see `resumeWaitingDownloads(with:)`).
+    @ObservationIgnored weak var resumingClient: JellyfinClient?
     @ObservationIgnored let usesBackgroundSession: Bool
     @ObservationIgnored private let sessionConfiguration: URLSessionConfiguration?
     @ObservationIgnored private(set) var isSessionCreated = false
@@ -142,7 +146,11 @@ public final class DownloadManager: NSObject {
             removeOrphanedStagedFiles()
             // Created right away: the system delivers the events of a relaunch to the recreated session.
             let session = downloadSession
-            Task { await self.reconcile(survivors: session.tasks.2) }
+            Task { [delegateEvents] in
+                let survivors = await session.tasks.2
+                // Through the delegate's serial queue: a file that is being staged right now is reported before this.
+                session.delegateQueue.addOperation { delegateEvents.yield(.survivorsListed(survivors)) }
+            }
         }
     }
 
