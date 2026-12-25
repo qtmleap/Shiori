@@ -189,7 +189,7 @@ jobs:
 
   build-and-test:
     name: Build & Test
-    runs-on: macos-15
+    runs-on: macos-26
     # runs-on: [self-hosted, macos-latest]   # qtmleap self-hosted Mac (keep the fork-PR guard below!)
     timeout-minutes: 40
     # Fork-PR guard: fork PRs get no secrets and must never execute on self-hosted runners.
