@@ -2,21 +2,27 @@ import Foundation
 
 // MARK: - Persistent structure cache
 
-struct EPUBFileFingerprint: Sendable {
+/// Identifies one version of a book file. The inode tells a file from its replacement at the same path even when size
+/// and modification date agree.
+struct EPUBFileFingerprint: Equatable, Sendable {
     let name: String
+    let fileNumber: UInt64
     let size: Int64
     let modifiedAt: Double
 
     init?(url: URL) {
-        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
-              let size = values.fileSize else { return nil }
+        // `FileManager`, not `URL.resourceValues`, whose per-instance cache could return the old values.
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let fileNumber = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value,
+              let size = (attributes[.size] as? NSNumber)?.int64Value else { return nil }
         name = url.lastPathComponent
-        self.size = Int64(size)
-        modifiedAt = (values.contentModificationDate ?? .distantPast).timeIntervalSince1970
+        self.fileNumber = fileNumber
+        self.size = size
+        modifiedAt = (attributes[.modificationDate] as? Date ?? .distantPast).timeIntervalSince1970
     }
 
     var cacheFileName: String {
-        let key = "\(name)|\(size)|\(Int64(modifiedAt * 1000))"
+        let key = "\(name)|\(fileNumber)|\(size)|\(Int64(modifiedAt * 1000))"
         var hash: UInt64 = 0xcbf29ce484222325
         for byte in key.utf8 {
             hash ^= UInt64(byte)
@@ -27,12 +33,18 @@ struct EPUBFileFingerprint: Sendable {
 }
 
 struct EPUBMetaRecord: Codable {
-    static let currentVersion = 1
+    /// Bump whenever page extraction changes so stale cached page lists are re-parsed.
+    /// v2: reflowable XHTML keeps prose + illustrations in reading order (previously images discarded the text).
+    /// v3: CRLF inside a paragraph collapses like any other source line break; prefixed package documents are read.
+    /// v4: records are bound to the file's inode.
+    /// v5: ruby readings are kept as annotations.
+    static let currentVersion = 5
 
     struct PageRecord: Codable {
         var imagePath: String?
         var textTitle: String?
         var textBody: String?
+        var rubyAnnotations: [EPUBRubyAnnotation]?
         var isText: Bool
         var href: String?
         var hint: String?
@@ -44,6 +56,7 @@ struct EPUBMetaRecord: Codable {
     }
 
     var version: Int
+    var fileNumber: UInt64
     var fileSize: Int64
     var modifiedAt: Double
     var title: String?
@@ -75,6 +88,7 @@ enum EPUBMetaStore {
         guard let data = try? Data(contentsOf: file),
               let record = try? JSONDecoder().decode(EPUBMetaRecord.self, from: data),
               record.version == EPUBMetaRecord.currentVersion,
+              record.fileNumber == fingerprint.fileNumber,
               record.fileSize == fingerprint.size,
               abs(record.modifiedAt - fingerprint.modifiedAt) < 0.001,
               !record.pages.isEmpty else { return nil }
@@ -107,8 +121,8 @@ enum EPUBMetaStore {
         }
     }
 
-    static func removeAll() {
-        guard let dir = directory else { return }
-        try? FileManager.default.removeItem(at: dir)
+    static func removeAll() throws {
+        guard let dir = directory, FileManager.default.fileExists(atPath: dir.path) else { return }
+        try FileManager.default.removeItem(at: dir)
     }
 }

@@ -35,7 +35,8 @@ final class BookshelfQueryCache {
     }
 
     private var key: Key?
-    private var cachedBooks: [MangaItem]?
+    /// Readable so hosted tests can tell what the view has really computed, without triggering a computation.
+    private(set) var cachedBooks: [MangaItem]?
     private var cachedSeriesGroups: [MangaSeriesGroup]?
     private var cachedCategorized: [CategorizedShelf]?
     private var cachedSeriesRows: (columns: Int, rows: [ShelfRow<MangaSeriesGroup>])?

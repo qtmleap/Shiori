@@ -3,13 +3,11 @@ import SwiftUI
 
 /// Unified Bookmarks (複数しおり) & Reading History view.
 struct BookmarksHistoryView: View {
-    let onOpenBook: (MangaItem, Int?) -> Void
-
     @Environment(LibraryStore.self) private var libraryStore
     @Environment(ReadingStateStore.self) private var readingStore
     @Environment(SettingsStore.self) private var settingsStore
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.readerTransition) private var readerTransition
+    @Environment(\.bookOpener) private var bookOpener
 
     private var isRegularWidth: Bool {
         sizeClass == .regular
@@ -24,6 +22,7 @@ struct BookmarksHistoryView: View {
 
     @State private var segment: Segment = .bookmarks
     @State private var colorFilter: BookmarkRibbonColor?
+    @State private var pendingRemoval: ShioriBookmark?
 
     private var appearance: ShelfAppearance {
         settingsStore.shelfAppearance
@@ -75,22 +74,22 @@ struct BookmarksHistoryView: View {
     // MARK: - Bookmarks
 
     private var usedRibbonColors: [BookmarkRibbonColor] {
-        let usedSet = Set(readingStore.bookmarks.map(\.ribbonColor))
-        return BookmarkRibbonColor.allCases.filter { usedSet.contains($0) }
+        BookmarkColorFilter.usedColors(in: readingStore.bookmarks)
     }
 
-    private var filteredBookmarks: [ShioriBookmark] {
+    private func filteredBookmarks(by color: BookmarkRibbonColor?) -> [ShioriBookmark] {
         readingStore.bookmarks
-            .filter { colorFilter == nil || $0.ribbonColor == colorFilter }
+            .filter { color == nil || $0.ribbonColor == color }
             .sorted { $0.updatedAt > $1.updatedAt }
     }
 
     private var bookmarksContent: some View {
         let usedRibbonColors = usedRibbonColors
-        let filteredBookmarks = filteredBookmarks
+        let activeFilter = BookmarkColorFilter.resolvedColorFilter(selected: colorFilter, available: usedRibbonColors)
+        let filteredBookmarks = filteredBookmarks(by: activeFilter)
         return VStack(spacing: 0) {
             // Only show color filter strip when 2+ distinct bookmark colors are actually in use
-            if usedRibbonColors.count >= 2 {
+            if BookmarkColorFilter.isStripVisible(usedColors: usedRibbonColors) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         Button {
@@ -100,12 +99,12 @@ struct BookmarksHistoryView: View {
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 6)
-                                .background(colorFilter == nil ? Color.accentColor : palette.surface, in: Capsule())
-                                .foregroundStyle(colorFilter == nil ? .white : palette.primaryText)
+                                .background(activeFilter == nil ? Color.accentColor : palette.surface, in: Capsule())
+                                .foregroundStyle(activeFilter == nil ? .white : palette.primaryText)
                         }
                         ForEach(usedRibbonColors) { ribbon in
                             Button {
-                                colorFilter = (colorFilter == ribbon) ? nil : ribbon
+                                colorFilter = (activeFilter == ribbon) ? nil : ribbon
                             } label: {
                                 HStack(spacing: 5) {
                                     Circle().fill(ribbon.color).frame(width: 9, height: 9)
@@ -114,8 +113,8 @@ struct BookmarksHistoryView: View {
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(colorFilter == ribbon ? ribbon.color.opacity(0.22) : palette.surface, in: Capsule())
-                                .overlay(Capsule().stroke(colorFilter == ribbon ? ribbon.color : .clear, lineWidth: 1))
+                                .background(activeFilter == ribbon ? ribbon.color.opacity(0.22) : palette.surface, in: Capsule())
+                                .overlay(Capsule().stroke(activeFilter == ribbon ? ribbon.color : .clear, lineWidth: 1))
                             }
                             .foregroundStyle(palette.primaryText)
                         }
@@ -132,10 +131,12 @@ struct BookmarksHistoryView: View {
                     ForEach(filteredBookmarks) { mark in
                         let sourceID = "bookmark-\(mark.id)"
                         Button {
-                            if let book = libraryStore.book(id: mark.bookId) {
-                                readerTransition?.markSource(sourceID)
-                                onOpenBook(book, mark.pageIndex)
-                            }
+                            bookOpener?.open(
+                                bookId: mark.bookId,
+                                page: mark.pageIndex,
+                                chapterProgress: mark.chapterProgress,
+                                sourceID: sourceID,
+                            )
                         } label: {
                             HStack(spacing: 12) {
                                 // Left: page thumbnail (or cover fallback) — larger on iPad for readability
@@ -163,14 +164,14 @@ struct BookmarksHistoryView: View {
                                     HStack(spacing: 4) {
                                         Text(mark.pageLabel)
                                             .font(.caption.monospacedDigit())
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(palette.secondaryText)
                                         if let chapter = mark.chapterTitle, !chapter.isEmpty {
                                             Text(verbatim: "·")
                                                 .font(.caption)
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(palette.secondaryText)
                                             Text(chapter)
                                                 .font(.caption)
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(palette.secondaryText)
                                                 .lineLimit(1)
                                         }
                                     }
@@ -185,7 +186,7 @@ struct BookmarksHistoryView: View {
                                         .frame(width: 13, height: 22)
                                     Text(formattedRelativeDate(mark.updatedAt))
                                         .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(palette.secondaryText)
                                 }
                             }
                             .padding(.vertical, 4)
@@ -193,12 +194,14 @@ struct BookmarksHistoryView: View {
                         }
                         .buttonStyle(.plain)
                         .shioriCardRow(appearance)
-                        .swipeActions {
-                            Button(role: .destructive) {
-                                libraryStore.removeBookmark(id: mark.id)
+                        // No destructive role: it would animate the row away before the removal is confirmed.
+                        .swipeActions(allowsFullSwipe: false) {
+                            Button {
+                                pendingRemoval = mark
                             } label: {
                                 Label("削除", systemImage: "trash")
                             }
+                            .tint(.red)
                         }
                     }
                 }
@@ -206,6 +209,11 @@ struct BookmarksHistoryView: View {
                 .contentMargins(.top, 4, for: .scrollContent)
                 .shioriReadableScrollWidth(maxWidth: ShioriLayout.readableMaxWidth)
             }
+        }
+        .bookmarkRemovalConfirmation($pendingRemoval) { libraryStore.removeBookmark(id: $0.id) }
+        // `initial` covers bookmarks removed while the history segment was showing.
+        .onChange(of: usedRibbonColors, initial: true) { _, available in
+            colorFilter = BookmarkColorFilter.resolvedColorFilter(selected: colorFilter, available: available)
         }
     }
 
@@ -222,10 +230,7 @@ struct BookmarksHistoryView: View {
                         ForEach(entries) { entry in
                             let sourceID = "history-\(entry.id)"
                             Button {
-                                if let book = libraryStore.book(id: entry.bookId) {
-                                    readerTransition?.markSource(sourceID)
-                                    onOpenBook(book, entry.pageIndex)
-                                }
+                                bookOpener?.open(bookId: entry.bookId, page: entry.pageIndex, sourceID: sourceID)
                             } label: {
                                 HStack(spacing: 12) {
                                     if let book = libraryStore.book(id: entry.bookId) {
@@ -245,14 +250,13 @@ struct BookmarksHistoryView: View {
                                             .foregroundStyle(.primary)
                                             .lineLimit(2)
                                         HStack {
-                                            let secondaryInk = ShioriPalette(appearance: appearance).secondaryText
                                             Text("P.\(entry.pageIndex + 1) / \(max(entry.totalPages, 1))")
                                                 .font(.caption.monospacedDigit())
-                                                .foregroundStyle(secondaryInk)
+                                                .foregroundStyle(palette.secondaryText)
                                             Spacer()
                                             Text(formattedRelativeDate(entry.readAt))
                                                 .font(.caption2)
-                                                .foregroundStyle(secondaryInk)
+                                                .foregroundStyle(palette.secondaryText)
                                         }
                                     }
                                 }
@@ -272,25 +276,7 @@ struct BookmarksHistoryView: View {
     }
 
     private var groupedHistory: [(String, [ReadingHistoryEntry])] {
-        let cal = Calendar.current
-        var today: [ReadingHistoryEntry] = []
-        var yesterday: [ReadingHistoryEntry] = []
-        var earlier: [ReadingHistoryEntry] = []
-
-        for entry in readingStore.history {
-            if cal.isDateInToday(entry.readAt) {
-                today.append(entry)
-            } else if cal.isDateInYesterday(entry.readAt) {
-                yesterday.append(entry)
-            } else {
-                earlier.append(entry)
-            }
-        }
-
-        var sections: [(String, [ReadingHistoryEntry])] = []
-        if !today.isEmpty { sections.append((String(localized: "今日"), today)) }
-        if !yesterday.isEmpty { sections.append((String(localized: "昨日"), yesterday)) }
-        if !earlier.isEmpty { sections.append((String(localized: "それ以前"), earlier)) }
-        return sections
+        HistoryDateBucket.sections(readingStore.history, now: Date(), calendar: .current)
+            .map { ($0.bucket.title, $0.entries) }
     }
 }

@@ -15,42 +15,44 @@ struct CaptionedBookTile: View {
 
     @Environment(LibraryStore.self) private var libraryStore
     @Environment(\.readerTransition) private var readerTransition
+    @ScaledMetric(relativeTo: .caption2) private var captionScale: CGFloat = 100
 
     var body: some View {
         let sourceID = "\(zoomSourcePrefix)-\(book.id)"
+        let open = {
+            readerTransition?.markSource(sourceID)
+            onTap()
+        }
         BookStateReader(book: book) { reading, download in
             VStack(alignment: .leading, spacing: 6) {
-                let cover = BookCoverView(
-                    book: book,
-                    readingState: reading,
-                    downloadProgress: download,
-                    showCloudBadge: showCloudBadge,
-                )
-                .shioriReaderZoomSource(id: sourceID)
-                .onTapGesture {
-                    readerTransition?.markSource(sourceID)
-                    onTap()
+                let cover = Button(action: open) {
+                    BookCoverView(
+                        book: book,
+                        readingState: reading,
+                        downloadProgress: download,
+                        showCloudBadge: showCloudBadge,
+                    )
+                    .shioriReaderZoomSource(id: sourceID)
                 }
+                .buttonStyle(.plain)
+                .bookTileAccessibility(title: book.displayTitle, reading: reading, download: download, open: open)
 
                 if showsContextMenu {
-                    cover.contextMenu {
-                        BookContextMenuItems(
-                            book: book,
-                            readingState: reading,
-                            downloadProgress: download,
-                            libraryStore: libraryStore,
-                            onShowDetail: onShowDetail,
-                        )
-                    }
+                    cover.bookContextMenu(
+                        book: book,
+                        readingState: reading,
+                        downloadProgress: download,
+                        libraryStore: libraryStore,
+                        onShowDetail: onShowDetail,
+                    )
                 } else {
                     cover
                 }
 
-                if let captionHeight {
-                    captionText.frame(height: captionHeight, alignment: .top)
-                } else {
-                    captionText
-                }
+                // `captionHeight` is a floor at the default text size; the two-line caption sets the real height.
+                captionText
+                    .frame(minHeight: captionHeight.map { $0 * captionScale / 100 }, alignment: .top)
+                    .accessibilityHidden(caption == book.displayTitle)
             }
         }
     }
@@ -59,7 +61,7 @@ struct CaptionedBookTile: View {
         Text(caption)
             .font(.caption2.weight(.semibold))
             .foregroundStyle(palette.primaryText)
-            .lineLimit(1)
+            .lineLimit(2, reservesSpace: true)
     }
 }
 
@@ -69,6 +71,8 @@ struct SeriesStackCaptionTile: View {
     let palette: ShioriPalette
     var showCloudBadge: Bool = true
     var captionHeight: CGFloat?
+
+    @ScaledMetric(relativeTo: .caption2) private var captionScale: CGFloat = 100
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -82,24 +86,22 @@ struct SeriesStackCaptionTile: View {
                     )
                 }
             }
-            if let captionHeight {
-                caption.frame(height: captionHeight, alignment: .top)
-            } else {
-                caption
-            }
+            caption.frame(minHeight: captionHeight.map { $0 * captionScale / 100 }, alignment: .top)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(group.name)、全\(group.books.count)冊")
     }
 
     private var caption: some View {
-        HStack(spacing: 4) {
+        HStack(alignment: .top, spacing: 4) {
             Text(group.name)
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(palette.primaryText)
-                .lineLimit(1)
+                .lineLimit(2, reservesSpace: true)
             Spacer(minLength: 2)
             Text("\(group.books.count)冊")
-                .font(.system(size: 10, weight: .bold).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .font(.caption2.weight(.bold).monospacedDigit())
+                .foregroundStyle(palette.secondaryText)
         }
     }
 }

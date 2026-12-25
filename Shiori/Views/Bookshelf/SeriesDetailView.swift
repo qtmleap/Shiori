@@ -42,7 +42,7 @@ struct SeriesDetailView: View {
                         isRegularWidth: isRegularWidth,
                         palette: palette,
                         onOpenBook: onOpenBook,
-                        onTapBook: handleTap,
+                        onTapBook: { onOpenBook($0, nil) },
                     )
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(isRegularWidth ? 18 : 14)
@@ -60,7 +60,7 @@ struct SeriesDetailView: View {
                             volumeIndex: index,
                             totalVolumes: booksInSeries.count,
                             palette: palette,
-                            onTap: { handleTap(book) },
+                            onTap: { onOpenBook(book, nil) },
                             onShowDetail: { detailBook = libraryStore.live(book) },
                         )
                     }
@@ -99,18 +99,7 @@ struct SeriesDetailView: View {
             }
         }
         .sheet(item: $detailBook) { book in
-            BookDetailSheet(book: book, onRead: onOpenBook)
-        }
-    }
-
-    private func handleTap(_ book: MangaItem) {
-        let live = libraryStore.live(book)
-        if downloadManager.isDownloaded(live) {
-            onOpenBook(live, nil)
-        } else if live.source == .jellyfin {
-            libraryStore.downloadBook(live)
-        } else {
-            detailBook = live
+            BookDetailSheet(book: book)
         }
     }
 }

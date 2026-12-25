@@ -26,42 +26,12 @@ struct ServerConnectionView: View {
         mode == .onboarding
     }
 
-    enum AuthMethod: String, CaseIterable, Identifiable {
-        case quickConnect = "Quick Connect"
-        case password = "パスワード"
+    typealias AuthMethod = ServerConnectionModel.AuthMethod
 
-        var id: String { rawValue }
-        var title: LocalizedStringKey { LocalizedStringKey(rawValue) }
-    }
-
-    @State var authMethod: AuthMethod = .quickConnect
-    @State var serverURLInput: String = ""
-    @State var quickConnectCode: String?
-    @State var isLoading = false
-    @State var isPolling = false
-    @State var errorMessage: String?
-    @State var copiedToast = false
-
-    @State var username = ""
-    @State var password = ""
-    @State var pollingTask: Task<Void, Never>?
+    @State var model = ServerConnectionModel()
 
     var appearance: ShelfAppearance {
         settingsStore.shelfAppearance
-    }
-
-    var hasServerURL: Bool {
-        !serverURLInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    var canSubmit: Bool {
-        guard !isLoading && hasServerURL else { return false }
-        switch authMethod {
-            case .quickConnect:
-                return true
-            case .password:
-                return !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
     }
 
     var body: some View {
@@ -80,7 +50,7 @@ struct ServerConnectionView: View {
                 if isOnboarding {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("あとで") {
-                            stopPolling()
+                            model.dismiss()
                             onSkip?()
                             dismiss()
                         }
@@ -88,29 +58,27 @@ struct ServerConnectionView: View {
                 } else {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("キャンセル") {
-                            stopPolling()
+                            model.dismiss()
                             dismiss()
                         }
                     }
                 }
             }
             .onAppear {
-                if serverURLInput.isEmpty, let existing = jellyfinClient.session?.serverURL {
-                    serverURLInput = existing
+                if model.serverURLInput.isEmpty, let existing = jellyfinClient.session?.serverURL {
+                    model.serverURLInput = existing
                 }
             }
-            .onChange(of: authMethod) { _, newValue in
-                errorMessage = nil
-                if newValue == .password {
-                    stopPolling()
-                }
-            }
-            .onDisappear {
-                stopPolling()
+            .onChange(of: model.authMethod) { _, _ in
+                model.authMethodDidChange()
             }
             .background {
                 palette.backgroundGradient.ignoresSafeArea()
             }
+        }
+        // On the stack, not its content: a size class change swaps the content while the screen stays up.
+        .onDisappear {
+            model.dismiss()
         }
         .preferredColorScheme(palette.preferredColorScheme)
         .tint(.accentColor)

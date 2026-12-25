@@ -5,23 +5,71 @@ import UIKit
 extension PageCurlContainer {
     // MARK: Coordinator
 
+    /// Owns the page cursor (`displayedPage`: slot + text page inside it), the live slot controllers and every page
+    /// turn. Swipes, taps and jumps all go through the same `UIPageViewController`, so a text chapter turns exactly
+    /// like manga pages. SwiftUI only sees the slot index; pages inside a chapter stay in here.
+    @MainActor
     final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate,
         UIGestureRecognizerDelegate
     {
         var parent: PageCurlContainer
         weak var pageViewController: UIPageViewController?
         private var dismissPanGesture: UIPanGestureRecognizer?
-        var displayedSlotIndex: Int = 0
+
+        /// The page on screen, or the one being turned to while an animation runs.
+        var displayedPage = ReaderPageAddress(slotIndex: 0, subPageIndex: 0)
+        var displayedSlotIndex: Int { displayedPage.slotIndex }
+
         var lastSlotsRevision: Int = -1
         var lastSlotCount: Int = -1
         var lastDirection: ReadingDirection = .rtl
         var lastDocumentID: ObjectIdentifier?
         var lastConfiguration: ReaderSlotConfiguration?
 
-        /// LRU of live slot controllers keyed by slot index (front = most recently used).
-        private var cache: [Int: ReaderSlotViewController] = [:]
-        private var lruOrder: [Int] = []
-        private let cacheRadius = 3
+        /// Live slot controllers per page, and their use order (front = most recently used).
+        var cache: [ReaderPageAddress: ReaderSlotViewController] = [:]
+        var lruOrder: [ReaderPageAddress] = []
+        /// Swipe neighbours handed to UIKit without caching them; they still follow live setting changes.
+        let uncachedNeighbours = NSHashTable<ReaderSlotViewController>.weakObjects()
+
+        // Text pagination
+
+        let textPagination = TextPaginationCache()
+        /// Text slots seen so far. `textPagination` digests the whole chapter per lookup, too slow for the many
+        /// lookups of one turn.
+        var slotPaginationStates: [Int: SlotPaginationState] = [:]
+        let paginationTasks = PaginationTaskBag()
+        /// Bumped by every navigation: first page, jump, reload, reflow, adopted swipe and committed step.
+        var navigationToken = 0
+        /// What to do once a pending chapter has a page count.
+        var pendingJumpProgress: [Int: Double] = [:]
+        var pendingAnchorAtEndSlots: Set<Int> = []
+        var pendingRecordSlots: Set<Int> = []
+        var lastJumpRequestID: UUID?
+        /// A text chapter finished paginating (bookmark state derived from its pages may have changed).
+        var onTextLayoutReady: (() -> Void)?
+        var textLayoutKey: TextLayoutKey?
+        /// Bumped on every reflow; text controllers from an older generation are stale.
+        var textGeneration = 0
+        var viewportSize: CGSize = .zero
+        var viewportInsets: UIEdgeInsets = .zero
+        /// The first page is a text chapter waiting for the window's geometry, so that opening paginates it once.
+        var awaitsViewport = false
+        private let ownProgressStore = TextProgressStore()
+        var progressStore: TextProgressStore { parent.textProgressStore ?? ownProgressStore }
+
+        // Page-turn animation
+
+        /// Replaceable in tests; the system setting is read-only.
+        var isReduceMotionEnabled: () -> Bool = { UIAccessibility.isReduceMotionEnabled }
+        var transitionToken = 0
+        /// `transitionToken` of the latest interactive swipe. They differ once a newer page change took over.
+        var swipeToken: Int?
+        var transitionStart: CFTimeInterval?
+        /// Taps received during a page turn (net steps), played once it finishes.
+        var queuedSteps = 0
+        var neighbourReloadPending = false
+        var warmUpPending = false
 
         var document: EPUBDocument { parent.document }
 
@@ -115,161 +163,8 @@ extension PageCurlContainer {
                 colorAdjustment: parent.colorAdjustment,
                 tapZonesEnabled: parent.tapZonesEnabled,
                 interactionMode: parent.interactionMode,
+                textStyle: parent.textStyle,
             )
-        }
-
-        // MARK: Cache
-
-        func invalidateCache() {
-            for controller in cache.values { controller.cancelLoading() }
-            cache.removeAll()
-            lruOrder.removeAll()
-        }
-
-        private func touch(_ index: Int) {
-            if let position = lruOrder.firstIndex(of: index) { lruOrder.remove(at: position) }
-            lruOrder.insert(index, at: 0)
-        }
-
-        private func evict(keeping center: Int) {
-            let maxCount = cacheRadius * 2 + 3
-            while lruOrder.count > maxCount {
-                // Evict the cached slot farthest from the page the user is looking at.
-                guard let victim = lruOrder.max(by: { abs($0 - center) < abs($1 - center) }) else { break }
-                if let controller = cache[victim], controller.parent == nil {
-                    controller.cancelLoading()
-                    cache[victim] = nil
-                    lruOrder.removeAll { $0 == victim }
-                } else {
-                    break
-                }
-            }
-        }
-
-        func viewController(forSlotIndex index: Int) -> ReaderSlotViewController? {
-            guard parent.slots.indices.contains(index) else { return nil }
-            if let cached = cache[index] {
-                touch(index)
-                return cached
-            }
-            let controller = ReaderSlotViewController(
-                slotIndex: index,
-                slot: parent.slots[index],
-                document: parent.document,
-                configuration: makeConfiguration(),
-            )
-            wire(controller)
-            cache[index] = controller
-            touch(index)
-            evict(keeping: displayedSlotIndex)
-            return controller
-        }
-
-        private func wire(_ controller: ReaderSlotViewController) {
-            controller.onTapAction = { [weak self] action in self?.parent.onTapAction(action) }
-            controller.onLongPressChanged = { [weak self] point, size, image in
-                self?.parent.onLongPressChanged?(point, size, image)
-            }
-            controller.onLongPressEnded = { [weak self] in self?.parent.onLongPressEnded?() }
-            controller.onZoomStateChanged = { [weak self] index, zoomed in
-                guard let self, index == displayedSlotIndex || !zoomed else { return }
-                parent.onZoomStateChanged?(zoomed)
-            }
-        }
-
-        /// Builds the neighbouring slot controllers ahead of the swipe (their pages decode at utility priority)
-        /// and tells the document which pages to keep prefetched.
-        func warmNeighbours(of index: Int) {
-            guard !parent.slots.isEmpty else { return }
-            var prefetchOrder: [Int] = []
-            let forward = parent.slots.indices.contains(index + 1) ? [index + 1] : []
-            let backward = parent.slots.indices.contains(index - 1) ? [index - 1] : []
-            // Reading order first (next slot), then the previous one, then one further ahead.
-            var order = forward + backward
-            if parent.slots.indices.contains(index + 2) { order.append(index + 2) }
-            if parent.slots.indices.contains(index - 2) { order.append(index - 2) }
-            for neighbour in order {
-                guard let controller = viewController(forSlotIndex: neighbour) else { continue }
-                controller.loadViewIfNeeded()
-                prefetchOrder.append(contentsOf: parent.slots[neighbour].pageIndices)
-            }
-            if let current = cache[index] {
-                current.startLoading(foreground: true)
-            }
-            let currentPages = parent.slots.indices.contains(index) ? parent.slots[index].pageIndices : []
-            parent.document.prefetchPages(currentPages + prefetchOrder)
-        }
-
-        func applyConfigurationToLiveControllers(_ configuration: ReaderSlotConfiguration) {
-            // Visible controller first so the slider feels instant, neighbours after.
-            if let visible = cache[displayedSlotIndex] { visible.configure(configuration) }
-            for (index, controller) in cache where index != displayedSlotIndex {
-                controller.configure(configuration)
-            }
-        }
-
-        func currentController() -> ReaderSlotViewController? {
-            (pageViewController?.viewControllers?.first as? ReaderSlotViewController) ?? cache[displayedSlotIndex]
-        }
-
-        // MARK: UIPageViewControllerDataSource
-
-        /// UIKit calls "Before" when swiping left-to-right (towards visual left).
-        /// In RTL manga, visual left = NEXT page (+1). In LTR, visual left = PREVIOUS page (-1).
-        func pageViewController(
-            _ pageViewController: UIPageViewController,
-            viewControllerBefore viewController: UIViewController,
-        ) -> UIViewController? {
-            guard let slotVC = viewController as? ReaderSlotViewController else { return nil }
-            let target = (parent.direction == .rtl) ? (slotVC.slotIndex + 1) : (slotVC.slotIndex - 1)
-            return self.viewController(forSlotIndex: target)
-        }
-
-        /// UIKit calls "After" when swiping right-to-left (towards visual right).
-        /// In RTL manga, visual right = PREVIOUS page (-1). In LTR, visual right = NEXT page (+1).
-        func pageViewController(
-            _ pageViewController: UIPageViewController,
-            viewControllerAfter viewController: UIViewController,
-        ) -> UIViewController? {
-            guard let slotVC = viewController as? ReaderSlotViewController else { return nil }
-            let target = (parent.direction == .rtl) ? (slotVC.slotIndex - 1) : (slotVC.slotIndex + 1)
-            return self.viewController(forSlotIndex: target)
-        }
-
-        // MARK: UIPageViewControllerDelegate
-
-        func pageViewController(
-            _ pageViewController: UIPageViewController,
-            willTransitionTo pendingViewControllers: [UIViewController],
-        ) {
-            // Promote the page we are turning to so its decode jumps ahead of prefetch work.
-            for case let pending as ReaderSlotViewController in pendingViewControllers {
-                pending.startLoading(foreground: true)
-            }
-        }
-
-        func pageViewController(
-            _ pageViewController: UIPageViewController,
-            didFinishAnimating finished: Bool,
-            previousViewControllers: [UIViewController],
-            transitionCompleted completed: Bool,
-        ) {
-            guard completed,
-                  let current = pageViewController.viewControllers?.first as? ReaderSlotViewController
-            else {
-                return
-            }
-            displayedSlotIndex = current.slotIndex
-            touch(current.slotIndex)
-            parent.onZoomStateChanged?(false)
-            if parent.currentSlotIndex != current.slotIndex {
-                let newIndex = current.slotIndex
-                DispatchQueue.main.async { [weak self] in
-                    self?.parent.currentSlotIndex = newIndex
-                    self?.parent.onSlotChanged?(newIndex)
-                }
-            }
-            warmNeighbours(of: current.slotIndex)
         }
     }
 }

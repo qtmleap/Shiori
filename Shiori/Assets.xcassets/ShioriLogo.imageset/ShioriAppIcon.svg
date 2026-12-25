@@ -1,52 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <defs>
-    <!-- Apple HIG-style luminous vertical gradient (like Apple Books / Music / Messages) -->
-    <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#F66B43"/>
-      <stop offset="100%" stop-color="#C42B1C"/>
-    </linearGradient>
-
-    <!-- Pure white primary glyph with whisper-subtle top-to-bottom depth -->
-    <linearGradient id="glyph" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="100%" stop-color="#F7ECE8"/>
-    </linearGradient>
-
-    <!-- Apple iOS soft elevation shadow -->
-    <filter id="drop" x="-15%" y="-15%" width="130%" height="136%">
-      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#6B1007" flood-opacity="0.28"/>
-    </filter>
-  </defs>
-
-  <!-- Full-bleed vibrant background -->
-  <rect width="1024" height="1024" fill="url(#bg)"/>
-
-  <!-- Subtle translucent back-layer bookmark (Apple iOS layered-glass depth) -->
-  <path d="M 352 216
-           C 352 178 382 148 420 148
-           L 684 148
-           C 722 148 752 178 752 216
-           L 752 746
-           C 752 775 718 791 695 772
-           L 552 652
-           L 409 772
-           C 386 791 352 775 352 746
-           Z"
-        fill="#FFFFFF"
-        fill-opacity="0.36"/>
-
-  <!-- Primary crisp white Shiori bookmark glyph (Apple SF Symbols optical proportions) -->
-  <g filter="url(#drop)">
-    <path d="M 272 276
-             C 272 238 302 208 340 208
-             L 604 208
-             C 642 208 672 238 672 276
-             L 672 806
-             C 672 835 638 851 615 832
-             L 472 712
-             L 329 832
-             C 306 851 272 835 272 806
-             Z"
-          fill="url(#glyph)"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 200 200">
+  <rect width="200" height="200" fill="#FAF5E2"/>
+  <path d="M51.72,60.6 L93.38,72.83 L102.65,76.11 L114.42,79.94 L128.87,85.03 L139.81,89.56 C143,91 146,92.6 147.1,94.5 L147.1,100 L104.69,113.76 L77.19,104.78 L64.45,100.32 L53.5,96.2 Q51.72,95.6 51.72,94 Z" fill="#EE4021"/>
+  <path d="M51.72,61.2 C51.72,56.6 61.2,50.74 66.2,48.09 C84.2,39.45 119.4,26.78 137.4,20.3 L152.6,52.2 L143.35,55.1 L127.67,60.19 L111.51,65.92 L101.03,69.75 L93.38,72.83 L51.72,60.6 Z" fill="#D42818"/>
+  <polygon points="104.69,113.76 147.1,93.6 147.1,129.1" fill="#A51816"/>
+  <path d="M104.69,113.76 L147.1,129.1 C146.6,130 145.8,130.5 144.27,131.33 L141.72,132.88 L139.81,133.86 L128.08,139.81 L96.49,155.1 C87.49,159.51 77.8,165.5 72.6,170.9 C65.8,160.9 56.8,147.45 48.35,137.4 L54.47,134.71 Z" fill="#CB261A"/>
 </svg>

@@ -6,16 +6,10 @@ extension ReaderSlotViewController {
     // MARK: Pages
 
     func buildPages() {
-        let isTextSlot: Bool = {
-            guard !slot.isSpread, document.pages.indices.contains(slot.primaryPageIndex) else { return false }
-            if case .text = document.pages[slot.primaryPageIndex].content { return true }
-            return false
-        }()
-
         if isTextSlot {
             scrollView.isHidden = true
             pageStates = [PageState(pageIndex: slot.primaryPageIndex, isText: true)]
-            installTextView()
+            installTextPageView()
             return
         }
 

@@ -76,7 +76,11 @@ extension JellyfinClient {
             let newSession = JellyfinServerSession(
                 serverURL: serverURL,
                 serverName: serverInfo.serverName ?? "Jellyfin",
-                serverId: auth.serverId ?? serverInfo.id ?? UUID().uuidString,
+                serverId: Self.resolvedServerId(
+                    authServerId: auth.serverId,
+                    publicInfoId: serverInfo.id,
+                    serverURL: serverURL,
+                ),
                 userId: auth.user.id,
                 username: auth.user.name,
                 deviceId: deviceId,
@@ -105,7 +109,11 @@ extension JellyfinClient {
             let newSession = JellyfinServerSession(
                 serverURL: serverURL,
                 serverName: serverInfo.serverName ?? "Jellyfin",
-                serverId: auth.serverId ?? serverInfo.id ?? UUID().uuidString,
+                serverId: Self.resolvedServerId(
+                    authServerId: auth.serverId,
+                    publicInfoId: serverInfo.id,
+                    serverURL: serverURL,
+                ),
                 userId: auth.user.id,
                 username: auth.user.name,
                 deviceId: deviceId,

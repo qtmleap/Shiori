@@ -39,13 +39,16 @@ struct PrefixReadComplete: Error {}
 /// looking at never queues behind thumbnail / prefetch / header-scan extraction on a single file handle.
 final class ArchivePool: @unchecked Sendable {
     private let url: URL
+    /// The file `primary` was opened from; `nil` = unknown.
+    private let fingerprint: EPUBFileFingerprint?
     private let condition = NSCondition()
     private var idle: [Archive]
     private var created: Int
     private var maxCount: Int
 
-    init(url: URL, primary: Archive, maxCount: Int = 3) {
+    init(url: URL, primary: Archive, fingerprint: EPUBFileFingerprint?, maxCount: Int = 3) {
         self.url = url
+        self.fingerprint = fingerprint
         idle = [primary]
         created = 1
         self.maxCount = max(1, maxCount)
@@ -69,7 +72,7 @@ final class ArchivePool: @unchecked Sendable {
                     return archive
                 }
                 if created < maxCount {
-                    if let archive = try? Archive(url: url, accessMode: .read) {
+                    if let archive = openAdditionalArchive() {
                         created += 1
                         return archive
                     }
@@ -80,6 +83,14 @@ final class ArchivePool: @unchecked Sendable {
             }
             condition.wait()
         }
+    }
+
+    /// The entry offsets only fit the file `primary` reads, which stays readable after the file at `url` was replaced.
+    private func openAdditionalArchive() -> Archive? {
+        guard let fingerprint, fingerprint == EPUBFileFingerprint(url: url),
+              let archive = try? Archive(url: url, accessMode: .read),
+              fingerprint == EPUBFileFingerprint(url: url) else { return nil }
+        return archive
     }
 
     private func release(_ archive: Archive) {

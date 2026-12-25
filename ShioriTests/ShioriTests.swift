@@ -204,9 +204,13 @@ final class ShioriTests: XCTestCase {
 
     @MainActor
     func testIPadAdaptiveLayoutAndSpreadComposition() {
-        // iPhone (compact) always stays 3 columns (unchanged)
+        // iPhone (compact): 3 columns in portrait, 4-6 in landscape
         XCTAssertEqual(ShioriLayout.columnCount(for: 393, isRegular: false), 3)
-        XCTAssertEqual(ShioriLayout.columnCount(for: 852, isRegular: false), 3)
+        XCTAssertEqual(ShioriLayout.columnCount(for: 540, isRegular: false), 3)
+        XCTAssertEqual(ShioriLayout.columnCount(for: 667, isRegular: false), 4)
+        XCTAssertEqual(ShioriLayout.columnCount(for: 852, isRegular: false), 5)
+        XCTAssertEqual(ShioriLayout.columnCount(for: 932, isRegular: false), 6)
+        XCTAssertEqual(ShioriLayout.columnCount(for: 1100, isRegular: false), 6, "Capped")
 
         // iPad adapts from 5 cols in Portrait (820pt) to 7 cols in Landscape (1180pt)
         XCTAssertEqual(ShioriLayout.columnCount(for: 820, isRegular: true), 5)

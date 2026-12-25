@@ -10,6 +10,7 @@ struct BookshelfView: View {
     @Environment(SettingsStore.self) var settingsStore
     @Environment(DownloadManager.self) var downloadManager
     @Environment(JellyfinClient.self) var jellyfinClient
+    @Environment(AppToastCenter.self) var toastCenter: AppToastCenter?
     @Environment(\.horizontalSizeClass) var sizeClass
 
     @State var selectedShelfId: String?
@@ -25,6 +26,9 @@ struct BookshelfView: View {
     @State var showingNewShelfAlert = false
     @State var newShelfName = ""
     @State var detailBook: MangaItem?
+    @State var shelfPendingDeletion: CustomShelf?
+    @State var showingFileImporter = false
+    @State var isImporting = false
     @State var availableWidth: CGFloat = 0
     /// Memoized filter / sort / grouping / row-chunking results (plain reference, resolved synchronously in body).
     @State var queryCache = BookshelfQueryCache()
@@ -98,7 +102,7 @@ struct BookshelfView: View {
                 // Stale-while-revalidate: right after the first sync the snapshot may still be empty.
                 if !snapshotGroups.isEmpty || catalog.isEmpty { return snapshotGroups }
             }
-            return libraryStore.groupIntoSeries(filteredBooks())
+            return libraryStore.groupIntoSeries(filteredBooks(), sortOrder: sortOrder)
         }
     }
 
@@ -216,8 +220,26 @@ struct BookshelfView: View {
                     newShelfName = ""
                 }
             }
+            .confirmationDialog(
+                "本棚を削除しますか？",
+                isPresented: Binding(
+                    get: { shelfPendingDeletion != nil },
+                    set: { if !$0 { shelfPendingDeletion = nil } },
+                ),
+                titleVisibility: .visible,
+                presenting: shelfPendingDeletion,
+            ) { shelf in
+                Button("「\(shelf.displayName)」を削除", role: .destructive) { deleteShelf(shelf) }
+                Button("キャンセル", role: .cancel) {}
+            }
+            .fileImporter(
+                isPresented: $showingFileImporter,
+                allowedContentTypes: LocalBookImportTypes.allowedContentTypes,
+                allowsMultipleSelection: true,
+                onCompletion: handleImport,
+            )
             .sheet(item: $detailBook) { book in
-                BookDetailSheet(book: book, onRead: onOpenBook)
+                BookDetailSheet(book: book)
             }
             .sheet(isPresented: $showingConnectionSheet) {
                 ServerConnectionView()

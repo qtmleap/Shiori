@@ -6,6 +6,8 @@ struct BookmarkEditorSheet: View {
     let pageIndex: Int
     let totalPages: Int
     let chapterTitle: String?
+    /// Position inside a text chapter; `nil` on image pages.
+    var chapterProgress: Double?
     let existing: ShioriBookmark?
 
     @Environment(LibraryStore.self) private var libraryStore
@@ -13,9 +15,21 @@ struct BookmarkEditorSheet: View {
 
     @State private var note: String = ""
     @State private var ribbonColor: BookmarkRibbonColor = .crimson
+    @State private var pendingRemoval: ShioriBookmark?
 
     private var appearance: ShelfAppearance {
         libraryStore.settingsStore.shelfAppearance
+    }
+
+    /// Worded like the saved bookmark.
+    private var pageLabel: String {
+        ShioriBookmark(
+            bookId: book.id,
+            bookTitle: book.title,
+            pageIndex: pageIndex,
+            totalPages: max(totalPages, 1),
+            chapterProgress: chapterProgress,
+        ).pageLabel
     }
 
     var body: some View {
@@ -30,7 +44,7 @@ struct BookmarkEditorSheet: View {
                             Text(book.displayTitle)
                                 .font(.subheadline.weight(.semibold))
                                 .lineLimit(2)
-                            Text("P.\(pageIndex + 1) / \(max(totalPages, 1))\(chapterTitle.map { "・\($0)" } ?? "")")
+                            Text(verbatim: pageLabel + (chapterTitle.map { "・\($0)" } ?? ""))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -77,7 +91,10 @@ struct BookmarkEditorSheet: View {
                 if let existing {
                     Section {
                         Button("しおりを外す", role: .destructive) {
-                            libraryStore.removeBookmark(id: existing.id)
+                            pendingRemoval = existing
+                        }
+                        .bookmarkRemovalConfirmation($pendingRemoval) { mark in
+                            libraryStore.removeBookmark(id: mark.id)
                             dismiss()
                         }
                         .shioriCardRow(appearance)
@@ -93,10 +110,12 @@ struct BookmarkEditorSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
                         libraryStore.upsertBookmark(
+                            existingId: existing?.id,
                             book: book,
                             pageIndex: pageIndex,
                             totalPages: totalPages,
                             chapterTitle: chapterTitle,
+                            chapterProgress: chapterProgress,
                             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
                             ribbonColor: ribbonColor,
                         )

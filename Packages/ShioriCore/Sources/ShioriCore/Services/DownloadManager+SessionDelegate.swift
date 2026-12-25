@@ -1,168 +1,236 @@
 import Foundation
 
-extension DownloadManager {
-    // MARK: - Delegate Hops (main actor)
+/// A committed download.
+public struct DownloadCompletionResult: Sendable, Equatable {
+    public let bookId: String
+    public let localURL: URL
+    /// What was actually done to the file, not what was asked for.
+    public let appliedQuality: DownloadQuality
+    /// The account it was downloaded with.
+    public let serverId: String?
+    public let userId: String?
 
-    private func handleProgress(taskId: Int, fraction: Double) {
-        guard let bookId = taskToBookId[taskId] else { return }
-        let quality = downloadQualityById[bookId] ?? .original
-        let displayFraction = quality == .original ? fraction : fraction * 0.85
-        progressById[bookId]?.set(.downloading(progress: displayFraction))
-    }
-
-    // swiftlint:disable:next cyclomatic_complexity
-    private func handleFinished(taskId: Int, staged: Result<(url: URL, size: Int64), Error>) {
-        progressThrottle.clear(taskId: taskId)
-        guard let bookId = taskToBookId.removeValue(forKey: taskId) else {
-            if case let .success(file) = staged { try? FileManager.default.removeItem(at: file.url) }
-            return
-        }
-        activeTasks.removeValue(forKey: bookId)
-        let quality = downloadQualityById.removeValue(forKey: bookId) ?? .original
-        let handler = completionHandlers.removeValue(forKey: bookId)
-        let progress = progressById[bookId]
-
-        switch staged {
-            case let .success(file):
-                if quality == .original {
-                    refreshActiveDownloadCount()
-                    commitDownloadedFile(
-                        bookId: bookId,
-                        sourceURL: file.url,
-                        size: file.size,
-                        progress: progress,
-                        handler: handler,
-                    )
-                    return
-                }
-
-                // Re-encode EPUB images off the main thread using Apple's ImageIO media engine,
-                // sizing each page to match this device's native display density.
-                let displayProfile = DeviceDisplayProfile.current()
-                progress?.set(.downloading(progress: 0.85))
-                let throttleKey = -abs(taskId + 1)
-                let compressTask = Task { [weak self] in
-                    let compressedURL = FileManager.default.temporaryDirectory
-                        .appendingPathComponent("\(UUID().uuidString)-opt.epub")
-                    let outcome: Result<(url: URL, size: Int64), Error> = await Task.detached(priority: .utility) {
-                        do {
-                            let result = try EPUBCompressor.compress(
-                                inputURL: file.url,
-                                outputURL: compressedURL,
-                                quality: quality,
-                                displayProfile: displayProfile,
-                                onProgress: { [weak self] progress in
-                                    guard let self else { return }
-                                    let mapped = 0.85 + min(max(progress, 0.0), 1.0) * 0.15
-                                    guard progressThrottle.shouldEmit(taskId: throttleKey, progress: mapped) else { return }
-                                    Task { @MainActor [weak self] in
-                                        self?.progressById[bookId]?.set(.downloading(progress: mapped))
-                                    }
-                                },
-                            )
-                            // Only keep the compressed file if it is actually smaller than the original.
-                            if result.compressedBytes > 0 && result.compressedBytes < file.size {
-                                try? FileManager.default.removeItem(at: file.url)
-                                return .success((compressedURL, result.compressedBytes))
-                            } else {
-                                try? FileManager.default.removeItem(at: compressedURL)
-                                return .success((file.url, file.size))
-                            }
-                        } catch is CancellationError {
-                            try? FileManager.default.removeItem(at: compressedURL)
-                            try? FileManager.default.removeItem(at: file.url)
-                            return .failure(CancellationError())
-                        } catch {
-                            // Fall back cleanly to the original downloaded EPUB so downloads never fail on odd archives.
-                            try? FileManager.default.removeItem(at: compressedURL)
-                            return .success((file.url, file.size))
-                        }
-                    }.value
-
-                    guard let self else {
-                        if case let .success(out) = outcome { try? FileManager.default.removeItem(at: out.url) }
-                        return
-                    }
-                    progressThrottle.clear(taskId: throttleKey)
-                    activeCompressionTasks.removeValue(forKey: bookId)
-                    refreshActiveDownloadCount()
-
-                    switch outcome {
-                        case let .success(finalFile):
-                            commitDownloadedFile(
-                                bookId: bookId,
-                                sourceURL: finalFile.url,
-                                size: finalFile.size,
-                                progress: progress,
-                                handler: handler,
-                            )
-                        case let .failure(error):
-                            if error is CancellationError {
-                                progress?.set(.notDownloaded)
-                            } else {
-                                progress?.set(.failed(error.localizedDescription))
-                                handler?(.failure(error))
-                            }
-                    }
-                }
-                activeCompressionTasks[bookId] = compressTask
-                refreshActiveDownloadCount()
-            case let .failure(error):
-                refreshActiveDownloadCount()
-                progress?.set(.failed(error.localizedDescription))
-                handler?(.failure(error))
-        }
-    }
-
-    private func commitDownloadedFile(
-        bookId: String,
-        sourceURL: URL,
-        size: Int64,
-        progress: BookDownloadProgress?,
-        handler: ((Result<URL, Error>) -> Void)?,
-    ) {
-        let dest = booksDirectory.appendingPathComponent("\(bookId).epub")
-        do {
-            var replacedBytes: Int64 = 0
-            if FileManager.default.fileExists(atPath: dest.path) {
-                replacedBytes = Int64((try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-                try FileManager.default.removeItem(at: dest)
-            }
-            try FileManager.default.moveItem(at: sourceURL, to: dest)
-            let inserted = cachedFileNames.insert(dest.lastPathComponent).inserted
-            if inserted {
-                downloadedBytes += size
-            } else {
-                downloadedBytes = max(0, downloadedBytes - replacedBytes + size)
-            }
-            cachedFileStems.insert(bookId)
-            expectedFileNameById[bookId] = dest.lastPathComponent
-            localFilesRevision &+= 1
-            progress?.set(.downloaded)
-            handler?(.success(dest))
-        } catch {
-            try? FileManager.default.removeItem(at: sourceURL)
-            progress?.set(.failed(error.localizedDescription))
-            handler?(.failure(error))
-        }
-    }
-
-    private func handleFailure(taskId: Int, error: Error) {
-        progressThrottle.clear(taskId: taskId)
-        guard let bookId = taskToBookId.removeValue(forKey: taskId) else { return }
-        activeTasks.removeValue(forKey: bookId)
-        downloadQualityById.removeValue(forKey: bookId)
-        refreshActiveDownloadCount()
-        let handler = completionHandlers.removeValue(forKey: bookId)
-        if (error as NSError).code == NSURLErrorCancelled {
-            progressById[bookId]?.set(.notDownloaded)
-        } else {
-            progressById[bookId]?.set(.failed(error.localizedDescription))
-            handler?(.failure(error))
-        }
+    public init(bookId: String, localURL: URL, appliedQuality: DownloadQuality, serverId: String?, userId: String?) {
+        self.bookId = bookId
+        self.localURL = localURL
+        self.appliedQuality = appliedQuality
+        self.serverId = serverId
+        self.userId = userId
     }
 }
 
+/// Outcome of a download as the user sees it: `completed` once the book can be opened.
+public enum BookDownloadEvent: Sendable, Equatable {
+    case completed(bookId: String, localURL: URL)
+    case failed(bookId: String, message: String)
+}
+
+/// Identifies the task of a delegate callback. After a relaunch the description is all there is.
+struct DownloadTaskReference: Sendable {
+    let taskId: Int
+    let taskDescription: String?
+
+    init(taskId: Int, taskDescription: String?) {
+        self.taskId = taskId
+        self.taskDescription = taskDescription
+    }
+
+    init(_ task: URLSessionTask) {
+        self.init(taskId: task.taskIdentifier, taskDescription: task.taskDescription)
+    }
+}
+
+enum DownloadDelegateEvent: Sendable {
+    case progress(DownloadTaskReference, fraction: Double)
+    case finished(DownloadTaskReference, Result<StagedDownload, Error>)
+    case failed(DownloadTaskReference, Error)
+    case backgroundEventsFinished
+}
+
+extension DownloadManager {
+    // MARK: - Delegate Events (main actor, in order)
+
+    func handle(_ event: DownloadDelegateEvent) {
+        switch event {
+            case let .progress(task, fraction):
+                handleProgress(task, fraction: fraction)
+            case let .finished(task, staged):
+                handleFinished(task, staged: staged)
+            case let .failed(task, error):
+                guard let attempt = claimAttempt(task) else { return }
+                finishFailure(bookId: attempt.bookId, error: error)
+            case .backgroundEventsFinished:
+                didFinishBackgroundEvents = true
+                completeBackgroundEventsIfIdle()
+        }
+    }
+
+    private func isCurrent(_ attempt: DownloadAttempt) -> Bool {
+        attempts[attempt.bookId]?.token == attempt.token && !ledger.isCancelled(attempt.token)
+    }
+
+    /// The attempt a callback belongs to; `nil` when it was cancelled or superseded. Callbacks can arrive before
+    /// `reconcile(survivors:)` ran, so unknown tasks are looked up in the ledger.
+    private func currentAttempt(of task: DownloadTaskReference) -> DownloadAttempt? {
+        if let attempt = taskToAttempt[task.taskId] { return isCurrent(attempt) ? attempt : nil }
+        return BackgroundTaskMetadata(taskDescription: task.taskDescription).flatMap(adoptAttempt)
+    }
+
+    /// Detaches the finished task from its attempt.
+    private func claimAttempt(_ task: DownloadTaskReference) -> DownloadAttempt? {
+        progressThrottle.clear(taskId: task.taskId)
+        let attempt = currentAttempt(of: task)
+        taskToAttempt.removeValue(forKey: task.taskId)
+        if let attempt { activeTasks.removeValue(forKey: attempt.bookId) }
+        return attempt
+    }
+
+    private func handleProgress(_ task: DownloadTaskReference, fraction: Double) {
+        guard let attempt = currentAttempt(of: task) else { return }
+        let quality = attempts[attempt.bookId]?.quality ?? .original
+        progressById[attempt.bookId]?.set(.downloading(progress: quality == .original ? fraction : fraction * 0.85))
+    }
+
+    private func handleFinished(_ task: DownloadTaskReference, staged: Result<StagedDownload, Error>) {
+        guard let attempt = claimAttempt(task) else {
+            if case let .success(file) = staged { try? FileManager.default.removeItem(at: file.url) }
+            return
+        }
+        switch staged {
+            case let .success(file):
+                processingQueue.append(PendingProcessingItem(
+                    file: file,
+                    attempt: attempt,
+                    throttleKey: -abs(task.taskId + 1),
+                ))
+                continueQueues()
+            case let .failure(error):
+                finishFailure(bookId: attempt.bookId, error: error)
+        }
+    }
+
+    // MARK: - Processing
+
+    /// Validates (and optionally re-compresses) off the main thread before the destination is touched.
+    func startProcessing(_ item: PendingProcessingItem) {
+        let (attempt, throttleKey) = (item.attempt, item.throttleKey)
+        let quality = attempts[attempt.bookId]?.quality ?? .original
+        // Re-encoding sizes each page to match this device's native display density.
+        let job = DownloadProcessingJob(
+            staged: item.file,
+            quality: quality,
+            displayProfile: quality == .original ? nil : DeviceDisplayProfile.current(),
+            validate: validateBook,
+        )
+        if quality != .original { progressById[attempt.bookId]?.set(.downloading(progress: 0.85)) }
+        let report: @Sendable (Double) -> Void = { [weak self] fraction in
+            guard let self else { return }
+            let mapped = 0.85 + min(max(fraction, 0.0), 1.0) * 0.15
+            guard progressThrottle.shouldEmit(taskId: throttleKey, progress: mapped) else { return }
+            Task { @MainActor [weak self] in
+                guard let self, isCurrent(attempt) else { return }
+                progressById[attempt.bookId]?.set(.downloading(progress: mapped))
+            }
+        }
+
+        activeCompressionTasks[attempt.bookId] = Task { [weak self] in
+            let worker = Task.detached(priority: .utility) { try job.run(onProgress: report) }
+            let outcome = await withTaskCancellationHandler {
+                await worker.result
+            } onCancel: {
+                worker.cancel()
+            }
+            defer { job.discardTemporaryFiles() }
+            guard let self else { return }
+            progressThrottle.clear(taskId: throttleKey)
+            // A stale attempt must not touch state that now belongs to a newer one.
+            guard isCurrent(attempt) else { return }
+            activeCompressionTasks.removeValue(forKey: attempt.bookId)
+            switch outcome {
+                case let .success(output):
+                    await commitDownloadedFile(DownloadCommitContext(
+                        bookId: attempt.bookId,
+                        sourceURL: output.url,
+                        size: output.size,
+                        appliedQuality: output.appliedQuality,
+                    ))
+                case let .failure(error):
+                    finishFailure(bookId: attempt.bookId, error: error)
+            }
+        }
+    }
+
+    private func commitDownloadedFile(_ context: DownloadCommitContext) async {
+        let bookId = context.bookId
+        let dest = booksDirectory.appendingPathComponent("\(bookId).epub")
+        let replacedBytes = DownloadValidator.byteCount(of: dest)
+        do {
+            try context.install(at: dest)
+        } catch {
+            finishFailure(bookId: bookId, error: error)
+            return
+        }
+        EPUBParser.evictCachedDocument(for: dest)
+        localMutationGeneration &+= 1
+        if cachedFileNames.insert(dest.lastPathComponent).inserted {
+            localFilesRevision &+= 1
+            downloadedBytes += context.size
+        } else {
+            downloadedBytes = max(0, downloadedBytes - replacedBytes + context.size)
+        }
+        cachedFileStems.insert(bookId)
+        expectedFileNameById[bookId] = dest.lastPathComponent
+        lastAppliedQualityById[bookId] = context.appliedQuality
+        let attempt = attempts[bookId]
+        // Counted before the queues continue, which could otherwise report the background events as handled.
+        pendingBackgroundFinalizations += 1
+        let handler = endAttempt(bookId: bookId, completion: attempt.map {
+            PersistedDownloadCompletion($0, fileName: dest.lastPathComponent, appliedQuality: context.appliedQuality)
+        })
+        progressById[bookId]?.lastErrorMessage = nil
+        progressById[bookId]?.set(.downloaded)
+        handler?(.success(dest))
+        await onBackgroundDownloadCommitted?(DownloadCompletionResult(
+            bookId: bookId,
+            localURL: dest,
+            appliedQuality: context.appliedQuality,
+            serverId: attempt?.serverId,
+            userId: attempt?.userId,
+        ))
+        pendingBackgroundFinalizations -= 1
+        completeBackgroundEventsIfIdle()
+    }
+
+    private func endAttempt(
+        bookId: String,
+        completion: PersistedDownloadCompletion? = nil,
+    ) -> ((Result<URL, Error>) -> Void)? {
+        if let attempt = attempts.removeValue(forKey: bookId) {
+            ledger.end(bookId: bookId, token: attempt.token, completion: completion)
+        }
+        let handler = completionHandlers.removeValue(forKey: bookId)
+        continueQueues()
+        return handler
+    }
+
+    /// Ends an attempt without touching the destination. A readable older copy keeps the book `.downloaded`, with the
+    /// reason exposed through `lastErrorMessage`. Cancellation is silent.
+    func finishFailure(bookId: String, error: Error) {
+        let handler = endAttempt(bookId: bookId)
+        let nsError = error as NSError
+        if error is CancellationError || (nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled) {
+            restoreLocalState(bookId: bookId)
+            return
+        }
+        let message = error.localizedDescription
+        progressById[bookId]?.lastErrorMessage = message
+        progressById[bookId]?.set(hasExistingLocalFile(bookId: bookId) ? .downloaded : .failed(message))
+        handler?(.failure(error))
+        onDownloadFailed?(bookId, error)
+    }
+}
+
+/// Runs on the session's serial delegate queue; everything is forwarded in order.
 extension DownloadManager: URLSessionDownloadDelegate {
     public nonisolated func urlSession(
         _ session: URLSession,
@@ -171,14 +239,11 @@ extension DownloadManager: URLSessionDownloadDelegate {
         totalBytesWritten: Int64,
         totalBytesExpectedToWrite: Int64,
     ) {
-        let taskId = downloadTask.taskIdentifier
         let fraction = totalBytesExpectedToWrite > 0
             ? min(max(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite), 0.0), 1.0)
             : 0.0
-        guard progressThrottle.shouldEmit(taskId: taskId, progress: fraction) else { return }
-        Task { @MainActor in
-            self.handleProgress(taskId: taskId, fraction: fraction)
-        }
+        guard progressThrottle.shouldEmit(taskId: downloadTask.taskIdentifier, progress: fraction) else { return }
+        delegateEvents.yield(.progress(DownloadTaskReference(downloadTask), fraction: fraction))
     }
 
     public nonisolated func urlSession(
@@ -186,20 +251,15 @@ extension DownloadManager: URLSessionDownloadDelegate {
         downloadTask: URLSessionDownloadTask,
         didFinishDownloadingTo location: URL,
     ) {
-        let taskId = downloadTask.taskIdentifier
         // The system deletes `location` when this method returns, so stage it synchronously (off main).
-        let tempCopy = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).epub")
-        let staged: Result<(url: URL, size: Int64), Error>
-        do {
-            try FileManager.default.moveItem(at: location, to: tempCopy)
-            let size = Int64((try? tempCopy.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-            staged = .success((tempCopy, size))
-        } catch {
-            staged = .failure(error)
+        let staged = Result {
+            try StagedDownload.stage(
+                location,
+                response: downloadTask.response,
+                requestURL: downloadTask.originalRequest?.url,
+            )
         }
-        Task { @MainActor in
-            self.handleFinished(taskId: taskId, staged: staged)
-        }
+        delegateEvents.yield(.finished(DownloadTaskReference(downloadTask), staged))
     }
 
     public nonisolated func urlSession(
@@ -208,9 +268,21 @@ extension DownloadManager: URLSessionDownloadDelegate {
         didCompleteWithError error: Error?,
     ) {
         guard let error else { return }
-        let taskId = task.taskIdentifier
-        Task { @MainActor in
-            self.handleFailure(taskId: taskId, error: error)
-        }
+        delegateEvents.yield(.failed(DownloadTaskReference(task), error))
+    }
+
+    /// Not called for background sessions, which follow every redirect; `StagedDownload` rejects those afterwards.
+    public nonisolated func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void,
+    ) {
+        completionHandler(SameOriginPolicy.redirect(of: task.originalRequest, to: request))
+    }
+
+    public nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        delegateEvents.yield(.backgroundEventsFinished)
     }
 }

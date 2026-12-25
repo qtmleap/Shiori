@@ -6,6 +6,7 @@ included:
 
 excluded:
   - .build
+  - Packages/ShioriCore/.build
   - DerivedData
   - "*.xcodeproj"
 
@@ -63,3 +64,33 @@ identifier_name:
     - y
     - i
     - j
+
+# SwiftUI performance guardrails (Metis).
+custom_rules:
+  no_view_that_fits_lazy_grid:
+    name: "No ViewThatFits with LazyVGrid/LazyHGrid"
+    included: ".*\\.swift"
+    regex: "ViewThatFits[\\s\\S]{0,600}Lazy[VH]Grid"
+    message: "Do not place LazyVGrid/LazyHGrid inside ViewThatFits — it causes exponential layout measurement. Use HStack or a width threshold instead."
+    severity: error
+
+  no_process_in_views:
+    name: "No Process() in Views"
+    included: ".*Views?/.*\\.swift"
+    regex: "\\bProcess\\s*\\("
+    message: "Do not spawn Process() directly in SwiftUI Views. Move subprocess execution to a Service off the main thread."
+    severity: error
+
+  no_mirror_in_views:
+    name: "No Mirror Reflection in Views"
+    included: ".*Views?/.*\\.swift"
+    regex: "\\bMirror\\s*\\(\\s*reflecting:"
+    message: "Avoid Mirror(reflecting:) in SwiftUI Views (especially during layout). Defer to explicit interaction or move out of layout passes."
+    severity: warning
+
+  no_inline_regex_in_views:
+    name: "No Inline NSRegularExpression in Views"
+    included: ".*Views?/.*\\.swift"
+    regex: "(?<!static\\s)(?<!private\\s)let\\s+\\w+\\s*=\\s*try[?!]?\\s+NSRegularExpression\\("
+    message: "Do not compile NSRegularExpression inside View methods/body. Hoist to a file-level or static constant, or move to a Service."
+    severity: warning

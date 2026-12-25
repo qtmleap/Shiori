@@ -10,15 +10,40 @@ public enum ShioriPersistenceSchema {
         CachedReadingHistoryEntity.self,
         CachedCustomShelfEntity.self,
         CachedJellyfinFolderEntity.self,
+        PendingRemoteMutationEntity.self,
     ])
 
-    public static func makeContainer(inMemory: Bool) throws -> ModelContainer {
-        let config = if inMemory {
-            ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
-        } else {
-            ModelConfiguration("ShioriStore", schema: schema, isStoredInMemoryOnly: false)
+    /// The only place that opens the library database. Every schema change so far only added entities and optional
+    /// attributes, so SwiftData's automatic lightweight migration converts all earlier (unversioned) stores. A staged
+    /// `SchemaMigrationPlan` would reject the ones it does not list.
+    public static func makeContainer(spec: PersistenceStoreSpec) throws -> ModelContainer {
+        let configuration = switch spec {
+            case .inMemory:
+                ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+            case .defaultStore:
+                ModelConfiguration(PersistenceStoreSpec.storeName, schema: schema, isStoredInMemoryOnly: false)
+            case let .customURL(url):
+                ModelConfiguration(PersistenceStoreSpec.storeName, schema: schema, url: url)
         }
-        return try ModelContainer(for: schema, configurations: [config])
+        return try ModelContainer(for: schema, configurations: [configuration])
+    }
+
+    public static func makeContainer(inMemory: Bool) throws -> ModelContainer {
+        try makeContainer(spec: inMemory ? .inMemory : .appDefault)
+    }
+
+    /// Container at an explicit location (cold restart and recovery tests).
+    static func makeContainer(url: URL) throws -> ModelContainer {
+        try makeContainer(spec: .customURL(url))
+    }
+}
+
+public enum PersistenceWriteError: LocalizedError, Equatable, Sendable {
+    /// The store could not be loaded at launch, so nothing is written to it.
+    case readOnlyStore
+
+    public var errorDescription: String? {
+        ShioriL10n.text("ライブラリデータを読み込めませんでした")
     }
 }
 
@@ -28,17 +53,20 @@ public struct PersistedLibrarySnapshot: Sendable {
     public var bookmarks: [ShioriBookmark]
     public var history: [ReadingHistoryEntry]
     public var shelves: [CustomShelf]
+    public var pendingMutations: [PendingRemoteMutation]
 
     public init(
         books: [MangaItem] = [],
         bookmarks: [ShioriBookmark] = [],
         history: [ReadingHistoryEntry] = [],
         shelves: [CustomShelf] = [],
+        pendingMutations: [PendingRemoteMutation] = [],
     ) {
         self.books = books
         self.bookmarks = bookmarks
         self.history = history
         self.shelves = shelves
+        self.pendingMutations = pendingMutations
     }
 }
 
@@ -62,6 +90,10 @@ public struct PersistenceBatch: Sendable {
     public var shelvesReplacement: [CustomShelf]?
     /// Keyed by `"serverId::parentId"`.
     public var folderSaves: [String: FolderSave] = [:]
+    /// Outbox rows keyed by `PendingRemoteMutationKey.storageKey`.
+    public var pendingMutationUpserts: [String: PendingRemoteMutation] = [:]
+    public var pendingMutationDeletes: Set<String> = []
+    public var pendingMutationDeletesForBooks: Set<String> = []
 
     public init() {}
 
@@ -69,7 +101,8 @@ public struct PersistenceBatch: Sendable {
         bookUpserts.isEmpty && bookDeletes.isEmpty &&
             bookmarkUpserts.isEmpty && bookmarkDeletes.isEmpty && bookmarkDeletesForBooks.isEmpty &&
             historyUpserts.isEmpty && historyDeletesForBooks.isEmpty && historyReplacement == nil &&
-            shelvesReplacement == nil && folderSaves.isEmpty
+            shelvesReplacement == nil && folderSaves.isEmpty &&
+            pendingMutationUpserts.isEmpty && pendingMutationDeletes.isEmpty && pendingMutationDeletesForBooks.isEmpty
     }
 
     public mutating func upsertBook(_ item: MangaItem) {
@@ -118,5 +151,20 @@ public struct PersistenceBatch: Sendable {
 
     public mutating func saveFolder(serverId: String, parentId: String, items: [JellyfinBaseItem]) {
         folderSaves["\(serverId)::\(parentId)"] = FolderSave(serverId: serverId, parentId: parentId, items: items)
+    }
+
+    public mutating func upsertPendingMutation(_ mutation: PendingRemoteMutation) {
+        pendingMutationDeletes.remove(mutation.key.storageKey)
+        pendingMutationUpserts[mutation.key.storageKey] = mutation
+    }
+
+    public mutating func deletePendingMutation(storageKey: String) {
+        pendingMutationUpserts.removeValue(forKey: storageKey)
+        pendingMutationDeletes.insert(storageKey)
+    }
+
+    public mutating func deletePendingMutations(forBookId bookId: String) {
+        pendingMutationUpserts = pendingMutationUpserts.filter { $0.value.key.bookId != bookId }
+        pendingMutationDeletesForBooks.insert(bookId)
     }
 }

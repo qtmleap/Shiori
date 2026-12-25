@@ -26,7 +26,7 @@ extension SettingsView {
                     Task {
                         await libraryStore.syncBooksFromJellyfin()
                         if let msg = catalog.lastSyncMessage {
-                            showToast(msg, isError: catalog.lastSyncFailed)
+                            toastCenter.show(msg, isError: catalog.lastSyncFailed)
                         }
                     }
                 } label: {
@@ -86,6 +86,11 @@ extension SettingsView {
 
             Toggle("シリーズまとめ", isOn: $settingsStore.stackSeriesOnShelf)
                 .shioriCardRow(appearance)
+
+            AppIconSettingsRow(controller: appIconController, appearance: appearance) {
+                settingsLabel("アプリアイコン", systemImage: "app.dashed")
+            }
+            .shioriCardRow(appearance)
         } header: {
             Text("本棚")
         }
@@ -147,6 +152,14 @@ extension SettingsView {
         } header: {
             Text("リーダー")
         }
+
+        Section {
+            TextReadingStyleControls(style: $settingsStore.settings.textStyle, appearance: appearance)
+        } header: {
+            Text("テキストEPUB")
+        } footer: {
+            Text("小説などのテキスト主体のEPUBに適用されます。")
+        }
     }
 
     var privacySection: some View {
@@ -158,7 +171,7 @@ extension SettingsView {
                         Task {
                             let succeeded = await lockManager.setLockEnabled(newValue)
                             if !succeeded, let error = lockManager.lastAuthError {
-                                showToast(error, isError: true)
+                                toastCenter.show(error, isError: true)
                             }
                         }
                     },

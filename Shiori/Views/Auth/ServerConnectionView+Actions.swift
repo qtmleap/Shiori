@@ -17,7 +17,7 @@ extension ServerConnectionView {
                 .frame(maxWidth: .infinity)
                 .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
 
-            if isPolling {
+            if model.isPolling {
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
@@ -33,11 +33,11 @@ extension ServerConnectionView {
 
         Button {
             UIPasteboard.general.string = code
-            copiedToast = true
+            model.copiedToast = true
         } label: {
             Label(
-                copiedToast ? String(localized: "コピー済") : String(localized: "コピー"),
-                systemImage: copiedToast ? "checkmark" : "doc.on.doc",
+                model.copiedToast ? String(localized: "コピー済") : String(localized: "コピー"),
+                systemImage: model.copiedToast ? "checkmark" : "doc.on.doc",
             )
         }
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
@@ -54,7 +54,7 @@ extension ServerConnectionView {
     var primaryActionBar: some View {
         let palette = ShioriPalette(appearance: appearance)
         return VStack(spacing: 8) {
-            if let errorMessage {
+            if let errorMessage = model.errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.red)
@@ -66,7 +66,7 @@ extension ServerConnectionView {
 
             Button {
                 Task {
-                    switch authMethod {
+                    switch model.authMethod {
                         case .quickConnect:
                             await connectWithQuickConnect()
                         case .password:
@@ -75,12 +75,13 @@ extension ServerConnectionView {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    if isLoading {
+                    if model.isLoading {
                         ProgressView()
                             .tint(.white)
                     } else {
-                        Image(systemName: authMethod == .quickConnect ? "bolt.shield.fill" : "person.badge.key.fill")
-                        Text(authMethod == .quickConnect ? String(localized: "Quick Connect で接続") : String(localized: "ログイン"))
+                        Image(systemName: model.authMethod == .quickConnect ? "bolt.shield.fill" : "person.badge.key.fill")
+                        Text(model.authMethod == .quickConnect ? String(localized: "Quick Connect で接続") :
+                            String(localized: "ログイン"))
                     }
                 }
                 .font(.headline)
@@ -88,11 +89,11 @@ extension ServerConnectionView {
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
                 .background(
-                    canSubmit ? Color.accentColor : Color.secondary.opacity(0.35),
+                    model.canSubmit ? Color.accentColor : Color.secondary.opacity(0.35),
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous),
                 )
             }
-            .disabled(!canSubmit)
+            .disabled(!model.canSubmit)
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
@@ -109,81 +110,22 @@ extension ServerConnectionView {
         return trimmed
     }
 
+    var services: ServerConnectionModel.Services {
+        ServerConnectionModel.Services(
+            client: jellyfinClient,
+            syncLibrary: { await libraryStore.syncBooksFromJellyfin() },
+            finish: {
+                onComplete?()
+                dismiss()
+            },
+        )
+    }
+
     func connectWithQuickConnect() async {
-        stopPolling()
-        errorMessage = nil
-        copiedToast = false
-        isLoading = true
-        defer { isLoading = false }
-
-        do {
-            let (normalized, info) = try await jellyfinClient.fetchPublicInfo(serverURL: serverURLInput)
-            serverURLInput = normalized
-            let result = try await jellyfinClient.initiateQuickConnect(serverURL: normalized)
-            quickConnectCode = result.code
-            beginPolling(url: normalized, info: info, secret: result.secret)
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    func beginPolling(url: String, info: JellyfinPublicInfo, secret: String) {
-        isPolling = true
-        pollingTask = Task {
-            for _ in 0 ..< 120 {
-                if Task.isCancelled { return }
-                try? await Task.sleep(for: .seconds(2))
-                if Task.isCancelled { return }
-
-                do {
-                    let status = try await jellyfinClient.checkQuickConnect(serverURL: url, secret: secret)
-                    if status.authenticated == true {
-                        _ = try await jellyfinClient.authenticateWithQuickConnect(
-                            serverURL: url,
-                            serverInfo: info,
-                            secret: secret,
-                        )
-                        isPolling = false
-                        await libraryStore.syncBooksFromJellyfin()
-                        onComplete?()
-                        dismiss()
-                        return
-                    }
-                } catch {
-                    // Retry transient poll failures
-                }
-            }
-            isPolling = false
-            errorMessage = String(localized: "タイムアウトしました。再発行してください。")
-        }
-    }
-
-    func stopPolling() {
-        pollingTask?.cancel()
-        pollingTask = nil
-        isPolling = false
+        await model.connectWithQuickConnect(using: services)
     }
 
     func loginWithPassword() async {
-        stopPolling()
-        errorMessage = nil
-        isLoading = true
-        defer { isLoading = false }
-
-        do {
-            let (normalized, info) = try await jellyfinClient.fetchPublicInfo(serverURL: serverURLInput)
-            serverURLInput = normalized
-            _ = try await jellyfinClient.authenticateByName(
-                serverURL: normalized,
-                serverInfo: info,
-                username: username.trimmingCharacters(in: .whitespaces),
-                password: password,
-            )
-            await libraryStore.syncBooksFromJellyfin()
-            onComplete?()
-            dismiss()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        await model.loginWithPassword(using: services)
     }
 }

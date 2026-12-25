@@ -9,11 +9,12 @@ public enum JellyfinError: LocalizedError {
     case httpError(statusCode: Int, message: String?)
     case quickConnectDisabled
     case decodingFailed
+    case credentialsNotErased
 
     public var errorDescription: String? {
         switch self {
             case .invalidURL:
-                return ShioriL10n.text("サーバーURLの形式が正しくありません（例: http://192.168.1.10:8096）。")
+                return ShioriL10n.text("サーバーURLの形式が正しくありません（例: https://jellyfin.example.com）。")
             case .notAuthenticated:
                 return ShioriL10n.text("Jellyfin サーバーにログインしていません。")
             case let .httpError(code, message):
@@ -25,6 +26,8 @@ public enum JellyfinError: LocalizedError {
                 return ShioriL10n.text("このサーバーではクイックコネクトが無効になっています。管理画面で有効にするか、ユーザー名・パスワードでログインしてください。")
             case .decodingFailed:
                 return ShioriL10n.text("サーバー応答の解析に失敗しました。")
+            case .credentialsNotErased:
+                return ShioriL10n.text("ログイン情報を削除できませんでした。")
         }
     }
 }
@@ -47,6 +50,26 @@ private final class JellyfinAPIDelegate: APIClientDelegate, @unchecked Sendable 
     }
 }
 
+/// Access token storage used by `JellyfinClient` (replaceable in tests).
+public protocol JellyfinCredentialStoring: Sendable {
+    /// Returns `false` when the value was not stored; an older value may then still be present.
+    func save(_ value: String, forKey key: String) -> Bool
+    func load(forKey key: String) -> String?
+    @discardableResult
+    func delete(forKey key: String) -> Bool
+    /// Deletes the value and confirms that it is gone. Throws whenever that is not certain.
+    func erase(forKey key: String) throws
+}
+
+public struct KeychainCredentialStore: JellyfinCredentialStoring {
+    public init() {}
+
+    public func save(_ value: String, forKey key: String) -> Bool { KeychainStore.save(value, forKey: key) }
+    public func load(forKey key: String) -> String? { KeychainStore.load(forKey: key) }
+    public func delete(forKey key: String) -> Bool { KeychainStore.delete(forKey: key) }
+    public func erase(forKey key: String) throws { try KeychainStore.erase(forKey: key) }
+}
+
 /// Jellyfin API client powered by MIT-licensed `Get` (`APIClient` + `Request<T>`).
 /// Supports Quick Connect, password login, book library browsing, downloads, and reading progress/favorite sync.
 @Observable
@@ -55,47 +78,78 @@ public final class JellyfinClient {
     public static let sessionStorageKey = "shiori.jellyfin.session"
     public static let tokenKeychainKey = "shiori.jellyfin.accessToken"
     public static let deviceIdStorageKey = "shiori.jellyfin.deviceId"
-    public static let progressTicksScale: Int64 = 10_000_000_000
-    /// Minimum interval between automatic reading-progress pushes per item (see `scheduleReadingProgressSync`).
+    public static let progressTicksScale: Int64 = ReadingProgressMath.epubDefaultRunTimeTicks
+    /// Minimum interval between automatic reading-progress pushes per book.
     public static let progressSyncInterval: TimeInterval = 30
 
     public private(set) var session: JellyfinServerSession?
     public private(set) var accessToken: String?
+    /// Incremented whenever the session or token changes, so requests built for an earlier login are recognizable
+    /// even after switching back to the same account.
+    @ObservationIgnored public private(set) var sessionEpoch: Int64 = 0
 
     @ObservationIgnored public let deviceId: String
+    @ObservationIgnored private let sessionConfiguration: URLSessionConfiguration?
+    /// `false` = never touch `UserDefaults` / Keychain (tests).
+    @ObservationIgnored private let persistsSession: Bool
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let credentialStore: any JellyfinCredentialStoring
     /// `APIClient` instances reused per (server URL, token) so each call does not build a new `URLSession`.
     @ObservationIgnored private var apiClientCache: [String: APIClient] = [:]
     /// Pre-computed `Authorization` header per token (device name lookup is not free).
     @ObservationIgnored private var authHeaderCache: [String: String] = [:]
-    @ObservationIgnored var pendingProgress: [String: PendingProgress] = [:]
-    @ObservationIgnored var lastProgressSentAt: [String: Date] = [:]
-    @ObservationIgnored var progressFlushTasks: [String: Task<Void, Never>] = [:]
 
-    struct PendingProgress {
-        var currentPage: Int
-        var totalPages: Int
-        var isCompleted: Bool
+    /// Last queued mutation per `serverId␟userId␟itemId` (see `enqueueBookMutation`). Never cleared on session changes:
+    /// an old account's in-flight request must still finish before a newer one for the same item starts.
+    @ObservationIgnored var mutationTails: [String: MutationTailEntry] = [:]
+
+    /// Called in registration order (see `addSessionChangeObserver`).
+    @ObservationIgnored private var sessionChangeObservers: [(id: UUID, notify: @MainActor () -> Void)] = []
+
+    struct MutationTailEntry {
+        let id: UUID
+        let task: Task<Void, Never>
     }
 
     public var isConnected: Bool {
         session != nil && accessToken != nil
     }
 
-    public init() {
-        if let saved = UserDefaults.standard.string(forKey: Self.deviceIdStorageKey) {
+    /// - Parameters:
+    ///   - sessionConfiguration: Source of `protocolClasses` and the request timeout for API calls (tests).
+    ///   - restorePersistedSession: Restores the saved login on launch.
+    ///   - persistSession: Whether logins and the device ID are stored; defaults to `restorePersistedSession`.
+    ///   - defaults: Storage for the session metadata and device ID.
+    ///   - credentialStore: Storage for the access token (Keychain in production).
+    public init(
+        sessionConfiguration: URLSessionConfiguration? = nil,
+        restorePersistedSession: Bool = true,
+        persistSession: Bool? = nil,
+        defaults: UserDefaults = .standard,
+        credentialStore: any JellyfinCredentialStoring = KeychainCredentialStore(),
+    ) {
+        self.defaults = defaults
+        self.credentialStore = credentialStore
+        self.sessionConfiguration = sessionConfiguration
+        persistsSession = persistSession ?? restorePersistedSession
+        guard persistsSession else {
+            deviceId = UUID().uuidString
+            return
+        }
+        if let saved = defaults.string(forKey: Self.deviceIdStorageKey) {
             deviceId = saved
         } else {
             let created = UUID().uuidString
-            UserDefaults.standard.set(created, forKey: Self.deviceIdStorageKey)
+            defaults.set(created, forKey: Self.deviceIdStorageKey)
             deviceId = created
         }
-        restoreSession()
+        if restorePersistedSession { restoreSession() }
     }
 
     private func restoreSession() {
-        guard let data = UserDefaults.standard.data(forKey: Self.sessionStorageKey),
+        guard let data = defaults.data(forKey: Self.sessionStorageKey),
               let savedSession = try? JSONDecoder().decode(JellyfinServerSession.self, from: data),
-              let token = KeychainStore.load(forKey: Self.tokenKeychainKey),
+              let token = credentialStore.load(forKey: Self.tokenKeychainKey),
               !token.isEmpty
         else {
             return
@@ -105,41 +159,82 @@ public final class JellyfinClient {
     }
 
     public func saveSession(_ newSession: JellyfinServerSession, token: String) {
+        if session != newSession || accessToken != token {
+            sessionEpoch += 1
+        }
         apiClientCache.removeAll()
         session = newSession
         accessToken = token
-        if let encoded = try? JSONEncoder().encode(newSession) {
-            UserDefaults.standard.set(encoded, forKey: Self.sessionStorageKey)
+        persist(newSession, token: token)
+        notifySessionChangeObservers()
+    }
+
+    private func persist(_ newSession: JellyfinServerSession, token: String) {
+        guard persistsSession else { return }
+        // The metadata acts as the commit marker: it only exists alongside the token it was saved with, so a failed
+        // or interrupted write restores as signed out instead of pairing one account with another's token.
+        defaults.removeObject(forKey: Self.sessionStorageKey)
+        guard let encoded = try? JSONEncoder().encode(newSession),
+              credentialStore.save(token, forKey: Self.tokenKeychainKey)
+        else {
+            credentialStore.delete(forKey: Self.tokenKeychainKey)
+            return
         }
-        KeychainStore.save(token, forKey: Self.tokenKeychainKey)
+        defaults.set(encoded, forKey: Self.sessionStorageKey)
     }
 
     public func signOut() {
         apiClientCache.removeAll()
         authHeaderCache.removeAll()
-        pendingProgress.removeAll()
-        progressFlushTasks.values.forEach { $0.cancel() }
-        progressFlushTasks.removeAll()
         session = nil
         accessToken = nil
-        UserDefaults.standard.removeObject(forKey: Self.sessionStorageKey)
-        KeychainStore.delete(forKey: Self.tokenKeychainKey)
+        sessionEpoch += 1
+        if persistsSession {
+            defaults.removeObject(forKey: Self.sessionStorageKey)
+            credentialStore.delete(forKey: Self.tokenKeychainKey)
+        }
+        notifySessionChangeObservers()
     }
 
-    // MARK: - URL & Auth Header Helpers
-
-    public static func normalizeServerURL(_ raw: String) -> String? {
-        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if !trimmed.lowercased().hasPrefix("http://") && !trimmed.lowercased().hasPrefix("https://") {
-            trimmed = "http://\(trimmed)"
-        }
-        while trimmed.hasSuffix("/") {
-            trimmed.removeLast()
-        }
-        guard let url = URL(string: trimmed), url.host != nil else { return nil }
-        return trimmed
+    /// Signs out and confirms that no credential is left in storage.
+    func signOutErasingCredentials() throws {
+        signOut()
+        try eraseStoredCredentials()
     }
+
+    /// Removes the stored login without touching the active session, and confirms that nothing is left of it.
+    func eraseStoredCredentials() throws {
+        guard persistsSession else { return }
+        defaults.removeObject(forKey: Self.sessionStorageKey)
+        do {
+            try credentialStore.erase(forKey: Self.tokenKeychainKey)
+        } catch {
+            // The Keychain's own messages are not meant for users.
+            throw JellyfinError.credentialsNotErased
+        }
+        guard defaults.object(forKey: Self.sessionStorageKey) == nil else { throw JellyfinError.credentialsNotErased }
+    }
+
+    // MARK: - Session Observers
+
+    /// Calls `observer` synchronously at the end of every `saveSession` and `signOut`, before control returns to the
+    /// caller, so nothing can act on the new session with the previous account's data.
+    @discardableResult
+    public func addSessionChangeObserver(_ observer: @escaping @MainActor () -> Void) -> UUID {
+        let id = UUID()
+        sessionChangeObservers.append((id, observer))
+        return id
+    }
+
+    public func removeSessionChangeObserver(_ id: UUID) {
+        sessionChangeObservers.removeAll { $0.id == id }
+    }
+
+    private func notifySessionChangeObservers() {
+        for observer in sessionChangeObservers { observer.notify() }
+    }
+
+    // MARK: - Auth Header Helpers
 
     public static func authorizationHeader(deviceId: String, deviceName: String? = nil, token: String? = nil) -> String {
         let resolvedDevice = deviceName ?? UIDevice.current.name
@@ -167,9 +262,13 @@ public final class JellyfinClient {
             throw JellyfinError.invalidURL
         }
         let delegate = JellyfinAPIDelegate(authHeader: authHeader(token: token), token: token)
-        let client = APIClient(baseURL: url) { config in
+        let client = APIClient(baseURL: url) { [sessionConfiguration] config in
             config.delegate = delegate
             config.sessionConfiguration.timeoutIntervalForRequest = 20
+            if let sessionConfiguration {
+                config.sessionConfiguration.protocolClasses = sessionConfiguration.protocolClasses
+                config.sessionConfiguration.timeoutIntervalForRequest = sessionConfiguration.timeoutIntervalForRequest
+            }
         }
         if apiClientCache.count > 8 { apiClientCache.removeAll() }
         apiClientCache[cacheKey] = client

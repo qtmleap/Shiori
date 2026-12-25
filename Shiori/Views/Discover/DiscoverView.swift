@@ -8,7 +8,6 @@ struct DiscoverView: View {
     @Environment(LibraryStore.self) private var libraryStore
     @Environment(CatalogStore.self) private var catalog
     @Environment(SettingsStore.self) private var settingsStore
-    @Environment(DownloadManager.self) private var downloadManager
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var randomSeed: UInt64 = .init(Date().timeIntervalSince1970)
@@ -111,7 +110,7 @@ struct DiscoverView: View {
                 DiscoverSeriesGridView(route: route, onOpenBook: onOpenBook)
             }
             .sheet(item: $detailBook) { book in
-                BookDetailSheet(book: book, onRead: onOpenBook)
+                BookDetailSheet(book: book)
             }
         }
     }
@@ -149,7 +148,7 @@ struct DiscoverView: View {
     private func browseCard(title: String, subtitle: String, systemImage: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: systemImage)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.callout.weight(.semibold))
                 .foregroundStyle(Color.accentColor)
                 .frame(width: 32, height: 32)
                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -243,20 +242,9 @@ struct DiscoverView: View {
                 captionHeight: 18,
                 showsContextMenu: true,
                 zoomSourcePrefix: "discover",
-                onTap: { handleTap(book) },
+                onTap: { onOpenBook(book, nil) },
                 onShowDetail: { detailBook = libraryStore.live(book) },
             )
-        }
-    }
-
-    private func handleTap(_ book: MangaItem) {
-        let live = libraryStore.live(book)
-        if downloadManager.isDownloaded(live) {
-            onOpenBook(live, nil)
-        } else if live.source == .jellyfin {
-            libraryStore.downloadBook(live)
-        } else {
-            detailBook = live
         }
     }
 }

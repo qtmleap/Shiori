@@ -14,7 +14,7 @@ extension EPUBParser {
         // 1. META-INF/container.xml via SwiftSoup XML parser
         guard let containerXML = extractString(from: archive, lookup: entryLookup, path: "META-INF/container.xml"),
               let containerDoc = try? SwiftSoup.parse(containerXML, "", Parser.xmlParser()),
-              let opfRawPath = try? containerDoc.select("rootfile[full-path]").first()?.attr("full-path"),
+              let opfRawPath = try? containerDoc.select("*|rootfile[full-path]").first()?.attr("full-path"),
               !opfRawPath.isEmpty
         else {
             throw EPUBParserError.missingContainer
@@ -29,14 +29,14 @@ extension EPUBParser {
 
         let opfDir = (normalizedOPF as NSString).deletingLastPathComponent
 
-        // 2. Metadata via SwiftSoup CSS selectors
-        let title = try? opfDoc.select("metadata > dc|title, metadata > title").first()?.text()
-        let author = try? opfDoc.select("metadata > dc|creator, metadata > creator").first()?.text()
-        let language = try? opfDoc.select("metadata > dc|language, metadata > language").first()?.text()
+        // 2. Metadata via SwiftSoup CSS selectors. `*|tag` matches with or without a namespace prefix (`<opf:item>`).
+        let title = try? opfDoc.select("*|metadata > *|title").first()?.text()
+        let author = try? opfDoc.select("*|metadata > *|creator").first()?.text()
+        let language = try? opfDoc.select("*|metadata > *|language").first()?.text()
 
         var isFixedLayout = false
         var coverMetaId: String?
-        if let metaNodes = try? opfDoc.select("metadata > meta").array() {
+        if let metaNodes = try? opfDoc.select("*|metadata > *|meta").array() {
             for meta in metaNodes {
                 let name = (try? meta.attr("name").lowercased()) ?? ""
                 let property = (try? meta.attr("property").lowercased()) ?? ""
@@ -62,7 +62,7 @@ extension EPUBParser {
             let properties: String
         }
         var manifest: [String: ManifestItem] = [:]
-        if let items = try? opfDoc.select("manifest > item").array() {
+        if let items = try? opfDoc.select("*|manifest > *|item").array() {
             for el in items {
                 guard let id = try? el.attr("id"), !id.isEmpty,
                       let href = try? el.attr("href"), !href.isEmpty else { continue }
@@ -76,7 +76,7 @@ extension EPUBParser {
         }
 
         // 4. Spine & page-progression-direction (RTL / LTR)
-        let spineEl = try? opfDoc.select("spine").first()
+        let spineEl = try? opfDoc.select("*|spine").first()
         let ppd = (try? spineEl?.attr("page-progression-direction").lowercased()) ?? ""
         let direction: ReadingDirection? = ppd == "rtl" ? .rtl : (ppd == "ltr" ? .ltr : nil)
 
@@ -88,11 +88,11 @@ extension EPUBParser {
             coverPath = resolveRelative(coverItem.href, baseDir: opfDir)
         }
 
-        // 5. Build pages from spine using SwiftSoup HTML parsing for <img> & <svg><image>
+        // 5. Build pages from spine: illustrations and reflowable prose in reading order
         var pages: [EPUBPage] = []
         var hrefToFirstPage: [String: Int] = [:]
 
-        if let itemrefs = try? opfDoc.select("spine > itemref").array() {
+        if let itemrefs = try? opfDoc.select("*|spine > *|itemref").array() {
             for ref in itemrefs {
                 guard let idref = try? ref.attr("idref"),
                       let manifestItem = manifest[idref] else { continue }
@@ -117,7 +117,6 @@ extension EPUBParser {
                     continue
                 }
 
-                let xhtmlDir = (resolvedPath as NSString).deletingLastPathComponent
                 let effectiveSpreadHint: String? = {
                     let base = spreadHint?.isEmpty == true ? nil : spreadHint
                     if fastHasWideViewport(in: htmlString) {
@@ -126,44 +125,19 @@ extension EPUBParser {
                     return base
                 }()
 
-                // Fast path for fixed-layout manga XHTML: extract <img> / <svg><image> via precompiled regex
-                // (~50x faster than running 2x SwiftSoup DOM parses per page across 200+ pages).
-                var imageRefs = fastExtractImageSources(from: htmlString)
-                var htmlDoc: Document?
-                if imageRefs.isEmpty {
-                    htmlDoc = try? SwiftSoup.parse(htmlString)
-                    if let doc = htmlDoc {
-                        imageRefs = extractImageSources(from: doc)
-                    }
-                }
-                let matchedImages = imageRefs
-                    .map { resolveRelative($0, baseDir: xhtmlDir) }
-                    .filter { entryLookup[$0] != nil || entryLookup[$0.lowercased()] != nil }
-
-                if !matchedImages.isEmpty {
-                    for imgPath in matchedImages {
-                        pages.append(EPUBPage(
-                            id: pages.count,
-                            content: .image(archivePath: imgPath),
-                            sourceHref: resolvedPath,
-                            spreadHint: effectiveSpreadHint,
-                        ))
-                    }
-                } else {
-                    let doc = htmlDoc ?? (try? SwiftSoup.parse(htmlString))
-                    if let doc {
-                        let bodyText = (try? doc.body()?.text())?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                        if !bodyText.isEmpty {
-                            let heading = (try? doc.select("h1, h2, title").first()?.text())
-                            pages.append(EPUBPage(
-                                id: pages.count,
-                                content: .text(title: heading, body: bodyText),
-                                sourceHref: resolvedPath,
-                                spreadHint: effectiveSpreadHint,
-                            ))
-                        }
-                    }
-                }
+                // Image-only / fixed-layout XHTML keeps the regex fast path; prose is walked once in reading order.
+                let segments = spineDocumentSegments(
+                    html: htmlString,
+                    resolvedPath: resolvedPath,
+                    isFixedLayoutItem: isFixedLayoutSpineItem(bookIsFixedLayout: isFixedLayout, itemProperties: spreadHint),
+                    entryLookup: entryLookup,
+                )
+                pages += self.pages(
+                    from: segments,
+                    firstPageID: pages.count,
+                    sourceHref: resolvedPath,
+                    spreadHint: effectiveSpreadHint,
+                )
             }
         }
 
@@ -199,7 +173,7 @@ extension EPUBParser {
                     let key = "\(linkTitle)|\(target)"
                     if !seen.contains(key), let pageIdx = hrefToFirstPage[target] {
                         seen.insert(key)
-                        tocEntries.append(EPUBTOCEntry(title: linkTitle, pageIndex: pageIdx))
+                        tocEntries.append(EPUBTOCEntry(title: linkTitle, pageIndex: min(pageIdx, pages.count - 1)))
                     }
                 }
             }
@@ -207,17 +181,17 @@ extension EPUBParser {
             let ncxPath = resolveRelative(ncxItem.href, baseDir: opfDir)
             if let ncxXML = extractString(from: archive, lookup: entryLookup, path: ncxPath),
                let ncxDoc = try? SwiftSoup.parse(ncxXML, "", Parser.xmlParser()),
-               let navPoints = try? ncxDoc.select("navPoint").array()
+               let navPoints = try? ncxDoc.select("*|navPoint").array()
             {
                 let ncxDir = (ncxPath as NSString).deletingLastPathComponent
                 for point in navPoints {
-                    guard let label = try? point.select("navLabel > text").first()?.text()
+                    guard let label = try? point.select("*|navLabel > *|text").first()?.text()
                         .trimmingCharacters(in: .whitespacesAndNewlines),
-                        let src = try? point.select("content[src]").first()?.attr("src"),
+                        let src = try? point.select("*|content[src]").first()?.attr("src"),
                         !label.isEmpty else { continue }
                     let target = resolveRelative(src, baseDir: ncxDir)
                     if let pageIdx = hrefToFirstPage[target] {
-                        tocEntries.append(EPUBTOCEntry(title: label, pageIndex: pageIdx))
+                        tocEntries.append(EPUBTOCEntry(title: label, pageIndex: min(pageIdx, pages.count - 1)))
                     }
                 }
             }
@@ -279,7 +253,8 @@ extension EPUBParser {
             EPUBPage(id: idx, content: .image(archivePath: path), sourceHref: path, spreadHint: nil)
         }
         let metadata = EPUBMetadata(
-            title: url.deletingPathExtension().lastPathComponent,
+            // No metadata to read: callers know the original file name, `url` may be a generated one.
+            title: nil,
             author: nil,
             language: "ja",
             pageProgressionDirection: .rtl,

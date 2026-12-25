@@ -13,6 +13,10 @@ public struct SpreadSlot: Identifiable, Equatable, Hashable, Sendable {
         pageIndices.first ?? 0
     }
 
+    public var lastPageIndex: Int {
+        pageIndices.last ?? primaryPageIndex
+    }
+
     public var isSpread: Bool {
         pageIndices.count == 2
     }
@@ -44,6 +48,7 @@ public enum SpreadLayoutEngine {
         singleCoverPage: Bool,
         spreadShift: Bool,
         widePageIndices: Set<Int> = [],
+        textPageIndices: Set<Int> = [],
     ) -> [SpreadSlot] {
         guard pageCount > 0 else { return [] }
 
@@ -51,6 +56,9 @@ public enum SpreadLayoutEngine {
             return (0 ..< pageCount).map { SpreadSlot(id: $0, pageIndices: [$0]) }
         }
 
+        // Wide pages and reflowable text chapters always get a slot of their own: the reader renders text only in
+        // single slots, so pairing a text page would leave it hidden.
+        let soloPageIndices = widePageIndices.union(textPageIndices)
         var slots: [SpreadSlot] = []
         var idx = 0
 
@@ -61,12 +69,12 @@ public enum SpreadLayoutEngine {
         }
 
         while idx < pageCount {
-            if widePageIndices.contains(idx) {
+            if soloPageIndices.contains(idx) {
                 slots.append(SpreadSlot(id: slots.count, pageIndices: [idx]))
                 idx += 1
                 continue
             }
-            if idx + 1 < pageCount && !widePageIndices.contains(idx + 1) {
+            if idx + 1 < pageCount && !soloPageIndices.contains(idx + 1) {
                 slots.append(SpreadSlot(id: slots.count, pageIndices: [idx, idx + 1]))
                 idx += 2
             } else {

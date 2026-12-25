@@ -50,19 +50,59 @@ extension JellyfinClient {
         }
     }
 
+    /// Fetches every Book in the library as one verified snapshot (paged, with a stable confirmed total).
+    /// Any partial, duplicated, or session-inconsistent result throws instead of returning incomplete data.
+    public func fetchAllBooks() async throws -> [JellyfinBaseItem] {
+        guard let session, let token = accessToken else { throw JellyfinError.notAuthenticated }
+        let client = try makeAPIClient(baseURL: session.serverURL, token: token)
+        return try await JellyfinBookSnapshot.fetchAll(
+            sessionKey: { [weak self] in
+                guard let self, let session = self.session, let token = accessToken else { return nil }
+                return JellyfinSnapshotSessionKey(serverURL: session.serverURL, userId: session.userId, token: token)
+            },
+            fetchPage: { [weak self] startIndex, limit in
+                do {
+                    let req = Request<JellyfinItemsResponse>(
+                        path: "/Users/\(session.userId)/Items",
+                        method: .get,
+                        query: JellyfinBookSnapshot.pageQuery(startIndex: startIndex, limit: limit),
+                    )
+                    let response = try await client.send(req).value
+                    return JellyfinBookPage(items: response.items, totalRecordCount: response.totalRecordCount)
+                } catch {
+                    throw self?.mapError(error) ?? error
+                }
+            },
+        )
+    }
+
+    /// Carries no credentials; load it with `coverImageURLRequest(itemId:tag:maxWidth:)`. `nil` when signed out.
     public func coverImageURL(itemId: String, tag: String? = nil, maxWidth: Int = 500) -> URL? {
-        guard let session, let token = accessToken else { return nil }
+        guard let session, accessToken != nil else { return nil }
         var components = URLComponents(string: "\(session.serverURL)/Items/\(itemId)/Images/Primary")
         var items = [
             URLQueryItem(name: "maxWidth", value: "\(maxWidth)"),
             URLQueryItem(name: "quality", value: "90"),
-            URLQueryItem(name: "api_key", value: token),
         ]
         if let tag, !tag.isEmpty {
             items.append(URLQueryItem(name: "tag", value: tag))
         }
         components?.queryItems = items
         return components?.url
+    }
+
+    /// Cover request authenticated through headers, so the token never ends up in URLs, caches or logs.
+    public func coverImageURLRequest(itemId: String, tag: String? = nil, maxWidth: Int = 500) -> URLRequest? {
+        guard let token = accessToken,
+              let url = coverImageURL(itemId: itemId, tag: tag, maxWidth: maxWidth) else { return nil }
+        return authenticatedRequest(url: url, token: token)
+    }
+
+    private func authenticatedRequest(url: URL, token: String) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.setValue(authHeader(token: token), forHTTPHeaderField: "Authorization")
+        request.setValue(token, forHTTPHeaderField: "X-Emby-Token")
+        return request
     }
 
     public func downloadURLRequest(for itemId: String) throws -> URLRequest {
@@ -72,9 +112,6 @@ extension JellyfinClient {
         guard let url = URL(string: "\(session.serverURL)/Items/\(itemId)/Download") else {
             throw JellyfinError.invalidURL
         }
-        var request = URLRequest(url: url)
-        request.setValue(authHeader(token: token), forHTTPHeaderField: "Authorization")
-        request.setValue(token, forHTTPHeaderField: "X-Emby-Token")
-        return request
+        return authenticatedRequest(url: url, token: token)
     }
 }

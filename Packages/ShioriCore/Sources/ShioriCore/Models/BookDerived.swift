@@ -25,8 +25,6 @@ public struct BookDerived: Hashable, Sendable {
     public let genreKeys: [String]
     /// Sort key for title ordering (compare with `localizedStandardCompare`).
     public let titleSortKey: String
-    /// Sort key for author ordering (`displayAuthor ?? "ん"`, so unknown authors sort last).
-    public let authorSortKey: String
     /// Lower-cased haystack (title / raw author / raw series / tags) for case-insensitive search.
     public let searchText: String
 
@@ -50,7 +48,6 @@ public struct BookDerived: Hashable, Sendable {
         imprintKey = imprint?.lowercased()
         genreKeys = book.genres.map { $0.lowercased() }
         titleSortKey = title
-        authorSortKey = displayAuthor ?? "ん"
 
         var haystack = book.title.lowercased()
         if let author = book.author { haystack += "\u{1F}" + author.lowercased() }

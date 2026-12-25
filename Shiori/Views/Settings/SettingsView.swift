@@ -10,30 +10,26 @@ struct SettingsView: View {
     @Environment(SettingsStore.self) var settingsStore
     @Environment(DownloadManager.self) var downloadManager
     @Environment(AppLockManager.self) var lockManager
+    @Environment(AppToastCenter.self) var toastCenter
 
     @State var showingConnectionSheet = false
     @State var showingSignOutConfirm = false
     @State var showingClearCacheConfirm = false
     @State var showingOptimizePicker = false
     @State var showingOptimizationSheet = false
-    @State var toastMessage: String?
-    @State var toastIsError = false
-    @State var toastDismissTask: Task<Void, Never>?
+    @State var showingDeleteOfflineConfirm = false
+    /// Books left behind by a failed erasure are hidden, so the delete button has to stay for a retry.
+    @State var accountErasureFailed = false
+    @State var appIconController = AppIconController()
+    @Environment(\.scenePhase) private var scenePhase
 
     var appearance: ShelfAppearance {
         settingsStore.shelfAppearance
     }
 
-    static let byteFormatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        formatter.allowsNonnumericFormatting = false
-        return formatter
-    }()
-
     /// Cached byte total (no disk I/O in `body`); refreshed asynchronously by `.task`.
     var formattedDownloadedSize: String {
-        Self.byteFormatter.string(fromByteCount: downloadManager.downloadedBytes)
+        ByteSizeText.total(downloadManager.downloadedBytes)
     }
 
     func settingsLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
@@ -41,9 +37,9 @@ struct SettingsView: View {
             Text(title)
         } icon: {
             Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .regular))
+                .font(.body)
                 .imageScale(.medium)
-                .frame(width: 24, height: 24)
+                .frame(minWidth: 24, minHeight: 24)
         }
     }
 
@@ -64,11 +60,13 @@ struct SettingsView: View {
             .onChange(of: settingsStore.settings) { _, _ in
                 libraryStore.saveSettings()
             }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { appIconController.refresh() }
+            }
             .task {
                 // P1-1: re-scan sizes off the main thread instead of stat-ing files during `body`.
                 downloadManager.refreshLocalFileIndex()
             }
-            .overlay(alignment: .bottom) { toastOverlay }
             .sheet(isPresented: $showingConnectionSheet) {
                 ServerConnectionView()
             }
@@ -78,10 +76,23 @@ struct SettingsView: View {
                     .presentationDragIndicator(.visible)
             }
             .confirmationDialog("ログアウトしますか？", isPresented: $showingSignOutConfirm, titleVisibility: .visible) {
-                Button("ログアウト", role: .destructive) {
-                    jellyfinClient.signOut()
+                Button("ログアウトしてリモート蔵書を削除", role: .destructive) {
+                    signOutAndClearLibrary()
+                }
+                Button("ログアウト（ダウンロード済みを残す）") {
+                    libraryStore.signOutKeepingDownloads()
                 }
                 Button("キャンセル", role: .cancel) {}
+            }
+            .confirmationDialog(
+                "オフラインの蔵書を削除しますか？", isPresented: $showingDeleteOfflineConfirm, titleVisibility: .visible,
+            ) {
+                Button("蔵書を削除", role: .destructive) {
+                    signOutAndClearLibrary()
+                }
+                Button("キャンセル", role: .cancel) {}
+            } message: {
+                Text("ログアウト前のアカウントの書籍、ダウンロード、しおり、読書履歴がこの端末から削除されます。この操作は取り消せません。")
             }
             .confirmationDialog("保存済みを最適化", isPresented: $showingOptimizePicker, titleVisibility: .visible) {
                 ForEach([DownloadQuality.high, .standard, .compact, .ultraCompact]) { quality in
@@ -101,9 +112,21 @@ struct SettingsView: View {
                     ImageProcessor.shared.clearCache()
                     EPUBParser.clearDocumentCache()
                     BookmarkThumbnailCache.clearAll()
-                    showToast(String(localized: "キャッシュを削除しました"))
+                    toastCenter.show(String(localized: "キャッシュを削除しました"))
                 }
                 Button("キャンセル", role: .cancel) {}
+            }
+        }
+    }
+
+    private func signOutAndClearLibrary() {
+        Task {
+            do {
+                try await libraryStore.signOutAndClearRemoteAccountData()
+                accountErasureFailed = false
+            } catch {
+                accountErasureFailed = true
+                toastCenter.show(error.localizedDescription, isError: true)
             }
         }
     }

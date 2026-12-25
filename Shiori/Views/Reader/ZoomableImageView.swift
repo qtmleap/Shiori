@@ -39,7 +39,13 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
     let contentView = UIView()
     let gutterLayer = CAGradientLayer()
     let spinner = UIActivityIndicatorView(style: .medium)
-    var textView: UITextView?
+
+    // Text chapters: the page of the chapter shown here (see `ReaderSlotViewController+Text`).
+    var textPageView: PaginatedTextPageView?
+    var textLayout: TextChapterLayout?
+    var textPageIndex = 0
+    /// Reflow generation `textLayout` belongs to.
+    var textGeneration = 0
 
     var pageStates: [PageState] = []
     var loadTasks: [Int: (task: Task<Void, Never>, foreground: Bool)] = [:]
@@ -52,12 +58,7 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
     var pageIndices: [Int] { slot.pageIndices }
     var isZoomed: Bool { isViewLoaded && scrollView.zoomScale > 1.02 }
     var canBeginSwipeDownDismiss: Bool {
-        guard isViewLoaded else { return false }
-        if isZoomed { return false }
-        if let tv = textView {
-            return tv.contentOffset.y <= -tv.adjustedContentInset.top + 4
-        }
-        return true
+        isViewLoaded && !isZoomed
     }
 
     init(slotIndex: Int, slot: SpreadSlot, document: EPUBDocument, configuration: ReaderSlotConfiguration) {
@@ -116,7 +117,20 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
         installGestures()
         applyConfigurationVisuals()
         refreshPlaceholders()
+        if isTextSlot {
+            updateTextAppearance()
+        } else {
+            configureImageAccessibility()
+        }
         startLoading(foreground: false)
+    }
+
+    /// VoiceOver reads the slot as one image; its page surfaces carry no information of their own.
+    private func configureImageAccessibility() {
+        scrollView.isAccessibilityElement = true
+        scrollView.accessibilityTraits = .image
+        let numbers = pageIndices.map { String($0 + 1) }.joined(separator: "-")
+        scrollView.accessibilityLabel = String(localized: "\(numbers)ページ")
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -143,8 +157,7 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         scrollView.frame = view.bounds
-        textView?.frame = view.bounds
-        updateTextInsets()
+        textPageView?.frame = view.bounds
         spinner.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
         if view.bounds.size != lastLayoutSize {
             lastLayoutSize = view.bounds.size
@@ -176,7 +189,7 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
         for state in pageStates where !state.isText {
             state.surface.apply(adjustment)
         }
-        if textView != nil { updateTextAppearance() }
+        updateTextAppearance()
     }
 
     /// Toggles the zero-copy margin crop (`CALayer.contentsRect`).
@@ -204,7 +217,7 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
         view.backgroundColor = background
         scrollView.backgroundColor = background
         spinner.color = configuration.darkBackground ? .white : .gray
-        if textView != nil { updateTextAppearance() }
+        updateTextAppearance()
         for state in pageStates where !state.isText {
             state.surface.apply(configuration.colorAdjustment)
         }

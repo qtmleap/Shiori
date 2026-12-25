@@ -12,6 +12,8 @@ struct ReaderSlotConfiguration: Equatable {
     var colorAdjustment: ColorAdjustment
     var tapZonesEnabled: Bool
     var interactionMode: ReaderInteractionMode
+    /// Typography for text-only chapters (applied live, no slot rebuild).
+    var textStyle: TextReadingStyle = .init()
 }
 
 // MARK: - Page surface (one page image + GPU colour overlays)

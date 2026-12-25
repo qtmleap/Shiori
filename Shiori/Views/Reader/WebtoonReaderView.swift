@@ -4,7 +4,7 @@ import UIKit
 
 /// Seamless vertical scroll (Webtoon) reader mode inspired by Kotatsu.
 ///
-/// - The visible page is tracked with iOS 17 `scrollPosition(id:)` (no `onAppear` side effects from off-screen cells).
+/// - Image books use scrollPosition. Books with text also track the visible fraction of each inline chapter.
 /// - Each cell loads through the document's async loader in a structured `.task`, and releases its bitmap in
 ///   `.onDisappear`, so memory stays bounded however long the chapter is.
 /// - Cell height is reserved from the known page aspect ratio so the scroll position never jumps on load.
@@ -14,44 +14,100 @@ struct WebtoonReaderView: View {
     let marginCropEnabled: Bool
     let colorAdjustment: ColorAdjustment
     let darkBackground: Bool
+    var textStyle: TextReadingStyle = .init()
+    var textProgressStore: TextProgressStore?
     let onToggleHUD: () -> Void
     var onUserScroll: (() -> Void)?
+    /// The reader moved inside a text chapter (the position is already in `textProgressStore`).
+    var onTextProgressChanged: (() -> Void)?
+    /// The highest page on screen changed by scrolling; the top-anchored `currentPage` can lag behind it.
+    var onMaxVisiblePageChanged: ((Int) -> Void)?
+    /// An explicit move to a saved position, possibly inside the chapter already on screen.
+    var jumpRequest: ReaderJumpRequest?
 
     @State private var scrolledID: Int?
+    @State private var textPages: Set<Int>?
+    @State private var hasScrolled = false
+    @State private var isLastPageVisible = false
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: true) {
-            LazyVStack(spacing: 0) {
-                ForEach(0 ..< document.pageCount, id: \.self) { index in
-                    WebtoonPageCell(
-                        document: document,
-                        pageIndex: index,
-                        marginCropEnabled: marginCropEnabled,
-                        colorAdjustment: colorAdjustment,
-                        darkBackground: darkBackground,
-                        onToggleHUD: onToggleHUD,
+        ZStack {
+            if let textPages {
+                if textPages.isEmpty {
+                    imageFeed
+                } else {
+                    WebtoonTextFeed(
+                        pageCount: document.pageCount,
+                        textPages: textPages,
+                        currentPage: $currentPage,
+                        style: textStyle,
+                        progressStore: textProgressStore,
+                        onUserScroll: onUserScroll,
+                        cell: cell,
+                        onTextProgressChanged: onTextProgressChanged,
+                        onMaxVisiblePageChanged: onMaxVisiblePageChanged,
+                        jumpRequest: jumpRequest,
                     )
-                    .id(index)
                 }
             }
-            .scrollTargetLayout()
         }
-        .scrollPosition(id: $scrolledID, anchor: .top)
         .ignoresSafeArea()
         .background(darkBackground ? Color.black : Color.white)
         .onAppear {
             // Pages are as wide as the screen, so decode at the screen's native pixel width.
             EPUBDocument.defaultPageMaxPixelDimension = UIScreen.main.nativeBounds.width
-            scrolledID = currentPage
+            textPages = document.textPageIndices()
         }
         .onDisappear {
             let native = UIScreen.main.nativeBounds
             EPUBDocument.defaultPageMaxPixelDimension = max(native.width, native.height)
         }
+    }
+
+    private func cell(_ index: Int) -> some View {
+        WebtoonPageCell(
+            document: document,
+            pageIndex: index,
+            marginCropEnabled: marginCropEnabled,
+            colorAdjustment: colorAdjustment,
+            darkBackground: darkBackground,
+            textStyle: textStyle,
+            textProgressStore: textProgressStore,
+            onToggleHUD: onToggleHUD,
+            onTextProgressChanged: onTextProgressChanged,
+            jumpRequest: jumpRequest,
+        )
+    }
+
+    private var imageFeed: some View {
+        ScrollView(.vertical, showsIndicators: true) {
+            LazyVStack(spacing: 0) {
+                ForEach(0 ..< document.pageCount, id: \.self) { index in
+                    cell(index)
+                        .background {
+                            if index == document.pageCount - 1 { lastPageProbe }
+                        }
+                        .id(index)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollPosition(id: $scrolledID, anchor: .top)
+        .onAppear { scrolledID = currentPage }
+        .simultaneousGesture(DragGesture().onChanged { value in
+            if abs(value.translation.height) > abs(value.translation.width) {
+                hasScrolled = true
+            }
+        })
+        // Only after a scroll: a final page that is visible merely because the book opened there does not count.
+        .onChange(of: hasScrolled && isLastPageVisible) { _, reached in
+            if reached { onMaxVisiblePageChanged?(document.pageCount - 1) }
+        }
         .onChange(of: scrolledID) { oldID, newID in
             if let newID, newID != currentPage {
                 currentPage = newID
                 if oldID != nil {
+                    hasScrolled = true
                     onUserScroll?()
                 }
             }
@@ -59,6 +115,21 @@ struct WebtoonReaderView: View {
         .onChange(of: currentPage) { _, newPage in
             // Slider / thumbnail jumps drive the scroll position.
             if scrolledID != newPage { scrolledID = newPage }
+        }
+        .onChange(of: jumpRequest) { _, request in
+            if let request, scrolledID != request.pageIndex { scrolledID = request.pageIndex }
+        }
+    }
+
+    private var lastPageProbe: some View {
+        GeometryReader { page in
+            let viewport = page.bounds(of: .scrollView)
+            let isVisible = viewport.map { $0.minY < page.size.height && $0.maxY > 0 } ?? false
+            Color.clear
+                .onChange(of: isVisible, initial: true) { _, visible in
+                    isLastPageVisible = visible
+                }
+                .onDisappear { isLastPageVisible = false }
         }
     }
 }
@@ -69,8 +140,11 @@ private struct WebtoonPageCell: View {
     let marginCropEnabled: Bool
     let colorAdjustment: ColorAdjustment
     let darkBackground: Bool
+    let textStyle: TextReadingStyle
+    let textProgressStore: TextProgressStore?
     let onToggleHUD: () -> Void
-    var onUserScroll: (() -> Void)?
+    let onTextProgressChanged: (() -> Void)?
+    let jumpRequest: ReaderJumpRequest?
 
     @State private var renderedImage: UIImage?
 
@@ -89,16 +163,9 @@ private struct WebtoonPageCell: View {
     var body: some View {
         Group {
             if document.pages.indices.contains(pageIndex),
-               case let .text(title, text) = document.pages[pageIndex].content
+               case let .text(title, text, rubyAnnotations) = document.pages[pageIndex].content
             {
-                ReflowableTextView(
-                    title: title,
-                    text: text,
-                    darkBackground: darkBackground,
-                    warmth: colorAdjustment.warmth,
-                    onCenterTap: onToggleHUD,
-                )
-                .frame(minHeight: 420)
+                textCell(title: title, text: text, rubyAnnotations: rubyAnnotations)
             } else if let renderedImage {
                 Image(uiImage: renderedImage)
                     .resizable()
@@ -124,6 +191,39 @@ private struct WebtoonPageCell: View {
         .onDisappear {
             // Release the bitmap as soon as the cell leaves the viewport; the document's NSCache still serves a fast reload.
             renderedImage = nil
+        }
+    }
+
+    /// Vertical writing: a screen-high chapter strip that scrolls sideways (right to left) inside the vertical feed.
+    /// Horizontal writing: the full chapter flows inline at its natural height.
+    @ViewBuilder
+    private func textCell(title: String?, text: String, rubyAnnotations: [EPUBRubyAnnotation]) -> some View {
+        let palette = TextChapterPalette(darkBackground: darkBackground, warmth: colorAdjustment.warmth)
+        if textStyle.vertical {
+            TextChapterRepresentable(
+                pageIndex: pageIndex,
+                title: title,
+                text: text,
+                style: textStyle,
+                palette: palette,
+                progressStore: textProgressStore,
+                onTap: onToggleHUD,
+                onProgressChanged: onTextProgressChanged,
+                rubyAnnotations: rubyAnnotations,
+                jumpRequest: jumpRequest,
+            )
+            .containerRelativeFrame(.vertical)
+        } else {
+            ReflowableTextView(
+                title: title,
+                text: text,
+                style: textStyle,
+                palette: palette,
+                isScrollable: false,
+                onCenterTap: onToggleHUD,
+                rubyAnnotations: rubyAnnotations,
+            )
+            .frame(minHeight: 420)
         }
     }
 
@@ -153,17 +253,25 @@ private struct WebtoonPageCell: View {
         let crop = marginCropEnabled
         let adjustment = colorAdjustment
         let key = "\(document.url.lastPathComponent)-\(pageIndex)"
-        let processed: UIImage = await Task.detached(priority: .userInitiated) {
+        // A detached task does not inherit cancellation, so it is forwarded: a cell that scrolled away stops early.
+        let work = Task.detached(priority: .userInitiated) {
             var image = base
+            try Task.checkCancellation()
             if crop {
                 image = ImageProcessor.shared.cropMargins(of: image, cacheKey: key)
             }
+            try Task.checkCancellation()
             if !adjustment.isDefault {
                 image = ImageProcessor.shared.apply(adjustment: adjustment, to: image)
             }
             return image
-        }.value
-        guard !Task.isCancelled else { return }
+        }
+        let processed: UIImage? = await withTaskCancellationHandler {
+            try? await work.value
+        } onCancel: {
+            work.cancel()
+        }
+        guard let processed, !Task.isCancelled else { return }
         renderedImage = processed
     }
 }

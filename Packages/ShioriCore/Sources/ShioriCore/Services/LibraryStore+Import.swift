@@ -1,29 +1,53 @@
 import Foundation
 
+/// Result of importing several files at once.
+public struct LocalImportSummary: Sendable, Equatable {
+    public let imported: [MangaItem]
+    /// Why the first unreadable file was skipped; `nil` when all were imported.
+    public let firstErrorMessage: String?
+
+    public init(imported: [MangaItem], firstErrorMessage: String?) {
+        self.imported = imported
+        self.firstErrorMessage = firstErrorMessage
+    }
+}
+
 extension LibraryStore {
     // MARK: - Jellyfin Folder Cache
 
     public func cachedJellyfinFolder(parentId: String) -> [JellyfinBaseItem] {
-        guard let serverId = jellyfinClient.session?.serverId, let dataStore else { return [] }
-        return dataStore.fetchCachedJellyfinFolder(serverId: serverId, parentId: parentId)
+        guard let key = folderScopeKey, let dataStore else { return [] }
+        return dataStore.fetchCachedJellyfinFolder(serverId: key, parentId: parentId)
     }
 
     /// Small, infrequent write kept on the same (main) context as `cachedJellyfinFolder` reads to avoid
     /// cross-context staleness.
     public func cacheJellyfinFolder(parentId: String, items: [JellyfinBaseItem]) {
-        guard let serverId = jellyfinClient.session?.serverId, let dataStore else { return }
-        dataStore.saveJellyfinFolder(serverId: serverId, parentId: parentId, items: items)
+        guard let key = folderScopeKey, let dataStore, !persistenceLoadFailed, !isRecoveringPersistence else { return }
+        dataStore.saveJellyfinFolder(serverId: key, parentId: parentId, items: items)
+    }
+
+    /// Two users of one server may see different folders, so listings are stored per account.
+    private var folderScopeKey: String? {
+        jellyfinClient.session.map(JellyfinLibraryScope.init(session:))?.folderScopeKey
     }
 
     // MARK: - Samples
 
-    /// Removes bundled sample books (and their bookmarks/history) once real Jellyfin or local books exist.
+    /// Removes the bundled sample books once real Jellyfin or local books exist. Samples the user has read or bookmarked
+    /// stay until the user removes them.
     public func pruneSampleBooksIfRealLibraryExists() {
         let all = catalog.peekAll()
         guard all.contains(where: { $0.source != .sample }) else { return }
         let samples = all.filter { $0.source == .sample }
         guard !samples.isEmpty else { return }
-        removeBooks(samples)
+        let annotatedIds = Set(readingState.allPersistedBookmarks.map(\.bookId))
+            .union(readingState.allPersistedHistory.map(\.bookId))
+        removeBooks(samples.filter { !annotatedIds.contains($0.id) && !Self.hasReadingProgress($0) })
+    }
+
+    private static func hasReadingProgress(_ book: MangaItem) -> Bool {
+        book.currentPage > 0 || book.chapterProgress > 0 || book.isCompleted || book.lastReadDate != nil
     }
 
     public func seedSampleEPUBs() {
@@ -68,6 +92,20 @@ extension LibraryStore {
 
     // MARK: - Local Import (background)
 
+    /// Imports several files one after another. Files that cannot be read are skipped and leave nothing behind.
+    public func importLocalBooks(from securityScopedURLs: [URL]) async -> LocalImportSummary {
+        var imported: [MangaItem] = []
+        var firstErrorMessage: String?
+        for url in securityScopedURLs {
+            do {
+                try await imported.append(importLocalEPUB(from: url))
+            } catch {
+                firstErrorMessage = firstErrorMessage ?? error.localizedDescription
+            }
+        }
+        return LocalImportSummary(imported: imported, firstErrorMessage: firstErrorMessage)
+    }
+
     private struct ImportedEPUB: Sendable {
         let item: MangaItem
         let derived: BookDerived
@@ -77,13 +115,15 @@ extension LibraryStore {
     /// Copies and parses an EPUB off the main thread, then inserts it at the front of the library.
     /// The security scope stays open for the whole operation.
     public func importLocalEPUB(from securityScopedURL: URL) async throws -> MangaItem {
+        guard !isErasingLibrary else { throw CancellationError() }
         let didAccess = securityScopedURL.startAccessingSecurityScopedResource()
         defer {
             if didAccess { securityScopedURL.stopAccessingSecurityScopedResource() }
         }
         let booksDirectory = downloadManager.booksDirectory
+        let generation = erasureGeneration
 
-        let imported: ImportedEPUB = try await Task.detached(priority: .userInitiated) {
+        let reading = Task.detached(priority: .userInitiated) { () throws -> ImportedEPUB in
             let ext = securityScopedURL.pathExtension.lowercased().isEmpty ? "epub" : securityScopedURL.pathExtension
                 .lowercased()
             let bookId = UUID().uuidString
@@ -96,6 +136,7 @@ extension LibraryStore {
             let doc: EPUBDocument
             do {
                 doc = try EPUBParser.openCached(url: destURL)
+                guard doc.pageCount > 0 else { throw EPUBParserError.emptyBook }
             } catch {
                 try? FileManager.default.removeItem(at: destURL)
                 throw error
@@ -118,62 +159,22 @@ extension LibraryStore {
                 preferredDirection: doc.metadata.pageProgressionDirection,
             ))
             return ImportedEPUB(item: item, derived: BookDerived(book: item), sizeBytes: size)
-        }.value
+        }
+        let importId = UUID()
+        runningImports[importId] = Task { _ = await reading.result }
+        defer { runningImports[importId] = nil }
+        let imported = try await reading.value
 
         let item = imported.item
+        guard generation == erasureGeneration else {
+            try? FileManager.default.removeItem(at: booksDirectory.appendingPathComponent(item.localFileName ?? item.id))
+            throw CancellationError()
+        }
         downloadManager.registerLocalFile(named: item.localFileName ?? "", bookId: item.id, sizeBytes: imported.sizeBytes)
         catalog.insert([(item, imported.derived)], atFront: true)
         readingState.seed([item])
         writer?.upsertBook(item)
         pruneSampleBooksIfRealLibraryExists()
         return item
-    }
-
-    // MARK: - Jellyfin Sync (background parse / merge)
-
-    public func syncBooksFromJellyfin() async {
-        guard jellyfinClient.isConnected, !catalog.isSyncingJellyfin else { return }
-        catalog.isSyncingJellyfin = true
-        defer { catalog.isSyncingJellyfin = false }
-
-        do {
-            let remoteItems = try await jellyfinClient.fetchItems(recursive: true, onlyBooks: true)
-            if !catalog.isLoaded { await waitUntilLoaded() }
-            let existing = catalog.peekAll()
-            let serverURL = jellyfinClient.session?.serverURL
-            let plan = await Task.detached(priority: .utility) {
-                LibrarySyncPlanner.plan(existing: existing, remote: remoteItems, serverURL: serverURL)
-            }.value
-
-            // Apply catalog-only patches to the *live* items (reading progress made meanwhile is preserved).
-            var impact: CatalogStore.ChangeImpact = .none
-            var changed: [MangaItem] = []
-            changed.reserveCapacity(plan.updates.count + plan.insertions.count)
-            for update in plan.updates {
-                guard let result = catalog.update(
-                          id: update.patch.bookId,
-                          derived: update.derived,
-                          { update.patch.apply(to: &$0) },
-                      ),
-                      result.impact != .none else { continue }
-                impact = max(impact, result.impact)
-                changed.append(result.book)
-                readingState.existingState(for: result.book.id)?.apply(result.book)
-            }
-            catalog.publish(impact)
-            if !plan.insertions.isEmpty {
-                catalog.insert(plan.insertions.map { ($0.book, Optional($0.derived)) }, atFront: false)
-                readingState.seed(plan.insertions.map(\.book))
-                changed.append(contentsOf: plan.insertions.map(\.book))
-            }
-            readingState.rebuildContinueReading(from: catalog.peekAll())
-            pruneSampleBooksIfRealLibraryExists()
-            writer?.upsertBooks(changed)
-            catalog.lastSyncFailed = false
-            catalog.lastSyncMessage = ShioriL10n.text("\(plan.remoteCount) 冊を同期しました")
-        } catch {
-            catalog.lastSyncFailed = true
-            catalog.lastSyncMessage = ShioriL10n.text("同期エラー: \(error.localizedDescription)")
-        }
     }
 }

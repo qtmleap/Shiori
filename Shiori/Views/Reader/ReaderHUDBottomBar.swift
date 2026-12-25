@@ -9,10 +9,12 @@ struct ReaderBottomBar: View {
     let direction: ReadingDirection
     let displayedPage: Int
     let slotLabel: String
-    let currentPage: Int
+    /// Reading progress (0...1) of the page on screen, not of the scrub target.
+    let progressRatio: Double
     let interactionMode: ReaderInteractionMode
     let isRegularWidth: Bool
     let darkBackground: Bool
+    let showLoupeButton: Bool
     let loupeModeActive: Bool
     let bookId: String
     let onScrubChanged: (Int) -> Void
@@ -21,6 +23,7 @@ struct ReaderBottomBar: View {
     let onToggleLoupe: () -> Void
 
     @Environment(LibraryStore.self) private var libraryStore
+    @ScaledMetric(relativeTo: .caption) private var sliderHeight: CGFloat = 36
 
     var body: some View {
         VStack(spacing: 8) {
@@ -30,15 +33,17 @@ struct ReaderBottomBar: View {
 
                     sliderRow
 
-                    HUDIconButton(
-                        systemName: "plus.magnifyingglass",
-                        isActive: loupeModeActive,
-                        label: "ルーペ",
-                        action: onToggleLoupe,
-                    )
+                    if showLoupeButton {
+                        HUDIconButton(
+                            systemName: "plus.magnifyingglass",
+                            isActive: loupeModeActive,
+                            label: "ルーペ",
+                            action: onToggleLoupe,
+                        )
+                    }
                 }
 
-                let pct = pageCount > 0 ? Int((Double(currentPage + 1) / Double(pageCount) * 100).rounded()) : 0
+                let pct = ReadingProgressMath.displayPercent(progress: progressRatio, isCompleted: progressRatio >= 1)
                 Text("P.\(slotLabel)  •  \(pct)%")
                     .font(.caption.monospacedDigit().weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -83,6 +88,7 @@ struct ReaderBottomBar: View {
             Text(direction == .rtl ? "\(pageCount)" : "1")
                 .font(.caption.monospacedDigit().weight(.medium))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
 
             ZStack {
                 bookmarkDots
@@ -97,12 +103,15 @@ struct ReaderBottomBar: View {
                 )
                 .tint(Color.accentColor)
                 .environment(\.layoutDirection, direction == .rtl ? .rightToLeft : .leftToRight)
+                .accessibilityLabel("ページ")
+                .accessibilityValue("\(displayedPage + 1) / \(max(pageCount, 1))")
             }
-            .frame(height: 36)
+            .frame(minHeight: sliderHeight)
 
             Text(direction == .rtl ? "1" : "\(pageCount)")
                 .font(.caption.monospacedDigit().weight(.medium))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         }
     }
 

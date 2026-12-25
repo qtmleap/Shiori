@@ -8,9 +8,13 @@ struct PageThumbnailsSheet: View {
     let currentPage: Int
     var direction: ReadingDirection = .rtl
     let onSelectPage: (Int) -> Void
+    /// Opens a bookmark at its exact position; without it only its page is selected.
+    var onSelectBookmark: ((ShioriBookmark) -> Void)?
 
     @Environment(LibraryStore.self) private var libraryStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var availableWidth: CGFloat = 0
 
     private var readingState: ReadingStateStore { libraryStore.readingState }
 
@@ -23,6 +27,7 @@ struct PageThumbnailsSheet: View {
     }
 
     @State private var selectedTab: Tab = .thumbnails
+    @State private var pendingRemoval: ShioriBookmark?
 
     private var appearance: ShelfAppearance {
         libraryStore.settingsStore.shelfAppearance
@@ -65,7 +70,8 @@ struct PageThumbnailsSheet: View {
     }
 
     private var thumbnailGrid: some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+        let count = ShioriLayout.thumbnailColumnCount(for: availableWidth, isRegular: sizeClass == .regular)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: count)
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 14) {
@@ -105,7 +111,7 @@ struct PageThumbnailsSheet: View {
 
                                     if isWide {
                                         Text("見開き")
-                                            .font(.system(size: 9, weight: .bold))
+                                            .font(.caption2.weight(.bold))
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 5)
                                             .padding(.vertical, 2)
@@ -121,6 +127,8 @@ struct PageThumbnailsSheet: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(thumbnailLabel(page: index, isWide: isWide, hasBookmark: mark != nil))
+                        .accessibilityAddTraits(isCurrent ? .isSelected : [])
                         .environment(\.layoutDirection, .leftToRight)
                         .id(index)
                     }
@@ -128,10 +136,28 @@ struct PageThumbnailsSheet: View {
                 .environment(\.layoutDirection, direction == .rtl ? .rightToLeft : .leftToRight)
                 .padding(16)
             }
+            .onGeometryChange(for: CGFloat.self) { geometry in
+                geometry.size.width
+            } action: { newWidth in
+                if abs(newWidth - availableWidth) > 1 {
+                    availableWidth = newWidth
+                }
+            }
             .onAppear {
                 proxy.scrollTo(currentPage, anchor: .center)
             }
+            // The column count is only known after the first layout, which moves the current page.
+            .onChange(of: count) { _, _ in
+                proxy.scrollTo(currentPage, anchor: .center)
+            }
         }
+    }
+
+    private func thumbnailLabel(page: Int, isWide: Bool, hasBookmark: Bool) -> String {
+        var parts = [String(localized: "\(String(page + 1))ページ")]
+        if isWide { parts.append(String(localized: "見開き")) }
+        if hasBookmark { parts.append(String(localized: "しおり")) }
+        return parts.joined(separator: "、")
     }
 
     private var bookmarksList: some View {
@@ -143,7 +169,11 @@ struct PageThumbnailsSheet: View {
                 List {
                     ForEach(marks) { mark in
                         Button {
-                            onSelectPage(mark.pageIndex)
+                            if let onSelectBookmark {
+                                onSelectBookmark(mark)
+                            } else {
+                                onSelectPage(mark.pageIndex)
+                            }
                             dismiss()
                         } label: {
                             HStack(spacing: 12) {
@@ -162,17 +192,20 @@ struct PageThumbnailsSheet: View {
                         }
                         .buttonStyle(.plain)
                         .shioriCardRow(appearance)
-                        .swipeActions {
-                            Button(role: .destructive) {
-                                libraryStore.removeBookmark(id: mark.id)
+                        // No destructive role: it would animate the row away before the removal is confirmed.
+                        .swipeActions(allowsFullSwipe: false) {
+                            Button {
+                                pendingRemoval = mark
                             } label: {
                                 Label("削除", systemImage: "trash")
                             }
+                            .tint(.red)
                         }
                     }
                 }
             }
         }
+        .bookmarkRemovalConfirmation($pendingRemoval) { libraryStore.removeBookmark(id: $0.id) }
     }
 
     @ViewBuilder

@@ -10,6 +10,7 @@ import Observation
 public final class SettingsStore {
     public static let settingsKey = "shiori.readerSettings.v1"
     public static let seededKey = "shiori.didSeedSamples.v1"
+    private static let encoder = JSONEncoder()
 
     /// Full settings value (reader + appearance). Writing it keeps the mirrored appearance properties in sync.
     public var settings: ReaderSettings {
@@ -58,7 +59,7 @@ public final class SettingsStore {
     /// Persists `settings` and the sample-seed flag.
     public func save() {
         guard let defaults else { return }
-        if let data = try? JSONEncoder().encode(settings) {
+        if let data = try? Self.encoder.encode(settings) {
             defaults.set(data, forKey: Self.settingsKey)
         }
         defaults.set(didSeedSamples, forKey: Self.seededKey)

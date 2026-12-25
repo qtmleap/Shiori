@@ -60,6 +60,24 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
     public var genres: [String]
     public var publicationYear: Int?
 
+    /// Stable Jellyfin server ID this row was last reconciled against (`nil` for legacy / non-Jellyfin rows).
+    public var jellyfinServerId: String?
+    /// Jellyfin user (account) ID this row was last reconciled for (`nil` for legacy / non-Jellyfin rows).
+    public var jellyfinUserId: String?
+    /// Set when a verified full Jellyfin snapshot no longer contains this remote-only book. Such rows are kept
+    /// in the database (progress, shelves, bookmarks, history intact) but hidden from the active catalog, and are
+    /// revived when the item reappears on the server. `nil` = active.
+    public var remoteMissingSince: Date?
+
+    /// Position within the current text chapter (`0 ... 1`); always `0` for image books.
+    public var chapterProgress: Double
+    /// Remote progress ratio pulled before the page count was known (see `resolveSyncedProgressIfNeeded`).
+    public var syncedProgressRatio: Double?
+    /// Remote `PlaybackPositionTicks` pulled before the page count was known.
+    public var syncedPositionTicks: Int64?
+    /// Server-reported `RunTimeTicks`, kept so pushes use the same scale as the server.
+    public var remoteRunTimeTicks: Int64?
+
     public init(
         id: String = UUID().uuidString,
         title: String,
@@ -92,6 +110,13 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         tags: [String] = [],
         genres: [String] = [],
         publicationYear: Int? = nil,
+        jellyfinServerId: String? = nil,
+        jellyfinUserId: String? = nil,
+        remoteMissingSince: Date? = nil,
+        chapterProgress: Double = 0,
+        syncedProgressRatio: Double? = nil,
+        syncedPositionTicks: Int64? = nil,
+        remoteRunTimeTicks: Int64? = nil,
     ) {
         self.id = id
         self.title = title
@@ -124,6 +149,13 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         self.tags = tags
         self.genres = genres
         self.publicationYear = publicationYear
+        self.jellyfinServerId = jellyfinServerId
+        self.jellyfinUserId = jellyfinUserId
+        self.remoteMissingSince = remoteMissingSince
+        self.chapterProgress = chapterProgress
+        self.syncedProgressRatio = syncedProgressRatio
+        self.syncedPositionTicks = syncedPositionTicks
+        self.remoteRunTimeTicks = remoteRunTimeTicks
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -134,6 +166,8 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         case preferredDirection, singleCoverOverride, spreadShiftOverride
         case preferredSpreadMode, preferredVerticalMode, preferredMarginCrop
         case shelfIds, tags, genres, publicationYear
+        case jellyfinServerId, jellyfinUserId, remoteMissingSince
+        case chapterProgress, syncedProgressRatio, syncedPositionTicks, remoteRunTimeTicks
     }
 
     public init(from decoder: Decoder) throws {
@@ -169,6 +203,13 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
         tags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
         genres = try container.decodeIfPresent([String].self, forKey: .genres) ?? []
         publicationYear = try container.decodeIfPresent(Int.self, forKey: .publicationYear)
+        jellyfinServerId = try container.decodeIfPresent(String.self, forKey: .jellyfinServerId)
+        jellyfinUserId = try container.decodeIfPresent(String.self, forKey: .jellyfinUserId)
+        remoteMissingSince = try container.decodeIfPresent(Date.self, forKey: .remoteMissingSince)
+        chapterProgress = try container.decodeIfPresent(Double.self, forKey: .chapterProgress) ?? 0
+        syncedProgressRatio = try container.decodeIfPresent(Double.self, forKey: .syncedProgressRatio)
+        syncedPositionTicks = try container.decodeIfPresent(Int64.self, forKey: .syncedPositionTicks)
+        remoteRunTimeTicks = try container.decodeIfPresent(Int64.self, forKey: .remoteRunTimeTicks)
     }
 
     /// `true` when this book's local file has already been optimized (HEIC/resized).
@@ -182,17 +223,49 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
     }
 
     public var progress: Double {
-        guard totalPages > 0 else { return isCompleted ? 1.0 : 0.0 }
-        if isCompleted { return 1.0 }
-        return min(max(Double(currentPage + 1) / Double(totalPages), 0.0), 1.0)
+        ReadingProgressMath.progressRatio(ReadingProgressSnapshot(
+            currentPage: currentPage,
+            totalPages: totalPages,
+            chapterProgress: chapterProgress,
+            isCompleted: isCompleted,
+            syncedProgressRatio: syncedProgressRatio,
+            isUnread: isUnread,
+        ))
     }
 
     public var isUnread: Bool {
-        currentPage == 0 && !isCompleted && lastReadDate == nil
+        currentPage == 0 && chapterProgress <= 0 &&
+            (syncedPositionTicks ?? 0) <= 0 && (syncedProgressRatio ?? 0) <= 0 &&
+            !isCompleted && lastReadDate == nil
     }
 
     public var isReading: Bool {
         !isUnread && !isCompleted
+    }
+
+    /// Applies the page count and turns a remote position pulled before it was known into a local one (unless local
+    /// progress already exists). Does nothing while `totalPages` is still unknown, so the remote position is kept.
+    /// `isImageBook` must be `true` only for books without any text page (`EPUBDocument.isImageOnly`): it discards
+    /// `chapterProgress`.
+    public mutating func resolveSyncedProgressIfNeeded(totalPages: Int, isImageBook: Bool) {
+        guard totalPages > 0 else { return }
+        self.totalPages = totalPages
+        if !isCompleted, currentPage == 0, chapterProgress <= 0,
+           let position = ReadingProgressMath.resolvePosition(SyncedPositionInput(
+               ticks: syncedPositionTicks,
+               runTimeTicks: remoteRunTimeTicks,
+               fallbackRatio: syncedProgressRatio,
+               fileExtension: fileExtension,
+               totalPages: totalPages,
+               isImageBook: isImageBook,
+           ))
+        {
+            currentPage = position.currentPage
+            chapterProgress = position.chapterProgress
+        }
+        if isImageBook { chapterProgress = 0 }
+        syncedPositionTicks = nil
+        syncedProgressRatio = nil
     }
 
     /// Clean display title without trailing publisher/edition/bonus brackets

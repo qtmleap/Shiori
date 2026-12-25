@@ -26,14 +26,12 @@ extension ReaderView {
                 darkBackground: config.backgroundBrightnessDark,
                 isDoublePageActive: isDoublePageActive,
                 spreadShift: spreadShift,
+                showLoupeButton: isLoupeAvailable,
                 loupeModeActive: loupeModeActive,
                 bookmarkColor: bookmark?.ribbonColor.color,
                 hasBookmark: bookmark != nil,
                 showingSettings: $showingSettingsSheet,
-                onBack: {
-                    flushProgressSave()
-                    dismiss()
-                },
+                onBack: { closeReader() },
                 onShowThumbnails: {
                     showingThumbnailsSheet = true
                 },
@@ -51,14 +49,11 @@ extension ReaderView {
                     loupeModeActive.toggle()
                     if !loupeModeActive { loupe.end() }
                 },
-                onBookmark: {
-                    flushProgressSave()
-                    showingBookmarkSheet = true
-                },
+                onBookmark: { showBookmarkEditor() },
                 popoverContent: { readerSettingsContent.frame(width: 390, height: 510) },
             )
 
-            if loupeModeActive {
+            if loupeModeActive, isLoupeAvailable {
                 HStack(spacing: 8) {
                     Image(systemName: "plus.magnifyingglass")
                         .foregroundStyle(Color.accentColor)
@@ -98,10 +93,11 @@ extension ReaderView {
                         // The slider shows the scrub target while dragging, the real page otherwise (no mirrored @State).
                         displayedPage: displayedPage,
                         slotLabel: liveSlotLabel,
-                        currentPage: currentPage,
+                        progressRatio: displayedProgressRatio(document: doc),
                         interactionMode: config.interactionMode,
                         isRegularWidth: isRegularWidth,
                         darkBackground: config.backgroundBrightnessDark,
+                        showLoupeButton: isLoupeAvailable,
                         loupeModeActive: loupeModeActive,
                         bookId: book.id,
                         onScrubChanged: { target in scrubChanged(to: target, in: doc) },

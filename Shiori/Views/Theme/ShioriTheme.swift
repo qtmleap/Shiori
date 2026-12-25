@@ -65,8 +65,17 @@ struct ShioriPalette {
     var secondaryText: Color {
         switch appearance {
             case .walnut: Color(red: 0.74, green: 0.68, blue: 0.60)
-            case .maple: Color(red: 0.38, green: 0.30, blue: 0.22)
+            case .maple: Color(red: 0.34, green: 0.26, blue: 0.18)
             case .system: .secondary
+        }
+    }
+
+    /// Ink of chevrons and other quiet marks; still readable on the warm surfaces.
+    var tertiaryText: Color {
+        switch appearance {
+            case .walnut: Color(red: 0.62, green: 0.56, blue: 0.49)
+            case .maple: Color(red: 0.42, green: 0.33, blue: 0.24)
+            case .system: Color(uiColor: .tertiaryLabel)
         }
     }
 
@@ -135,7 +144,7 @@ extension View {
     }
 }
 
-/// Shared responsive layout tokens for iPad portrait & landscape while leaving iPhone layout 100% untouched.
+/// Shared responsive layout tokens for iPhone landscape and iPad; iPhone portrait keeps its fixed columns.
 enum ShioriLayout {
     static let readableMaxWidth: CGFloat = 700
     static let onboardingMaxWidth: CGFloat = 500
@@ -143,14 +152,32 @@ enum ShioriLayout {
     static let gridSpacing: CGFloat = 14
     static let horizontalPadding: CGFloat = 16
 
-    /// Adaptive grid/shelf column count on iPad (~5 cols in Portrait, ~7 cols in Landscape),
-    /// always fixed at 3 on iPhone (compact) so iPhone layout never changes.
+    static let compactTargetCoverWidth: CGFloat = 128
+    /// Widest content still treated as an iPhone in portrait.
+    static let compactPortraitMaxWidth: CGFloat = 540
+
+    /// Adaptive grid/shelf column count: 3 on iPhone portrait, 4-6 on iPhone landscape, ~5 on iPad portrait and
+    /// ~7 on iPad landscape.
     static func columnCount(for availableWidth: CGFloat, isRegular: Bool) -> Int {
-        guard isRegular else { return 3 }
+        guard isRegular else {
+            guard availableWidth > compactPortraitMaxWidth else { return 3 }
+            return max(4, min(fittingColumns(in: availableWidth, coverWidth: compactTargetCoverWidth), 6))
+        }
         let width = availableWidth > 100 ? availableWidth : 820
         let usable = max(width - horizontalPadding * 2, iPadTargetCoverWidth)
         let raw = Int(floor((usable + gridSpacing) / (iPadTargetCoverWidth + gridSpacing)))
         return max(4, min(raw, 8))
+    }
+
+    /// Page thumbnail columns: 3 on iPhone portrait, more wherever there is room.
+    static func thumbnailColumnCount(for availableWidth: CGFloat, isRegular: Bool) -> Int {
+        guard isRegular || availableWidth > compactPortraitMaxWidth else { return 3 }
+        return max(4, min(fittingColumns(in: availableWidth, coverWidth: compactTargetCoverWidth), 8))
+    }
+
+    private static func fittingColumns(in availableWidth: CGFloat, coverWidth: CGFloat) -> Int {
+        let usable = max(availableWidth - horizontalPadding * 2, coverWidth)
+        return Int(floor((usable + gridSpacing) / (coverWidth + gridSpacing)))
     }
 
     /// Horizontal shelf carousel cover width: 136pt on iPad, unchanged 104pt on iPhone.

@@ -64,9 +64,10 @@ final class CoverSourceResolver {
         downloadManager.localURL(for: cover.lookupItem)
     }
 
-    func remoteURL(for cover: CoverDescriptor) -> URL? {
+    /// Carries the login in its headers, never in the URL.
+    func remoteRequest(for cover: CoverDescriptor) -> URLRequest? {
         guard let itemId = cover.jellyfinItemId else { return nil }
-        return jellyfinClient.coverImageURL(itemId: itemId, tag: cover.imageTag)
+        return jellyfinClient.coverImageURLRequest(itemId: itemId, tag: cover.imageTag)
     }
 }
 
@@ -186,7 +187,7 @@ private struct BookCoverArtworkView: View {
                 bookId: cover.bookId,
                 imageTag: cover.imageTag,
                 localFileURL: resolver?.localFileURL(for: cover),
-                remoteURL: resolver?.remoteURL(for: cover),
+                remoteRequest: resolver?.remoteRequest(for: cover),
             )
             guard !Task.isCancelled, let loaded else { return }
             image = loaded

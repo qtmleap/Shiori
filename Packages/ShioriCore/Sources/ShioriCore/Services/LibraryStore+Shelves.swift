@@ -98,6 +98,13 @@ extension LibraryStore {
             }
         }
         catalog.publish(impact)
+        // Hidden (server-missing) Jellyfin rows must not come back carrying a deleted shelf.
+        for (hiddenId, row) in hiddenRemoteBooks where row.shelfIds.contains(id) {
+            var stripped = row
+            stripped.shelfIds.removeAll { $0 == id }
+            hiddenRemoteBooks[hiddenId] = stripped
+            changed.append(stripped)
+        }
         let shelves = catalog.shelves
         writer?.enqueue { batch in
             batch.replaceShelves(shelves)
@@ -179,11 +186,16 @@ extension LibraryStore {
     }
 
     /// Groups books by Series, Author, Genre, or Publication Year for Apple Books-style categorized shelves.
-    public func groupBooks(_ items: [MangaItem], by grouping: ShelfGrouping) -> [MangaSeriesGroup] {
+    /// Series are ordered as in `groupIntoSeries(_:sortOrder:)`; the other groupings have their own fixed order.
+    public func groupBooks(
+        _ items: [MangaItem],
+        by grouping: ShelfGrouping,
+        sortOrder: ShelfSortOrder? = nil,
+    ) -> [MangaSeriesGroup] {
         let derived = derivedMap(for: items)
         switch grouping {
             case .series:
-                return CatalogComputation.seriesGroups(from: items, derived: derived)
+                return CatalogComputation.seriesGroups(from: items, derived: derived, sortOrder: sortOrder)
             case .author:
                 return CatalogComputation.authorGroups(from: items, derived: derived, unknownAuthor: ShioriL10n.text("作者不明"))
             case .genre:
@@ -204,7 +216,10 @@ extension LibraryStore {
         }
     }
 
-    public func groupIntoSeries(_ items: [MangaItem]) -> [MangaSeriesGroup] {
-        CatalogComputation.seriesGroups(from: items, derived: derivedMap(for: items))
+    /// Stacks `items` by series, keeping their order (sort them first, e.g. with `filteredBooks`).
+    /// - Parameter sortOrder: The order `items` were sorted by. Pass it for shelves: a flat `.recentlyRead` list does not
+    ///   say which *series* was read last, so those stacks are ranked by series activity like the default shelf.
+    public func groupIntoSeries(_ items: [MangaItem], sortOrder: ShelfSortOrder? = nil) -> [MangaSeriesGroup] {
+        CatalogComputation.seriesGroups(from: items, derived: derivedMap(for: items), sortOrder: sortOrder)
     }
 }

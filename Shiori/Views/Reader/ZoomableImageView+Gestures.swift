@@ -3,90 +3,21 @@ import SwiftUI
 import UIKit
 
 extension ReaderSlotViewController {
-    // MARK: Text pages
-
-    func installTextView() {
-        let tv = UITextView()
-        tv.isEditable = false
-        tv.isSelectable = false
-        tv.alwaysBounceVertical = true
-        tv.contentInsetAdjustmentBehavior = .never
-        tv.backgroundColor = .clear
-        tv.textContainer.lineFragmentPadding = 0
-        tv.showsHorizontalScrollIndicator = false
-        view.addSubview(tv)
-        textView = tv
-        updateTextAppearance()
-    }
-
-    func updateTextInsets() {
-        guard let tv = textView else { return }
-        let maxWidth: CGFloat = 700
-        let pad: CGFloat = 24
-        let side = max(pad, (tv.bounds.width - maxWidth) / 2 + pad)
-        tv.textContainerInset = UIEdgeInsets(top: pad + 24, left: side, bottom: pad + 40, right: side)
-    }
-
-    func updateTextAppearance() {
-        guard let tv = textView, document.pages.indices.contains(slot.primaryPageIndex),
-              case let .text(title, body) = document.pages[slot.primaryPageIndex].content else { return }
-        let dark = configuration.darkBackground
-        let warmth = configuration.colorAdjustment.warmth
-        let background = if dark {
-            UIColor(red: 0.08, green: 0.08, blue: 0.09, alpha: 1)
-        } else if warmth > 0.15 {
-            UIColor(red: 0.96, green: 0.92, blue: 0.84, alpha: 1)
-        } else {
-            UIColor(red: 0.98, green: 0.98, blue: 0.97, alpha: 1)
-        }
-        let foreground = dark ? UIColor(white: 0.90, alpha: 1) : UIColor(red: 0.14, green: 0.12, blue: 0.10, alpha: 1)
-        view.backgroundColor = background
-        tv.backgroundColor = background
-
-        func serif(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
-            let base = UIFont.systemFont(ofSize: size, weight: weight)
-            if let descriptor = base.fontDescriptor.withDesign(.serif) {
-                return UIFont(descriptor: descriptor, size: size)
-            }
-            return base
-        }
-        let attributed = NSMutableAttributedString()
-        if let title, !title.isEmpty {
-            let titleStyle = NSMutableParagraphStyle()
-            titleStyle.paragraphSpacing = 16
-            attributed.append(NSAttributedString(string: title + "\n", attributes: [
-                .font: UIFont.systemFont(ofSize: 22, weight: .bold),
-                .foregroundColor: foreground,
-                .paragraphStyle: titleStyle,
-            ]))
-        }
-        let bodyStyle = NSMutableParagraphStyle()
-        bodyStyle.lineSpacing = 10
-        attributed.append(NSAttributedString(string: body, attributes: [
-            .font: serif(18, .regular),
-            .foregroundColor: foreground,
-            .paragraphStyle: bodyStyle,
-        ]))
-        if tv.attributedText.string != attributed.string || tv.attributedText.length == 0 {
-            tv.attributedText = attributed
-        } else {
-            tv.textColor = foreground
-        }
-    }
-
     // MARK: Gestures
 
     func installGestures() {
+        let singleTap = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap(_:)))
+        singleTap.numberOfTapsRequired = 1
+        singleTap.delegate = self
+        view.addGestureRecognizer(singleTap)
+        // Text pages have no zoom or long-press loupe, so their taps need not wait for a possible double tap.
+        guard !isTextSlot else { return }
+
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
         doubleTap.numberOfTapsRequired = 2
         doubleTap.delegate = self
         view.addGestureRecognizer(doubleTap)
-
-        let singleTap = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap(_:)))
-        singleTap.numberOfTapsRequired = 1
         singleTap.require(toFail: doubleTap)
-        singleTap.delegate = self
-        view.addGestureRecognizer(singleTap)
 
         let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
         longPress.minimumPressDuration = 0.32
@@ -102,10 +33,6 @@ extension ReaderSlotViewController {
     }
 
     @objc func handleSingleTap(_ gesture: UITapGestureRecognizer) {
-        if textView != nil {
-            onTapAction?(.toggleHUD)
-            return
-        }
         guard configuration.tapZonesEnabled else {
             onTapAction?(.toggleHUD)
             return
@@ -116,13 +43,12 @@ extension ReaderSlotViewController {
         let action = configuration.interactionMode.tapAction(
             normalizedX: Double(location.x / width),
             normalizedY: Double(location.y / height),
-            direction: configuration.direction,
+            direction: pageDirection,
         )
         onTapAction?(action)
     }
 
     @objc func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
-        guard textView == nil else { return }
         if scrollView.zoomScale > 1.05 {
             scrollView.setZoomScale(1, animated: true)
         } else {
@@ -138,7 +64,6 @@ extension ReaderSlotViewController {
     }
 
     @objc func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
-        guard textView == nil else { return }
         switch gesture.state {
             case .began:
                 loupeSnapshot = makeSnapshot()
@@ -155,6 +80,7 @@ extension ReaderSlotViewController {
 
     /// What the reader currently shows for this slot (crop + colour overlays included), for the loupe.
     func makeSnapshot() -> UIImage? {
+        if let textPageView { return makeTextSnapshot(of: textPageView) }
         guard contentView.bounds.width > 0, contentView.bounds.height > 0 else { return pageStates.first?.image }
         let format = UIGraphicsImageRendererFormat.preferred()
         let renderer = UIGraphicsImageRenderer(bounds: contentView.bounds, format: format)
@@ -163,10 +89,18 @@ extension ReaderSlotViewController {
         }
     }
 
+    /// Text slots leave `contentView` empty; their page view fills the slot. It is plain Core Graphics drawing, so it
+    /// renders even before the page has been on screen.
+    private func makeTextSnapshot(of pageView: PaginatedTextPageView) -> UIImage? {
+        guard pageView.bounds.width > 0, pageView.bounds.height > 0 else { return nil }
+        let renderer = UIGraphicsImageRenderer(bounds: pageView.bounds, format: .preferred())
+        return renderer.image { pageView.layer.render(in: $0.cgContext) }
+    }
+
     // MARK: UIScrollViewDelegate
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? {
-        textView == nil ? contentView : nil
+        isTextSlot ? nil : contentView
     }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {

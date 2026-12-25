@@ -68,7 +68,7 @@ public enum ReaderTapAction: Equatable, Sendable {
     case toggleHUD
 }
 
-/// Reader interaction preset inspired by iBunkoS, Kindle, and Apple Books.
+/// Reader interaction preset. The case names are stored in settings and must not change.
 public enum ReaderInteractionMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case iBunkoS
     case kindle
@@ -78,9 +78,9 @@ public enum ReaderInteractionMode: String, Codable, CaseIterable, Identifiable, 
 
     public var label: String {
         switch self {
-            case .iBunkoS: "iBunkoS"
-            case .kindle: "Kindle"
-            case .books: "Books"
+            case .iBunkoS: ShioriL10n.text("クラシック")
+            case .kindle: ShioriL10n.text("ミニマル")
+            case .books: ShioriL10n.text("モダン")
         }
     }
 
@@ -100,7 +100,7 @@ public enum ReaderInteractionMode: String, Codable, CaseIterable, Identifiable, 
     ) -> ReaderTapAction {
         switch self {
             case .kindle:
-                // Kindle: top strip toggles HUD; generous 72% reading side advances; 28% opposite edge goes back
+                // Top strip toggles HUD; generous 72% reading side advances; 28% opposite edge goes back
                 if y < 0.18 { return .toggleHUD }
                 if direction == .rtl {
                     return x < 0.72 ? .nextPage : .previousPage
@@ -108,7 +108,7 @@ public enum ReaderInteractionMode: String, Codable, CaseIterable, Identifiable, 
                     return x > 0.28 ? .nextPage : .previousPage
                 }
             case .iBunkoS:
-                // iBunkoS: balanced 28% / 44% / 28% left-center-right
+                // Balanced 28% / 44% / 28% left-center-right
                 if x < 0.28 {
                     return direction == .rtl ? .nextPage : .previousPage
                 } else if x > 0.72 {
@@ -117,7 +117,7 @@ public enum ReaderInteractionMode: String, Codable, CaseIterable, Identifiable, 
                     return .toggleHUD
                 }
             case .books:
-                // Apple Books: wide 56% center HUD area with slim 22% outer edge tap zones
+                // Wide 56% center HUD area with slim 22% outer edge tap zones
                 if x < 0.22 {
                     return direction == .rtl ? .nextPage : .previousPage
                 } else if x > 0.78 {

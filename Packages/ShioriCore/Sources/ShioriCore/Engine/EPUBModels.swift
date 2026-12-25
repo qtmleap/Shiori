@@ -29,7 +29,8 @@ public struct EPUBTOCEntry: Identifiable, Hashable, Sendable {
 
 public enum EPUBPageContent: Hashable, Sendable {
     case image(archivePath: String)
-    case text(title: String?, body: String)
+    /// `rubyAnnotations` refer to `body`, sorted by location and never overlapping.
+    case text(title: String?, body: String, rubyAnnotations: [EPUBRubyAnnotation] = [])
 }
 
 public struct EPUBPage: Identifiable, Hashable, Sendable {

@@ -15,6 +15,7 @@ extension BookshelfView {
                     .foregroundStyle(Color("AccentColor"))
             }
             .accessibilityLabel("検索")
+            .accessibilityIdentifier("bookshelf.search")
 
             Menu {
                 Section("絞り込み") {
@@ -86,8 +87,10 @@ extension BookshelfView {
                     .foregroundStyle(Color("AccentColor"))
             }
             .tint(.primary)
+            .accessibilityIdentifier("bookshelf.filter")
 
             Menu {
+                importButton
                 Button {
                     showingNewShelfAlert = true
                 } label: {
@@ -107,10 +110,16 @@ extension BookshelfView {
                     }
                 }
             } label: {
-                Image(systemName: ShioriToolbarIcons.add)
-                    .foregroundStyle(Color("AccentColor"))
+                if isImporting {
+                    ProgressView()
+                } else {
+                    Image(systemName: ShioriToolbarIcons.add)
+                        .foregroundStyle(Color("AccentColor"))
+                }
             }
             .tint(.primary)
+            .accessibilityLabel("追加")
+            .accessibilityIdentifier("bookshelf.add")
         }
     }
 

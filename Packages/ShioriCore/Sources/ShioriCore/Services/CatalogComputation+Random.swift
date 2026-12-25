@@ -11,10 +11,15 @@ struct RandomCacheEntry {
 extension CatalogComputation {
     // MARK: Random
 
-    /// Deterministic SplitMix64 Fisher–Yates shuffle prefix.
+    /// Prefix of `seededShuffle(_:seed:)`.
     public static func randomSeries(from allGroups: [MangaSeriesGroup], seed: UInt64, limit: Int) -> [MangaSeriesGroup] {
-        var groups = allGroups
-        guard groups.count > 1 else { return groups }
+        Array(seededShuffle(allGroups, seed: seed).prefix(limit))
+    }
+
+    /// Deterministic SplitMix64 Fisher–Yates shuffle: the same seed always gives the same order.
+    public static func seededShuffle<Element>(_ items: [Element], seed: UInt64) -> [Element] {
+        var shuffled = items
+        guard shuffled.count > 1 else { return shuffled }
         var state = seed == 0 ? 0x9E3779B97F4A7C15 : seed
         func nextRandom() -> UInt64 {
             state &+= 0x9E3779B97F4A7C15
@@ -23,12 +28,12 @@ extension CatalogComputation {
             mixed = (mixed ^ (mixed >> 27)) &* 0x94D049BB133111EB
             return mixed ^ (mixed >> 31)
         }
-        for i in stride(from: groups.count - 1, through: 1, by: -1) {
+        for i in stride(from: shuffled.count - 1, through: 1, by: -1) {
             let j = Int(nextRandom() % UInt64(i + 1))
             if i != j {
-                groups.swapAt(i, j)
+                shuffled.swapAt(i, j)
             }
         }
-        return Array(groups.prefix(limit))
+        return shuffled
     }
 }

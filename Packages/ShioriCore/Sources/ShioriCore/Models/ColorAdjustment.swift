@@ -104,6 +104,21 @@ public struct ColorAdjustment: Codable, Equatable, Hashable, Sendable {
         self.grayscale = grayscale
     }
 
+    /// Lenient like `ReaderSettings`: an unknown preset keeps the stored slider values.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func decode<Value: Decodable>(_ key: CodingKeys) -> Value? {
+            try? container.decodeIfPresent(Value.self, forKey: key)
+        }
+        self.init()
+        preset = decode(.preset) ?? preset
+        brightness = decode(.brightness) ?? brightness
+        contrast = decode(.contrast) ?? contrast
+        warmth = decode(.warmth) ?? warmth
+        invertColors = decode(.invertColors) ?? invertColors
+        grayscale = decode(.grayscale) ?? grayscale
+    }
+
     public var isDefault: Bool {
         abs(brightness) < 0.005 &&
             abs(contrast - 1.0) < 0.005 &&

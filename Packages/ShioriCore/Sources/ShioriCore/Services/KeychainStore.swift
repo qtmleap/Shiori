@@ -29,4 +29,11 @@ public enum KeychainStore {
             return false
         }
     }
+
+    /// Deletes the value and confirms that it is gone. Only a missing item counts as gone; every other Keychain error
+    /// (e.g. a locked Keychain) is thrown, because the value may still be there.
+    public static func erase(forKey key: String) throws {
+        try keychain.remove(key)
+        guard try keychain.get(key) == nil else { throw JellyfinError.credentialsNotErased }
+    }
 }

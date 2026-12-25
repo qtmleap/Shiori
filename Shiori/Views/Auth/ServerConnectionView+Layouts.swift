@@ -3,7 +3,8 @@ import SwiftUI
 
 extension ServerConnectionView {
     func compactBody(palette: ShioriPalette) -> some View {
-        VStack(spacing: 0) {
+        @Bindable var model = model
+        return VStack(spacing: 0) {
             VStack(spacing: isOnboarding ? 12 : 14) {
                 if isOnboarding {
                     VStack(spacing: 10) {
@@ -38,7 +39,7 @@ extension ServerConnectionView {
                     JellyfinLogoView(size: 40, showWordmark: true)
                 }
 
-                Picker("認証方式", selection: $authMethod) {
+                Picker("認証方式", selection: $model.authMethod) {
                     ForEach(AuthMethod.allCases) { method in
                         Text(method.title).tag(method)
                     }
@@ -53,7 +54,7 @@ extension ServerConnectionView {
                 Section("サーバー URL") {
                     TextField(
                         "",
-                        text: $serverURLInput,
+                        text: $model.serverURLInput,
                         prompt: Text(verbatim: "https://jellyfin.example.com").foregroundStyle(.secondary),
                     )
                     .keyboardType(.URL)
@@ -61,29 +62,29 @@ extension ServerConnectionView {
                     .autocorrectionDisabled()
                     .foregroundStyle(.primary)
                     .onSubmit {
-                        if authMethod == .quickConnect {
+                        if model.authMethod == .quickConnect {
                             Task { await connectWithQuickConnect() }
                         }
                     }
                     .shioriCardRow(appearance)
                 }
 
-                if authMethod == .quickConnect {
-                    if let code = quickConnectCode {
+                if model.authMethod == .quickConnect {
+                    if let code = model.quickConnectCode {
                         Section("Quick Connect") {
                             quickConnectCodeSectionContent(code: code)
                         }
                     }
                 } else {
                     Section("アカウント") {
-                        TextField("ユーザー名", text: $username)
+                        TextField("ユーザー名", text: $model.username)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .shioriCardRow(appearance)
 
-                        SecureField("パスワード", text: $password)
+                        SecureField("パスワード", text: $model.password)
                             .onSubmit {
-                                if canSubmit {
+                                if model.canSubmit {
                                     Task { await loginWithPassword() }
                                 }
                             }
@@ -91,7 +92,7 @@ extension ServerConnectionView {
                     }
                 }
 
-                if let errorMessage, authMethod == .quickConnect && quickConnectCode != nil {
+                if let errorMessage = model.errorMessage, model.authMethod == .quickConnect && model.quickConnectCode != nil {
                     Section {
                         Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.red)
@@ -103,7 +104,7 @@ extension ServerConnectionView {
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if authMethod == .password || quickConnectCode == nil {
+                if model.authMethod == .password || model.quickConnectCode == nil {
                     primaryActionBar
                 }
             }
@@ -113,7 +114,8 @@ extension ServerConnectionView {
     // swiftlint:disable cyclomatic_complexity function_body_length
     /// iPad (regular width) centered readable card layout that adapts cleanly to both Portrait & Landscape.
     func regularWidthBody(palette: ShioriPalette) -> some View {
-        GeometryReader { geo in
+        @Bindable var model = model
+        return GeometryReader { geo in
             ScrollView {
                 VStack(spacing: 20) {
                     VStack(spacing: 14) {
@@ -150,7 +152,7 @@ extension ServerConnectionView {
                     .padding(.top, 8)
 
                     VStack(spacing: 18) {
-                        Picker("認証方式", selection: $authMethod) {
+                        Picker("認証方式", selection: $model.authMethod) {
                             ForEach(AuthMethod.allCases) { method in
                                 Text(method.title).tag(method)
                             }
@@ -166,7 +168,7 @@ extension ServerConnectionView {
 
                             TextField(
                                 "",
-                                text: $serverURLInput,
+                                text: $model.serverURLInput,
                                 prompt: Text(verbatim: "https://jellyfin.example.com").foregroundStyle(.secondary),
                             )
                             .keyboardType(.URL)
@@ -184,13 +186,13 @@ extension ServerConnectionView {
                                     .stroke(Color.primary.opacity(0.08), lineWidth: 1),
                             )
                             .onSubmit {
-                                if authMethod == .quickConnect {
+                                if model.authMethod == .quickConnect {
                                     Task { await connectWithQuickConnect() }
                                 }
                             }
                         }
 
-                        if authMethod == .quickConnect, let code = quickConnectCode {
+                        if model.authMethod == .quickConnect, let code = model.quickConnectCode {
                             VStack(spacing: 12) {
                                 Text("Jellyfin でコードを承認")
                                     .font(.caption.weight(.medium))
@@ -204,7 +206,7 @@ extension ServerConnectionView {
                                     .frame(maxWidth: .infinity)
                                     .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
 
-                                if isPolling {
+                                if model.isPolling {
                                     HStack(spacing: 8) {
                                         ProgressView()
                                             .controlSize(.small)
@@ -217,11 +219,11 @@ extension ServerConnectionView {
                                 HStack(spacing: 12) {
                                     Button {
                                         UIPasteboard.general.string = code
-                                        copiedToast = true
+                                        model.copiedToast = true
                                     } label: {
                                         Label(
-                                            copiedToast ? String(localized: "コピー済") : String(localized: "コピー"),
-                                            systemImage: copiedToast ? "checkmark" : "doc.on.doc",
+                                            model.copiedToast ? String(localized: "コピー済") : String(localized: "コピー"),
+                                            systemImage: model.copiedToast ? "checkmark" : "doc.on.doc",
                                         )
                                         .frame(maxWidth: .infinity)
                                     }
@@ -236,7 +238,7 @@ extension ServerConnectionView {
                                     .buttonStyle(.bordered)
                                 }
                             }
-                        } else if authMethod == .password {
+                        } else if model.authMethod == .password {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("アカウント")
                                     .font(.caption.weight(.semibold))
@@ -245,7 +247,7 @@ extension ServerConnectionView {
                                     .padding(.leading, 4)
 
                                 VStack(spacing: 0) {
-                                    TextField("ユーザー名", text: $username)
+                                    TextField("ユーザー名", text: $model.username)
                                         .textInputAutocapitalization(.never)
                                         .autocorrectionDisabled()
                                         .padding(.horizontal, 14)
@@ -253,11 +255,11 @@ extension ServerConnectionView {
 
                                     Divider().padding(.leading, 14)
 
-                                    SecureField("パスワード", text: $password)
+                                    SecureField("パスワード", text: $model.password)
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 12)
                                         .onSubmit {
-                                            if canSubmit {
+                                            if model.canSubmit {
                                                 Task { await loginWithPassword() }
                                             }
                                         }
@@ -273,7 +275,7 @@ extension ServerConnectionView {
                             }
                         }
 
-                        if let errorMessage {
+                        if let errorMessage = model.errorMessage {
                             Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.red)
@@ -283,10 +285,10 @@ extension ServerConnectionView {
                                 .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
 
-                        if authMethod == .password || quickConnectCode == nil {
+                        if model.authMethod == .password || model.quickConnectCode == nil {
                             Button {
                                 Task {
-                                    switch authMethod {
+                                    switch model.authMethod {
                                         case .quickConnect:
                                             await connectWithQuickConnect()
                                         case .password:
@@ -295,13 +297,13 @@ extension ServerConnectionView {
                                 }
                             } label: {
                                 HStack(spacing: 8) {
-                                    if isLoading {
+                                    if model.isLoading {
                                         ProgressView()
                                             .tint(.white)
                                     } else {
-                                        Image(systemName: authMethod == .quickConnect ? "bolt.shield.fill" :
+                                        Image(systemName: model.authMethod == .quickConnect ? "bolt.shield.fill" :
                                             "person.badge.key.fill")
-                                        Text(authMethod == .quickConnect ? String(localized: "Quick Connect で接続") :
+                                        Text(model.authMethod == .quickConnect ? String(localized: "Quick Connect で接続") :
                                             String(localized: "ログイン"))
                                     }
                                 }
@@ -310,11 +312,11 @@ extension ServerConnectionView {
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 50)
                                 .background(
-                                    canSubmit ? Color.accentColor : Color.accentColor.opacity(0.42),
+                                    model.canSubmit ? Color.accentColor : Color.accentColor.opacity(0.42),
                                     in: RoundedRectangle(cornerRadius: 14, style: .continuous),
                                 )
                             }
-                            .disabled(!canSubmit)
+                            .disabled(!model.canSubmit)
                             .padding(.top, 4)
                         }
                     }

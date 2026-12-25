@@ -24,6 +24,7 @@ on:
         type: choice
         options:
           - beta
+          - verify
           - setup_app
           - sync_certs
           - builds
@@ -109,7 +110,8 @@ jobs:
           MISSING=0
           REQUIRED=(ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_CONTENT)
           case "$LANE" in
-            beta)
+            # `verify` archives and signs exactly like `beta`, but uploads nothing.
+            beta|verify)
               REQUIRED+=(MATCH_PASSWORD MATCH_AUTH)
               # Add SPM_TOKEN to REQUIRED if the app depends on private qtmleap/QuantumLeap.
               if grep -q "qtmleap/QuantumLeap" *.xcodeproj/project.pbxproj Packages/*/Package.swift 2>/dev/null; then

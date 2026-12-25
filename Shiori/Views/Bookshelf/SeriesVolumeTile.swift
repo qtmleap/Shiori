@@ -13,30 +13,33 @@ struct SeriesVolumeTile: View {
 
     @Environment(LibraryStore.self) private var libraryStore
     @Environment(\.readerTransition) private var readerTransition
+    @ScaledMetric(relativeTo: .caption2) private var footerHeight: CGFloat = 33
 
     var body: some View {
         let sourceID = "series-vol-\(book.id)"
+        let open = {
+            readerTransition?.markSource(sourceID)
+            onTap()
+        }
         BookStateReader(book: book) { reading, download in
             VStack(alignment: .leading, spacing: 6) {
-                BookCoverView(
-                    book: book,
-                    readingState: reading,
-                    downloadProgress: download,
-                )
-                .shioriReaderZoomSource(id: sourceID)
-                .onTapGesture {
-                    readerTransition?.markSource(sourceID)
-                    onTap()
-                }
-                .contextMenu {
-                    BookContextMenuItems(
+                Button(action: open) {
+                    BookCoverView(
                         book: book,
                         readingState: reading,
                         downloadProgress: download,
-                        libraryStore: libraryStore,
-                        onShowDetail: onShowDetail,
                     )
+                    .shioriReaderZoomSource(id: sourceID)
                 }
+                .buttonStyle(.plain)
+                .bookTileAccessibility(title: book.displayTitle, reading: reading, download: download, open: open)
+                .bookContextMenu(
+                    book: book,
+                    readingState: reading,
+                    downloadProgress: download,
+                    libraryStore: libraryStore,
+                    onShowDetail: onShowDetail,
+                )
 
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 3) {
@@ -44,11 +47,12 @@ struct SeriesVolumeTile: View {
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(palette.primaryText)
                             .lineLimit(1)
-                        BookFavoriteHeart(state: reading, font: .system(size: 9))
+                        BookFavoriteHeart(state: reading, font: .caption2)
                     }
                     SeriesVolumeStatus(state: reading, secondaryColor: palette.secondaryText)
                 }
-                .frame(maxWidth: .infinity, minHeight: 33, alignment: .topLeading)
+                .frame(maxWidth: .infinity, minHeight: footerHeight, alignment: .topLeading)
+                .accessibilityHidden(true)
             }
         }
     }

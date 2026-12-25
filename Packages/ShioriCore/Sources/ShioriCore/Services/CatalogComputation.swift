@@ -80,7 +80,7 @@ public enum CatalogComputation {
         generation: Int,
         now: Date = Date(),
     ) -> CatalogDerivedSnapshot {
-        let series = seriesGroups(from: books, derived: derived)
+        let series = seriesGroups(from: books, derived: derived, sortOrder: .recentlyRead)
         let authors = authorGroups(from: books, derived: derived, unknownAuthor: unknownAuthor)
         let discoverAuthors = authors.filter { $0.name != unknownAuthor }
         let discoverTitles = sortedByName(series)
@@ -110,46 +110,6 @@ public enum CatalogComputation {
             seriesIndex: seriesIndex,
             authorIndex: authorIndex,
         )
-    }
-
-    // MARK: Series
-
-    public static func seriesGroups(from items: [MangaItem], derived: [String: BookDerived]) -> [MangaSeriesGroup] {
-        var buckets: [String: [MangaItem]] = [:]
-        for book in items {
-            buckets[Self.derived(book, derived).seriesName, default: []].append(book)
-        }
-        // Decorate: pre-compute each group's activity date once instead of inside the comparator.
-        var decorated: [(group: MangaSeriesGroup, activity: Date)] = []
-        decorated.reserveCapacity(buckets.count)
-        for (name, books) in buckets {
-            let sortedBooks = books.sorted { lhs, rhs in
-                if let lv = lhs.volumeNumber, let rv = rhs.volumeNumber, lv != rv {
-                    return lv < rv
-                }
-                return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
-            }
-            var activity = Date.distantPast
-            var newestAdded = Date.distantPast
-            var hasRead = false
-            for book in sortedBooks {
-                if let read = book.lastReadDate {
-                    hasRead = true
-                    if read > activity { activity = read }
-                }
-                if book.dateAdded > newestAdded { newestAdded = book.dateAdded }
-            }
-            decorated.append((MangaSeriesGroup(id: name, name: name, books: sortedBooks), hasRead ? activity : newestAdded))
-        }
-        decorated.sort { lhs, rhs in
-            if lhs.activity != rhs.activity { return lhs.activity > rhs.activity }
-            return lhs.group.name.localizedStandardCompare(rhs.group.name) == .orderedAscending
-        }
-        return decorated.map(\.group)
-    }
-
-    public static func sortedByName(_ groups: [MangaSeriesGroup]) -> [MangaSeriesGroup] {
-        groups.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     // MARK: Authors
@@ -257,9 +217,14 @@ public enum CatalogComputation {
         return decorated.sorted { $0.1.localizedStandardCompare($1.1) == wanted }.map(\.0)
     }
 
+    /// Books without a valid author come last, whatever script the other names use.
     public static func sortedByAuthor(_ books: [MangaItem], derived: [String: BookDerived]) -> [MangaItem] {
-        let decorated = books.map { ($0, Self.derived($0, derived).authorSortKey) }
-        return decorated.sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }.map(\.0)
+        let decorated = books.map { ($0, Self.derived($0, derived).displayAuthor) }
+        return decorated.sorted { lhs, rhs in
+            guard let left = lhs.1 else { return false }
+            guard let right = rhs.1 else { return true }
+            return left.localizedStandardCompare(right) == .orderedAscending
+        }.map(\.0)
     }
 
     // MARK: Recently Added

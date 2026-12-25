@@ -19,6 +19,12 @@ public final class ShioriSwiftDataStore {
         context.autosaveEnabled = false
     }
 
+    /// Opens (or creates) the on-disk store at `url`. Throws, without replacing the file, when it is not a
+    /// readable store.
+    public convenience init(url: URL) throws {
+        try self.init(container: ShioriPersistenceSchema.makeContainer(url: url))
+    }
+
     public init(container: ModelContainer) {
         self.container = container
         context = ModelContext(container)
@@ -40,9 +46,14 @@ public final class ShioriSwiftDataStore {
     /// Diff-only: unchanged rows are not modified. Returns the number of inserted / modified rows.
     @discardableResult
     public func upsertBooksBatch(_ items: [MangaItem]) -> Int {
-        let changed = ShioriBookWriter.upsert(items, in: context)
-        if context.hasChanges { try? context.save() }
-        return changed
+        do {
+            let changed = try ShioriBookWriter.upsert(items, in: context)
+            if context.hasChanges { try context.save() }
+            return changed
+        } catch {
+            context.rollback()
+            return 0
+        }
     }
 
     public func deleteBook(id: String) {
@@ -139,6 +150,12 @@ public final class ShioriSwiftDataStore {
         try? context.save()
     }
 
+    // MARK: - Remote Outbox
+
+    public func fetchAllPendingRemoteMutations() -> [PendingRemoteMutation] {
+        (try? PendingMutationPersistence.fetchAll(in: context)) ?? []
+    }
+
     // MARK: - Cached Remote Jellyfin Folder Listings
 
     public func fetchCachedJellyfinFolder(serverId: String, parentId: String) -> [JellyfinBaseItem] {
@@ -160,6 +177,17 @@ public final class ShioriSwiftDataStore {
             context.insert(CachedJellyfinFolderEntity(serverId: serverId, parentId: parentId, item: item, sortIndex: idx))
         }
         try? context.save()
+    }
+
+    /// Deletes all listings stored under `serverId`; throws when they are still there.
+    func deleteCachedJellyfinFolders(serverId: String) throws {
+        do {
+            try context.delete(model: CachedJellyfinFolderEntity.self, where: #Predicate { $0.serverId == serverId })
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
     }
 
     public func clearCachedJellyfinFolders(serverId: String? = nil) {

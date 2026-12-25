@@ -1,6 +1,41 @@
 import ShioriCore
 import SwiftUI
 
+/// VoiceOver wording shared by every book tile.
+@MainActor
+enum BookTileAccessibility {
+    static func label(title: String, reading: BookReadingState, download: BookDownloadProgress) -> String {
+        var parts = [title]
+        if reading.isCompleted {
+            parts.append(String(localized: "読了"))
+        } else if reading.isUnread {
+            parts.append(String(localized: "未読"))
+        } else {
+            let percent = ReadingProgressMath.displayPercent(progress: reading.progress, isCompleted: false)
+            parts.append("\(percent)%")
+        }
+        if reading.isFavorite { parts.append(String(localized: "お気に入り")) }
+        if download.state.isDownloaded { parts.append(String(localized: "ダウンロード済み")) }
+        return parts.joined(separator: "、")
+    }
+
+    static var openHint: String { String(localized: "ダブルタップで開きます") }
+}
+
+extension View {
+    /// One VoiceOver element for a book cover button. `open` is the button's action: the replacement element would
+    /// otherwise have none of its own.
+    func bookTileAccessibility(
+        title: String, reading: BookReadingState, download: BookDownloadProgress, open: @escaping () -> Void,
+    ) -> some View {
+        accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, open)
+            .accessibilityLabel(BookTileAccessibility.label(title: title, reading: reading, download: download))
+            .accessibilityHint(BookTileAccessibility.openHint)
+    }
+}
+
 struct ShelfBookTile: View {
     let book: MangaItem
     let palette: ShioriPalette
@@ -9,43 +44,48 @@ struct ShelfBookTile: View {
 
     @Environment(LibraryStore.self) private var libraryStore
     @Environment(\.readerTransition) private var readerTransition
+    @ScaledMetric(relativeTo: .caption2) private var statusHeight: CGFloat = 14
 
     var body: some View {
         let sourceID = "shelf-\(book.id)"
+        let open = {
+            readerTransition?.markSource(sourceID)
+            onTap()
+        }
         BookStateReader(book: book) { reading, download in
             VStack(alignment: .leading, spacing: 6) {
-                BookCoverView(
-                    book: book,
-                    readingState: reading,
-                    downloadProgress: download,
-                )
-                .shioriReaderZoomSource(id: sourceID)
-                .onTapGesture {
-                    readerTransition?.markSource(sourceID)
-                    onTap()
-                }
-                .contextMenu {
-                    BookContextMenuItems(
+                Button(action: open) {
+                    BookCoverView(
                         book: book,
                         readingState: reading,
                         downloadProgress: download,
-                        libraryStore: libraryStore,
-                        allowsDelete: true,
-                        onShowDetail: onShowDetail,
                     )
+                    .shioriReaderZoomSource(id: sourceID)
                 }
+                .buttonStyle(.plain)
+                .bookTileAccessibility(title: book.displayTitle, reading: reading, download: download, open: open)
+                .bookContextMenu(
+                    book: book,
+                    readingState: reading,
+                    downloadProgress: download,
+                    libraryStore: libraryStore,
+                    allowsDelete: true,
+                    onShowDetail: onShowDetail,
+                )
 
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 3) {
+                    HStack(alignment: .top, spacing: 3) {
                         Text(book.displayTitle)
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(palette.primaryText)
-                            .lineLimit(1)
-                        BookFavoriteHeart(state: reading, font: .system(size: 9))
+                            .lineLimit(2, reservesSpace: true)
+                        BookFavoriteHeart(state: reading, font: .caption2)
                     }
                     BookTileProgressBar(state: reading, showsCompletedLabel: true)
+                        .frame(minHeight: statusHeight, alignment: .top)
                 }
-                .frame(height: 28, alignment: .top)
+                // The cover button already says all of this.
+                .accessibilityHidden(true)
             }
         }
     }
@@ -57,6 +97,8 @@ struct ShelfSeriesTile: View {
     let onOpenBook: (MangaItem, Int?) -> Void
     let onTapBook: (MangaItem) -> Void
     let onShowDetail: (MangaItem) -> Void
+
+    @ScaledMetric(relativeTo: .caption2) private var statusHeight: CGFloat = 14
 
     var body: some View {
         if group.books.count > 1, let rep = group.representativeBook {
@@ -72,20 +114,22 @@ struct ShelfSeriesTile: View {
                         )
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 4) {
+                        HStack(alignment: .top, spacing: 4) {
                             Text(group.name)
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(palette.primaryText)
-                                .lineLimit(1)
+                                .lineLimit(2, reservesSpace: true)
                             Spacer(minLength: 2)
                             Text("\(group.books.count)冊")
-                                .font(.system(size: 10, weight: .bold).monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .foregroundStyle(palette.secondaryText)
                         }
                         SeriesOverallProgressBar(books: group.books)
+                            .frame(minHeight: statusHeight, alignment: .top)
                     }
-                    .frame(height: 28, alignment: .top)
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(group.name)、全\(group.books.count)冊")
             }
             .buttonStyle(.plain)
         } else if let onlyBook = group.books.first {
@@ -106,9 +150,7 @@ struct CategoryBooksGridView: View {
     let books: [MangaItem]
     let onOpenBook: (MangaItem, Int?) -> Void
 
-    @Environment(LibraryStore.self) private var libraryStore
     @Environment(SettingsStore.self) private var settingsStore
-    @Environment(DownloadManager.self) private var downloadManager
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var availableWidth: CGFloat = 0
 
@@ -124,12 +166,7 @@ struct CategoryBooksGridView: View {
             LazyVGrid(columns: columns, spacing: 18) {
                 ForEach(books) { book in
                     CategoryBookTile(book: book, palette: palette) {
-                        let live = libraryStore.live(book)
-                        if downloadManager.isDownloaded(live) {
-                            onOpenBook(live, nil)
-                        } else if live.source == .jellyfin {
-                            libraryStore.downloadBook(live)
-                        }
+                        onOpenBook(book, nil)
                     }
                 }
             }
@@ -154,30 +191,36 @@ struct CategoryBookTile: View {
     let onTap: () -> Void
 
     @Environment(\.readerTransition) private var readerTransition
+    @ScaledMetric(relativeTo: .caption2) private var statusHeight: CGFloat = 12
 
     var body: some View {
         let sourceID = "category-\(book.id)"
+        let open = {
+            readerTransition?.markSource(sourceID)
+            onTap()
+        }
         BookStateReader(book: book) { reading, download in
             VStack(alignment: .leading, spacing: 6) {
-                BookCoverView(
-                    book: book,
-                    readingState: reading,
-                    downloadProgress: download,
-                )
-                .shioriReaderZoomSource(id: sourceID)
-                .onTapGesture {
-                    readerTransition?.markSource(sourceID)
-                    onTap()
+                Button(action: open) {
+                    BookCoverView(
+                        book: book,
+                        readingState: reading,
+                        downloadProgress: download,
+                    )
+                    .shioriReaderZoomSource(id: sourceID)
                 }
+                .buttonStyle(.plain)
+                .bookTileAccessibility(title: book.displayTitle, reading: reading, download: download, open: open)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(book.displayTitle)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(palette.primaryText)
-                        .lineLimit(1)
+                        .lineLimit(2, reservesSpace: true)
                     BookTileProgressBar(state: reading)
+                        .frame(minHeight: statusHeight, alignment: .top)
                 }
-                .frame(height: 28, alignment: .top)
+                .accessibilityHidden(true)
             }
         }
     }

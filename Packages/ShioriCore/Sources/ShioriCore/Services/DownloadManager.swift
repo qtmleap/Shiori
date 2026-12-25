@@ -1,219 +1,185 @@
 import Foundation
 import Observation
 
+/// Names and total size of the files in `DownloadManager.booksDirectory`.
+struct LocalFileScan: Sendable {
+    let names: Set<String>
+    let totalBytes: Int64
+}
+
+/// Downloads books and keeps track of the local files.
+///
+/// An attempt passes through `pendingQueue` → `activeTasks` (at most `maxConcurrentDownloads`) → `processingQueue` →
+/// `activeCompressionTasks` (at most `maxConcurrentProcessing`) and is then committed. See `DownloadManager+Queue.swift`
+/// for the queues, `+SessionDelegate` for transfers and `+LocalFiles` for the file index.
 @Observable
 @MainActor
 public final class DownloadManager: NSObject {
-    /// Number of in-flight downloads (observable, changes only on start / finish / cancel).
+    public static let backgroundSessionIdentifier = "jp.qleap.shiori.downloads"
+    public static let maxConcurrentDownloads = 3
+    public static let maxConcurrentProcessing = 1
+
+    /// Number of queued and running downloads (observable, changes only on start / finish / cancel).
     public private(set) var activeDownloadCount: Int = 0
     /// Cached total bytes in `booksDirectory`. Updated incrementally on download / import / delete and fully
     /// re-scanned in the background by `refreshLocalFileIndex()` (call on foreground return).
     public internal(set) var downloadedBytes: Int64 = 0
-    /// Bumped whenever the set of local files changes (download finished, import, delete, re-scan).
+    /// Bumped whenever the set of local file names changes (download finished, import, delete, re-scan).
     public internal(set) var localFilesRevision: Int = 0
 
+    // MARK: Attempts
+
     @ObservationIgnored var progressById: [String: BookDownloadProgress] = [:]
+    /// The current attempt per book, from the request until it is committed, failed or cancelled.
+    @ObservationIgnored var attempts: [String: PersistedDownloadAttempt] = [:]
+    @ObservationIgnored var pendingQueue: [QueuedDownload] = []
     @ObservationIgnored var activeTasks: [String: URLSessionDownloadTask] = [:]
+    @ObservationIgnored var taskToAttempt: [Int: DownloadAttempt] = [:]
+    @ObservationIgnored var processingQueue: [PendingProcessingItem] = []
     @ObservationIgnored var activeCompressionTasks: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored var downloadQualityById: [String: DownloadQuality] = [:]
-    @ObservationIgnored var taskToBookId: [Int: String] = [:]
     @ObservationIgnored var completionHandlers: [String: (Result<URL, Error>) -> Void] = [:]
+    @ObservationIgnored let ledger: DownloadTransferLedger
+    /// Once set, only attempts of this account are accepted (`.some(nil)` = nobody's).
+    @ObservationIgnored var acceptedScope: JellyfinLibraryScope??
+    /// Bumped per book whenever a download starts, is cancelled or its file is deleted. Outlives the attempt token, so
+    /// work that continues after the attempt ended can tell whether its result still applies.
+    @ObservationIgnored private var downloadGenerations: [String: Int] = [:]
+    @ObservationIgnored var lastAppliedQualityById: [String: DownloadQuality] = [:]
+
+    // MARK: Results
+
+    /// Called for every downloaded file that was put in place, including transfers finished while the app was not
+    /// running. Awaited before the system is told that the background events were handled. What could not be made durable
+    /// by then is repeated from the ledger's completion record. `LibraryStore` installs it.
+    @ObservationIgnored public var onBackgroundDownloadCommitted: (@MainActor (DownloadCompletionResult) async -> Void)?
+    /// Called for every failed attempt except cancelled ones. `LibraryStore` installs it.
+    @ObservationIgnored var onDownloadFailed: (@MainActor (_ bookId: String, _ error: any Error) -> Void)?
+    @ObservationIgnored var pendingBackgroundFinalizations = 0
+    @ObservationIgnored var backgroundCompletionHandlers: [@MainActor () -> Void] = []
+    @ObservationIgnored var didFinishBackgroundEvents = false
+
+    /// Test seam: gate or replace post-download validation.
+    @ObservationIgnored var validateBook: @Sendable (URL) throws -> ValidatedBookMetadata = {
+        try DownloadValidator.validateBookFile(at: $0)
+    }
+
+    // MARK: Local Files
+
     /// In-memory set of file names inside `booksDirectory` so `isDownloaded(_:)` never `stat()`s on scroll/render.
     @ObservationIgnored var cachedFileNames: Set<String> = []
     /// File-name stems (`"<bookId>"` for `"<bookId>.epub"`) for `progress(for bookId:)` lookups without an item.
     @ObservationIgnored var cachedFileStems: Set<String> = []
     /// Expected on-disk file name per book (recorded when a progress object is created from a `MangaItem`).
     @ObservationIgnored var expectedFileNameById: [String: String] = [:]
-    @ObservationIgnored private var refreshTask: Task<Void, Never>?
-    /// Thread-safe throttle box for URLSession progress callbacks.
-    @ObservationIgnored nonisolated let progressThrottle = DownloadProgressThrottle()
-    @ObservationIgnored private lazy var downloadSession: URLSession = {
-        let config = URLSessionConfiguration.default
-        config.waitsForConnectivity = true
-        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
-    }()
-
+    /// Bumped whenever this process adds, replaces or deletes a local file, so a directory scan that started earlier can
+    /// tell that its result is stale.
+    @ObservationIgnored var localMutationGeneration: UInt64 = 0
+    @ObservationIgnored var refreshTask: Task<Void, Never>?
+    /// Test seam: gate the scan of `booksDirectory`.
+    @ObservationIgnored var scanLocalFiles: @Sendable (URL) async -> LocalFileScan = { await DownloadManager.scanDirectory($0) }
     @ObservationIgnored public let booksDirectory: URL
 
-    /// - Parameter booksDirectory: Override for tests (e.g. a temporary directory). Defaults to `Documents/ShioriBooks`.
-    public init(booksDirectory: URL? = nil) {
+    // MARK: Session
+
+    /// Thread-safe throttle box for URLSession progress callbacks.
+    @ObservationIgnored nonisolated let progressThrottle = DownloadProgressThrottle()
+    /// Delegate callbacks in the order they arrived; handled one by one on the main actor.
+    @ObservationIgnored nonisolated let delegateEvents: AsyncStream<DownloadDelegateEvent>.Continuation
+    /// `false` until the transfers that survived a relaunch are known; no new ones start before that.
+    @ObservationIgnored var hasReconciledSurvivors: Bool
+    @ObservationIgnored let usesBackgroundSession: Bool
+    @ObservationIgnored private let sessionConfiguration: URLSessionConfiguration?
+    @ObservationIgnored private(set) var isSessionCreated = false
+    @ObservationIgnored private(set) lazy var downloadSession: URLSession = {
+        isSessionCreated = true
+        let queue = OperationQueue()
+        queue.name = "jp.qleap.shiori.downloads.delegate"
+        queue.maxConcurrentOperationCount = 1
+        queue.qualityOfService = .utility
+        return URLSession(configuration: makeSessionConfiguration(), delegate: self, delegateQueue: queue)
+    }()
+
+    /// Transfers continue while the app is suspended or terminated only with the defaults (the app's own instance): one
+    /// process may use the background session's identifier only once.
+    /// - Parameters:
+    ///   - booksDirectory: Override for tests (e.g. a temporary directory). Defaults to `Documents/ShioriBooks`.
+    ///   - sessionConfiguration: Override for tests (e.g. a mock `URLProtocol`).
+    ///   - ledgerURL: Override for tests. Defaults to Application Support for background transfers, else to memory only.
+    public init(
+        booksDirectory: URL? = nil,
+        sessionConfiguration: URLSessionConfiguration? = nil,
+        ledgerURL: URL? = nil,
+    ) {
+        self.sessionConfiguration = sessionConfiguration
+        let isUnitTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        usesBackgroundSession = booksDirectory == nil && sessionConfiguration == nil && !isUnitTest
+        hasReconciledSurvivors = !usesBackgroundSession
+        ledger = DownloadTransferLedger(
+            fileURL: ledgerURL ?? (usesBackgroundSession ? DownloadTransferLedger.defaultFileURL : nil),
+        )
         if let booksDirectory {
             self.booksDirectory = booksDirectory
         } else {
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
             self.booksDirectory = docs.appendingPathComponent("ShioriBooks", isDirectory: true)
         }
+        let (events, continuation) = AsyncStream.makeStream(of: DownloadDelegateEvent.self)
+        delegateEvents = continuation
         super.init()
+        Task { [weak self] in
+            for await event in events {
+                guard let self else { return }
+                handle(event)
+            }
+        }
         try? FileManager.default.createDirectory(at: self.booksDirectory, withIntermediateDirectories: true)
         // Name listing only (no per-file stat); sizes are computed asynchronously.
         let names = (try? FileManager.default.contentsOfDirectory(atPath: self.booksDirectory.path)) ?? []
         applyFileNames(Set(names))
+        removeDiscardedFiles(among: names)
         refreshLocalFileIndex()
-    }
-
-    // MARK: - Local File Index
-
-    private func applyFileNames(_ names: Set<String>) {
-        cachedFileNames = names
-        cachedFileStems = Set(names.map { ($0 as NSString).deletingPathExtension })
-    }
-
-    /// Re-scans `booksDirectory` (names + sizes) off the main thread, then refreshes `downloadedBytes`
-    /// and the states of already-materialized `BookDownloadProgress` objects. Call on foreground return.
-    public func refreshLocalFileIndex() {
-        let directory = booksDirectory
-        refreshTask?.cancel()
-        refreshTask = Task { [weak self] in
-            let scan = await Self.scanDirectory(directory)
-            guard !Task.isCancelled, let self else { return }
-            applyFileNames(scan.names)
-            if downloadedBytes != scan.totalBytes { downloadedBytes = scan.totalBytes }
-            localFilesRevision &+= 1
-            for (bookId, progress) in progressById where activeTasks[bookId] == nil && activeCompressionTasks[bookId] == nil {
-                if case .failed = progress.state { continue }
-                let onDisk = self.expectedFileNameById[bookId].map(self.cachedFileNames.contains) ?? self.cachedFileStems
-                    .contains(bookId)
-                progress.set(onDisk ? .downloaded : .notDownloaded)
-            }
+        if usesBackgroundSession {
+            // Created right away: the system delivers the events of a relaunch to the recreated session.
+            let session = downloadSession
+            Task { await self.reconcile(survivors: session.tasks.2) }
         }
     }
 
-    /// Back-compat alias for `refreshLocalFileIndex()`.
-    public func refreshCachedFileIndex() {
-        refreshLocalFileIndex()
-    }
+    deinit { delegateEvents.finish() }
 
-    private nonisolated static func scanDirectory(_ directory: URL) async -> (names: Set<String>, totalBytes: Int64) {
-        let urls = (try? FileManager.default.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: [.fileSizeKey],
-            options: [.skipsHiddenFiles],
-        )) ?? []
-        var names = Set<String>()
-        var total: Int64 = 0
-        for url in urls {
-            names.insert(url.lastPathComponent)
-            total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    private func makeSessionConfiguration() -> URLSessionConfiguration {
+        guard usesBackgroundSession else {
+            let configuration = sessionConfiguration ?? .default
+            configuration.waitsForConnectivity = true
+            return configuration
         }
-        return (names, total)
-    }
-
-    private nonisolated static func fileSize(at url: URL) async -> Int64 {
-        Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-    }
-
-    /// Registers a file that was just written into `booksDirectory` (import / sample seed).
-    public func registerLocalFile(named fileName: String, bookId: String? = nil, sizeBytes: Int64? = nil) {
-        let inserted = cachedFileNames.insert(fileName).inserted
-        cachedFileStems.insert((fileName as NSString).deletingPathExtension)
-        if inserted {
-            localFilesRevision &+= 1
-            if let sizeBytes {
-                downloadedBytes += sizeBytes
-            } else {
-                let url = booksDirectory.appendingPathComponent(fileName)
-                Task { [weak self] in
-                    let size = await Self.fileSize(at: url)
-                    self?.downloadedBytes += size
-                }
-            }
-        }
-        if let bookId {
-            expectedFileNameById[bookId] = fileName
-            progressById[bookId]?.set(.downloaded)
-        }
-    }
-
-    // MARK: - Lookups
-
-    public func localURL(for item: MangaItem) -> URL? {
-        if let fileName = item.localFileName {
-            return booksDirectory.appendingPathComponent(fileName)
-        }
-        let defaultName = "\(item.id).\(item.fileExtension)"
-        if cachedFileNames.contains(defaultName) {
-            return booksDirectory.appendingPathComponent(defaultName)
-        }
-        if item.fileExtension != "epub", cachedFileNames.contains("\(item.id).epub") {
-            return booksDirectory.appendingPathComponent("\(item.id).epub")
-        }
-        return nil
-    }
-
-    private func fileExists(for item: MangaItem) -> Bool {
-        if let fileName = item.localFileName {
-            return cachedFileNames.contains(fileName)
-        }
-        return cachedFileNames.contains("\(item.id).\(item.fileExtension)") || cachedFileNames.contains("\(item.id).epub")
-    }
-
-    /// `true` when the book's file is present locally. Subscribes the caller to `localFilesRevision` only
-    /// (not to per-book progress), so list filtering is not invalidated by download progress ticks.
-    public func hasLocalFile(_ item: MangaItem) -> Bool {
-        _ = localFilesRevision
-        return fileExists(for: item)
-    }
-
-    /// Per-book observable progress. Reading `.state` from a view subscribes to this book only.
-    public func progress(for item: MangaItem) -> BookDownloadProgress {
-        if let existing = progressById[item.id] {
-            if let fileName = item.localFileName, expectedFileNameById[item.id] != fileName {
-                expectedFileNameById[item.id] = fileName
-                if activeTasks[item.id] == nil, activeCompressionTasks[item.id] == nil,
-                   cachedFileNames.contains(fileName) { existing.set(.downloaded) }
-            }
-            return existing
-        }
-        expectedFileNameById[item.id] = item.localFileName ?? "\(item.id).\(item.fileExtension)"
-        let created = BookDownloadProgress(bookId: item.id, state: fileExists(for: item) ? .downloaded : .notDownloaded)
-        progressById[item.id] = created
-        return created
-    }
-
-    /// Per-book observable progress when only the ID is known. Prefer `progress(for: MangaItem)` when the item is
-    /// available (it resolves custom `localFileName`s precisely).
-    public func progress(for bookId: String) -> BookDownloadProgress {
-        if let existing = progressById[bookId] { return existing }
-        let created = BookDownloadProgress(
-            bookId: bookId,
-            state: cachedFileStems.contains(bookId) ? .downloaded : .notDownloaded,
-        )
-        progressById[bookId] = created
-        return created
-    }
-
-    /// Observation-friendly: subscribes the caller to this book's `BookDownloadProgress` only.
-    public func isDownloaded(_ item: MangaItem) -> Bool {
-        progress(for: item).state.isDownloaded
-    }
-
-    /// Observation-friendly: subscribes the caller to this book's `BookDownloadProgress` only.
-    public func state(for item: MangaItem) -> DownloadState {
-        progress(for: item).state
-    }
-
-    /// Back-compat snapshot of all non-idle states (not observation-granular; avoid in views).
-    public var states: [String: DownloadState] {
-        _ = localFilesRevision
-        var result: [String: DownloadState] = [:]
-        for (id, progress) in progressById where progress.state != .notDownloaded {
-            result[id] = progress.state
-        }
-        return result
-    }
-
-    /// Cached byte count (no disk I/O). See `downloadedBytes`.
-    public func totalDownloadedBytes() -> Int64 {
-        downloadedBytes
+        let configuration = URLSessionConfiguration.background(withIdentifier: Self.backgroundSessionIdentifier)
+        configuration.isDiscretionary = false
+        configuration.sessionSendsLaunchEvents = true
+        configuration.waitsForConnectivity = true
+        configuration.httpMaximumConnectionsPerHost = Self.maxConcurrentDownloads
+        return configuration
     }
 
     // MARK: - Download Lifecycle
 
     func refreshActiveDownloadCount() {
-        let count = activeTasks.count + activeCompressionTasks.count
+        let count = activeTasks.count + activeCompressionTasks.count + pendingQueue.count + processingQueue.count
         if activeDownloadCount != count { activeDownloadCount = count }
     }
 
+    func downloadGeneration(for bookId: String) -> Int {
+        downloadGenerations[bookId, default: 0]
+    }
+
+    /// Quality of the last file committed for the book: `.original` when re-compression was not requested, failed or did
+    /// not make the file smaller.
+    public func lastCommittedQuality(for bookId: String) -> DownloadQuality {
+        lastAppliedQualityById[bookId] ?? .original
+    }
+
+    /// Queues a download. Does nothing while the book is already queued, downloading or being processed.
+    /// `onComplete` is not called for cancelled downloads.
     public func startDownload(
         item: MangaItem,
         jellyfinClient: JellyfinClient,
@@ -221,67 +187,49 @@ public final class DownloadManager: NSObject {
         onComplete: @escaping (Result<URL, Error>) -> Void,
     ) {
         let progress = progress(for: item)
-        guard let jfItemId = item.jellyfinItemId else {
+        // The file is named after the ID.
+        guard let jfItemId = item.jellyfinItemId, (item.id as NSString).lastPathComponent == item.id, item.id != ".." else {
             onComplete(.failure(JellyfinError.invalidURL))
+            onDownloadFailed?(item.id, JellyfinError.invalidURL)
             return
         }
-        if activeTasks[item.id] != nil || activeCompressionTasks[item.id] != nil {
-            return
-        }
-        do {
-            let request = try jellyfinClient.downloadURLRequest(for: jfItemId)
-            let task = downloadSession.downloadTask(with: request)
-            activeTasks[item.id] = task
-            downloadQualityById[item.id] = quality
-            refreshActiveDownloadCount()
-            taskToBookId[task.taskIdentifier] = item.id
-            completionHandlers[item.id] = onComplete
-            progress.set(.downloading(progress: 0.0))
-            task.resume()
-        } catch {
-            progress.set(.failed(error.localizedDescription))
-            onComplete(.failure(error))
-        }
+        guard !isTransferInFlight(bookId: item.id) else { return }
+        downloadGenerations[item.id, default: 0] += 1
+        // A stale signal must not complete the events of a later background launch.
+        if backgroundCompletionHandlers.isEmpty { didFinishBackgroundEvents = false }
+        let scope = jellyfinClient.session.map(JellyfinLibraryScope.init(session:))
+        let attempt = PersistedDownloadAttempt(bookId: item.id, scope: scope, quality: quality)
+        attempts[item.id] = attempt
+        completionHandlers[item.id] = onComplete
+        progress.lastErrorMessage = nil
+        progress.set(.downloading(progress: 0.0))
+        pendingQueue.append(QueuedDownload(attempt: attempt) {
+            guard jellyfinClient.session.map(JellyfinLibraryScope.init(session:)) == scope else {
+                throw JellyfinSnapshotError.sessionChanged
+            }
+            return try jellyfinClient.downloadURLRequest(for: jfItemId)
+        })
+        refreshActiveDownloadCount()
+        startQueuedDownloads()
     }
 
     public func cancelDownload(bookId: String) {
+        cancelDownload(bookId: bookId, recordTombstone: true)
+    }
+
+    func cancelDownload(bookId: String, recordTombstone: Bool) {
+        downloadGenerations[bookId, default: 0] += 1
+        attempts.removeValue(forKey: bookId)
+        ledger.cancel(bookId: bookId, recordTombstone: recordTombstone)
         if let task = activeTasks.removeValue(forKey: bookId) {
-            taskToBookId.removeValue(forKey: task.taskIdentifier)
+            taskToAttempt.removeValue(forKey: task.taskIdentifier)
             progressThrottle.clear(taskId: task.taskIdentifier)
             task.cancel()
         }
-        if let compressTask = activeCompressionTasks.removeValue(forKey: bookId) {
-            compressTask.cancel()
-        }
-        downloadQualityById.removeValue(forKey: bookId)
-        refreshActiveDownloadCount()
+        removeFromQueues(bookIds: [bookId])
+        activeCompressionTasks.removeValue(forKey: bookId)?.cancel()
         completionHandlers.removeValue(forKey: bookId)
-        progressById[bookId]?.set(.notDownloaded)
-    }
-
-    public func deleteDownloadedFile(for item: MangaItem) {
-        if let url = localURL(for: item) {
-            let name = url.lastPathComponent
-            if cachedFileNames.remove(name) != nil {
-                cachedFileStems.remove((name as NSString).deletingPathExtension)
-                localFilesRevision &+= 1
-                let knownSize = item.fileSizeBytes
-                Task { [weak self] in
-                    let size = await Self.removeFile(at: url)
-                    guard let self else { return }
-                    let delta = size ?? knownSize ?? 0
-                    downloadedBytes = max(0, downloadedBytes - delta)
-                }
-            }
-        }
-        progressById[item.id]?.set(.notDownloaded)
-    }
-
-    /// Removes a file off the main thread and returns its size (if it existed).
-    private nonisolated static func removeFile(at url: URL) async -> Int64? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
-        try? FileManager.default.removeItem(at: url)
-        return size
+        restoreLocalState(bookId: bookId)
+        continueQueues()
     }
 }

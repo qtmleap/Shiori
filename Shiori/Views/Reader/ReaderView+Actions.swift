@@ -8,7 +8,6 @@ extension ReaderView {
     func loadBook() async {
         // Resume from the *live* state: `book` is a snapshot taken when the reader was launched.
         let liveBook = libraryStore.live(book)
-        let state = readingState.state(for: liveBook)
 
         guard let url = downloadManager.localURL(for: liveBook),
               FileManager.default.fileExists(atPath: url.path)
@@ -27,19 +26,31 @@ extension ReaderView {
 
         switch result {
             case let .success(doc):
+                let (startPage, state) = ReaderResume.prepare(
+                    book: liveBook,
+                    document: doc,
+                    initialPage: initialPage,
+                    libraryStore: libraryStore,
+                    textProgressStore: textProgressStore,
+                    initialChapterProgress: initialChapterProgress,
+                )
                 let global = settingsStore.settings
+                openedPage = startPage
+                hasUserNavigated = false
+                hasUnsavedProgressChange = false
+                displayedChapterProgress = textProgressStore.progress(forPage: startPage) ?? 0
                 document = doc
                 widePageIndices = doc.knownWidePageIndices()
                 direction = state.preferredDirection ?? doc.metadata.pageProgressionDirection ?? global.readingDirection
                 singleCover = state.singleCoverOverride ?? global.singleCoverPage
                 spreadShift = state.spreadShiftOverride ?? global.spreadShift
 
-                let startPage = min(max(initialPage ?? state.currentPage, 0), max(0, doc.pageCount - 1))
                 currentPage = startPage
                 scrubPreviewPage = startPage
                 rebuildSlots(preservingPage: startPage, force: true)
+                openedMaxVisiblePage = currentSlot?.lastPageIndex ?? startPage
+                maxVisiblePage = openedMaxVisiblePage ?? startPage
                 doc.prefetchPages(around: startPage, radius: 3)
-                saveCurrentProgress()
                 startWidePageDetection(for: doc)
             case let .failure(error):
                 loadError = error.localizedDescription
@@ -76,6 +87,7 @@ extension ReaderView {
             singleCoverPage: singleCover,
             spreadShift: spreadShift,
             widePageIndices: widePageIndices,
+            textPageIndices: document.textPageIndices(),
         )
         let newIndex = SpreadLayoutEngine.slotIndex(containing: pageIndex, in: newSlots)
         if force || newSlots != slots {
@@ -91,6 +103,8 @@ extension ReaderView {
         guard let document else { return }
         let clamped = min(max(pageIndex, 0), max(0, document.pageCount - 1))
         currentPage = clamped
+        // A jump leaves the previously visible pages behind.
+        maxVisiblePage = clamped
         if settings.layoutMode == .paged {
             currentSlotIndex = SpreadLayoutEngine.slotIndex(containing: clamped, in: slots)
         }
@@ -109,21 +123,22 @@ extension ReaderView {
             scrubTask?.cancel()
             scrubPreviewThumb = nil
             // Single jump on release: decode + prefetch happen once, for the final page only.
-            if scrubPreviewPage != currentPage {
-                jumpToPage(scrubPreviewPage)
+            if let target = ReaderScrubbing.commitTarget(previewPage: scrubPreviewPage, currentPage: currentPage) {
+                jumpToPage(target)
             }
         }
     }
 
     func scrubChanged(to target: Int, in doc: EPUBDocument) {
-        guard isScrubbing else {
-            // Non-drag adjustments (e.g. VoiceOver increment) apply immediately.
-            jumpToPage(target)
-            return
+        switch ReaderScrubbing.change(to: target, isScrubbing: isScrubbing, previewPage: scrubPreviewPage) {
+            case let .jump(page):
+                jumpToPage(page)
+            case let .preview(page):
+                scrubPreviewPage = page
+                updateScrubPreview(page: page, in: doc)
+            case .ignore:
+                break
         }
-        guard target != scrubPreviewPage else { return }
-        scrubPreviewPage = target
-        updateScrubPreview(page: target, in: doc)
     }
 
     func updateScrubPreview(page: Int, in doc: EPUBDocument) {
@@ -173,60 +188,154 @@ extension ReaderView {
         }
     }
 
+    /// Page-turn policy for the current chrome state (image and text pages alike).
+    var pageTurnPolicy: ReaderPageTurnPolicy {
+        ReaderPageTurnPolicy.resolve(
+            showingSettingsSheet: showingSettingsSheet,
+            showHUD: showHUD,
+            interactionMode: settings.interactionMode,
+        )
+    }
+
     func handleTap(action: ReaderTapAction) {
         // Prevent accidental background page turn while Settings live-preview sheet is open
         guard !showingSettingsSheet else { return }
+        let delta: Int
         switch action {
             case .toggleHUD:
                 withAnimation(.easeInOut(duration: 0.2)) {
                     showHUD.toggle()
                 }
-            case .nextPage:
-                if showHUD && settings.interactionMode == .kindle {
-                    // In Kindle mode the top HUD strip covers the toggle zone, so tapping the page while HUD is up dismisses it
-                    // cleanly.
-                    hideHUDIfVisible()
-                } else {
-                    hideHUDIfVisible()
-                    stepSlot(by: +1)
-                }
-            case .previousPage:
-                if showHUD && settings.interactionMode == .kindle {
-                    hideHUDIfVisible()
-                } else {
-                    hideHUDIfVisible()
-                    stepSlot(by: -1)
-                }
+                return
+            case .nextPage: delta = +1
+            case .previousPage: delta = -1
+        }
+        // In Kindle mode the top HUD strip covers the toggle zone, so tapping the page while HUD is up only dismisses
+        // it. Resolve the policy before hiding the HUD.
+        let policy = pageTurnPolicy
+        hideHUDIfVisible()
+        if policy == .turn {
+            // The container owns the page inside a text chapter; it writes `currentSlotIndex` when the slot changes.
+            controllerBox.controller?.step(by: delta)
         }
     }
 
-    func stepSlot(by delta: Int) {
-        let next = currentSlotIndex + delta
-        guard slots.indices.contains(next) else { return }
-        currentSlotIndex = next
+    // MARK: Progress state
+
+    /// A scroll or page turn inside the book (never layout alone).
+    func noteUserProgress() {
+        hasUserNavigated = true
+        markProgressDirtyAndScheduleSave()
     }
 
-    func scheduleDebouncedProgressSave() {
-        progressSaveTask?.cancel()
+    func noteCurrentPageChanged(to newPage: Int) {
+        let slot = currentSlot.flatMap { $0.pageIndices.contains(newPage) ? $0 : nil }
+        if settings.layoutMode == .paged {
+            maxVisiblePage = slot?.lastPageIndex ?? newPage
+        } else {
+            maxVisiblePage = max(maxVisiblePage, newPage)
+        }
+        refreshDisplayedChapterProgress()
+        guard let openedPage else { return }
+        // A rotation can re-pair the opened page into a spread and change the primary page without any navigation.
+        let isLayoutShift = slot.map { $0.pageIndices.contains(openedPage) } ?? false
+        guard hasUserNavigated || (newPage != openedPage && !isLayoutShift) else { return }
+        noteUserProgress()
+    }
+
+    /// The slot on screen changed, possibly only by re-layout: a spread may now show the final page.
+    func noteVisibleSlotChanged() {
+        guard let document, settings.layoutMode == .paged, let slot = currentSlot,
+              slot.pageIndices.contains(currentPage) else { return }
+        maxVisiblePage = slot.lastPageIndex
+        let newlyReachedEnd = openedMaxVisiblePage.map { slot.lastPageIndex > $0 } ?? false
+        guard slot.lastPageIndex == document.pageCount - 1, hasUserNavigated || newlyReachedEnd else { return }
+        markProgressDirtyAndScheduleSave()
+    }
+
+    func isTextPage(_ pageIndex: Int, in doc: EPUBDocument) -> Bool {
+        guard doc.pages.indices.contains(pageIndex), case .text = doc.pages[pageIndex].content else { return false }
+        return true
+    }
+
+    /// The text store and the page container are not observable, so the HUD and the bookmark ribbon read these copies.
+    func refreshDisplayedChapterProgress() {
+        let entry = textProgressStore.entry(forPage: currentPage)
+        let value = entry.map { $0.isAtEnd ? 1 : $0.progress } ?? 0
+        let endFlipped = (value >= 1) != (displayedChapterProgress >= 1)
+        if endFlipped || abs(value - displayedChapterProgress) >= 1e-5 {
+            displayedChapterProgress = value
+        }
+        let textPage = settings.layoutMode == .paged
+            ? controllerBox.controller?.activeTextPageMatch().map {
+                DisplayedTextPage(layout: ObjectIdentifier($0.layout), subPageIndex: $0.subPageIndex)
+            }
+            : nil
+        if displayedTextPage != textPage { displayedTextPage = textPage }
+    }
+
+    func displayedProgressRatio(document doc: EPUBDocument) -> Double {
+        ReaderProgressEvaluator.displayedRatio(
+            currentPage: currentPage,
+            totalPages: doc.pageCount,
+            isTextPage: isTextPage(currentPage, in: doc),
+            chapterProgress: displayedChapterProgress,
+        )
+    }
+
+    // MARK: Saving
+
+    /// Coalesced save: one task per gesture, fired after 1.2s of idle or 5s of continuous movement.
+    func markProgressDirtyAndScheduleSave() {
+        guard document != nil else { return }
+        hasUnsavedProgressChange = true
+        lastProgressEventTime = CACurrentMediaTime()
+        refreshDisplayedChapterProgress()
+        guard progressSaveTask == nil else { return }
+        let started = lastProgressEventTime
         progressSaveTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(1200))
+            while !Task.isCancelled {
+                let remaining = min(lastProgressEventTime + 1.2, started + 5) - CACurrentMediaTime()
+                guard remaining > 0 else { break }
+                try? await Task.sleep(for: .seconds(remaining))
+            }
             guard !Task.isCancelled else { return }
+            progressSaveTask = nil
             saveCurrentProgress()
         }
     }
 
+    /// Saves now if there is something to save. Opening a book and closing it again writes nothing.
     func flushProgressSave() {
         progressSaveTask?.cancel()
         progressSaveTask = nil
-        saveCurrentProgress()
+        guard let document else { return }
+        let shouldSave = ReaderProgressEvaluator.shouldSaveOnFlush(
+            hasUnsavedChange: hasUnsavedProgressChange,
+            isCompleted: libraryStore.live(book).isCompleted,
+            pageCount: document.pageCount,
+            isTextPage: isTextPage(0, in: document),
+            isAtEnd: textProgressStore.isAtEnd(forPage: 0),
+        )
+        if shouldSave { saveCurrentProgress() }
     }
 
     func saveCurrentProgress() {
         guard let document else { return }
-        libraryStore.updateReadingProgress(
-            bookId: book.id,
+        let lastPage = max(0, document.pageCount - 1)
+        let isPaged = settings.layoutMode == .paged
+        let update = ReaderProgressEvaluator.evaluate(ReaderProgressEvaluationInput(
             currentPage: currentPage,
             totalPages: document.pageCount,
-        )
+            maxVisiblePage: maxVisiblePage,
+            isTextPage: isTextPage(currentPage, in: document),
+            textEntry: textProgressStore.entry(forPage: currentPage),
+            textSnapshot: isPaged ? controllerBox.controller?.currentTextPosition() : nil,
+            isPagedMode: isPaged,
+            isFinalPageText: isTextPage(lastPage, in: document),
+            finalPageEntry: textProgressStore.entry(forPage: lastPage),
+        ))
+        libraryStore.updateReadingProgress(bookId: book.id, update)
+        hasUnsavedProgressChange = false
     }
 }
