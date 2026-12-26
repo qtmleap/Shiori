@@ -196,7 +196,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     env:
       HAS_QL_APP: ${{ secrets.QTMLEAP_APP_CLIENT_ID != '' && secrets.QTMLEAP_APP_PRIVATE_KEY != '' }}
-      SOURCE_PACKAGES_DIR: ${{ github.workspace }}/.build/SourcePackages
+      SOURCE_PACKAGES_DIR: ${{ github.workspace }}/.build/DerivedData/SourcePackages
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -259,7 +259,7 @@ jobs:
         with:
           path: |
             ~/Library/Caches/org.swift.swiftpm
-            .build/SourcePackages
+            .build/DerivedData/SourcePackages
             Packages/*/.build
           key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved', '**/Package.swift') }}
           restore-keys: |
@@ -315,7 +315,7 @@ jobs:
             -project "Shiori.xcodeproj" \
             -scheme "Shiori" \
             -destination "id=$SIM_ID" \
-            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
+            -derivedDataPath "$GITHUB_WORKSPACE/.build/DerivedData" \
             -scmProvider system \
             -skipPackagePluginValidation \
             -skipMacroValidation \
