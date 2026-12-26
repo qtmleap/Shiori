@@ -15,8 +15,9 @@ private enum ShelfBudget {
     static let liveSearch = 1500.0
     /// Longest main-thread gap while the shelf first renders. Baseline 168 ms.
     static let firstRenderStall = 1500.0
-    /// Longest main-thread gap while scrolling, searching or toggling. Baseline 33 – 61 ms.
-    static let interactionStall = 500.0
+    /// Longest main-thread gap while scrolling, searching or toggling. Baseline 33 – 61 ms;
+    /// 1,000 ms headroom absorbs shared GitHub-hosted Simulator keyboard/RTI spin-up jitter.
+    static let interactionStall = 1000.0
 }
 
 /// Production-scale load on synthetic data. The numbers are reported as `TELEMETRY` lines and the worst samples are
