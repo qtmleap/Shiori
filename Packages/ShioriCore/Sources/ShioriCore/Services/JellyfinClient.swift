@@ -1,5 +1,5 @@
+import Alamofire
 import Foundation
-import Get
 import JellyfinSDK
 import Observation
 import UIKit
@@ -42,24 +42,6 @@ extension JellyfinError {
     }
 }
 
-private final class JellyfinAPIDelegate: APIClientDelegate, @unchecked Sendable {
-    let authHeader: String
-    let token: String?
-
-    init(authHeader: String, token: String?) {
-        self.authHeader = authHeader
-        self.token = token
-    }
-
-    func client(_ client: APIClient, willSendRequest request: inout URLRequest) async throws {
-        request.setValue(authHeader, forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let token, !token.isEmpty {
-            request.setValue(token, forHTTPHeaderField: JellyfinClient.accessTokenHeader)
-        }
-    }
-}
-
 /// Access token storage used by `JellyfinClient` (replaceable in tests).
 public protocol JellyfinCredentialStoring: Sendable {
     /// Returns `false` when the value was not stored; an older value may then still be present.
@@ -80,7 +62,7 @@ public struct KeychainCredentialStore: JellyfinCredentialStoring {
     public func erase(forKey key: String) throws { try KeychainStore.erase(forKey: key) }
 }
 
-/// Jellyfin API client powered by MIT-licensed `Get` (`APIClient` + `Request<T>`).
+/// Jellyfin API client powered by MIT-licensed `Alamofire`. Every REST endpoint is a `RequestType` (see `JellyfinRequests`).
 /// Supports Quick Connect, password login, book library browsing, downloads, and reading progress/favorite sync.
 @Observable
 @MainActor
@@ -110,8 +92,9 @@ public final class JellyfinClient {
     @ObservationIgnored private let persistsSession: Bool
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let credentialStore: any JellyfinCredentialStoring
-    /// `APIClient` instances reused per (server URL, token) so each call does not build a new `URLSession`.
-    @ObservationIgnored private var apiClientCache: [String: APIClient] = [:]
+    /// `Session` instances reused per (server URL, token) so each call does not build a new `URLSession`.
+    /// See `makeSession(baseURL:token:)`.
+    @ObservationIgnored var sessionCache: [String: Session] = [:]
     /// Pre-computed `Authorization` header per token (device name lookup is not free).
     @ObservationIgnored private var authHeaderCache: [String: String] = [:]
 
@@ -182,7 +165,7 @@ public final class JellyfinClient {
         if session != newSession || accessToken != token {
             sessionEpoch += 1
         }
-        apiClientCache.removeAll()
+        sessionCache.removeAll()
         session = newSession
         accessToken = token
         isAuthenticationExpired = false
@@ -217,7 +200,7 @@ public final class JellyfinClient {
     }
 
     public func signOut() {
-        apiClientCache.removeAll()
+        sessionCache.removeAll()
         authHeaderCache.removeAll()
         session = nil
         accessToken = nil
@@ -316,36 +299,5 @@ public final class JellyfinClient {
         let header = Self.authorizationHeader(deviceId: deviceId, token: token)
         authHeaderCache[key] = header
         return header
-    }
-
-    /// Returns a cached `APIClient` for (baseURL, token); creates one (and its `URLSession`) only on first use.
-    func makeAPIClient(baseURL: String, token: String? = nil) throws -> APIClient {
-        let cacheKey = "\(baseURL)\u{1F}\(token ?? "")"
-        if let cached = apiClientCache[cacheKey] { return cached }
-        guard let url = URL(string: baseURL) else {
-            throw JellyfinError.invalidURL
-        }
-        let delegate = JellyfinAPIDelegate(authHeader: authHeader(token: token), token: token)
-        let client = APIClient(baseURL: url) { [sessionConfiguration] config in
-            config.delegate = delegate
-            config.sessionConfiguration.timeoutIntervalForRequest = 20
-            if let sessionConfiguration {
-                config.sessionConfiguration.protocolClasses = sessionConfiguration.protocolClasses
-                config.sessionConfiguration.timeoutIntervalForRequest = sessionConfiguration.timeoutIntervalForRequest
-            }
-        }
-        if apiClientCache.count > 8 { apiClientCache.removeAll() }
-        apiClientCache[cacheKey] = client
-        return client
-    }
-
-    func mapError(_ error: Error) -> Error {
-        if let apiError = error as? APIError {
-            switch apiError {
-                case let .unacceptableStatusCode(code):
-                    return JellyfinError.httpError(statusCode: code, message: nil)
-            }
-        }
-        return error
     }
 }

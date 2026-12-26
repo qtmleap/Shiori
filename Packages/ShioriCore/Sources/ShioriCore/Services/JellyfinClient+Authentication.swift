@@ -1,39 +1,32 @@
 import Foundation
-import Get
 import JellyfinSDK
 
 extension JellyfinClient {
     // MARK: - Server Probe & Quick Connect
 
+    /// `normalizedURL` is the `https` one when the server moved the discovery there, so that signing in goes there too.
     public func fetchPublicInfo(serverURL rawURL: String) async throws -> (normalizedURL: String, info: JellyfinPublicInfo) {
         guard let normalized = Self.normalizeServerURL(rawURL) else {
             throw JellyfinError.invalidURL
         }
-        let client = try makeAPIClient(baseURL: normalized)
-        do {
-            let info: JellyfinPublicInfo = try await client.send(Request(path: "/System/Info/Public")).value
-            return (normalized, info)
-        } catch {
-            throw mapError(error)
-        }
+        let request = JellyfinRequests.PublicInfo()
+        let answer = try await sendReportingURL(request, baseURL: normalized)
+        let upgraded = Self.upgradedServerURL(normalized, answeredBy: answer.url, path: request.pathSegments)
+        return (upgraded ?? normalized, answer.value)
     }
 
     /// Throws when the server could not be asked, which says nothing about whether Quick Connect is enabled.
     public func isQuickConnectEnabled(serverURL: String) async throws -> Bool {
-        let client = try makeAPIClient(baseURL: serverURL)
         do {
-            let response = try await client.send(Request<Data>(path: "/QuickConnect/Enabled"))
-            if let boolVal = try? JSONDecoder().decode(Bool.self, from: response.value) {
+            let answer = try await send(JellyfinRequests.QuickConnectEnabled(), baseURL: serverURL)
+            if let boolVal = try? JSONDecoder().decode(Bool.self, from: answer) {
                 return boolVal
             }
-            let text = String(data: response.value, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
-                .lowercased()
+            let text = String(data: answer, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             return text == "true"
-        } catch {
-            let mapped = mapError(error)
+        } catch JellyfinError.httpError(statusCode: 404, _) {
             // Servers from before Quick Connect do not have the endpoint.
-            if case JellyfinError.httpError(statusCode: 404, _) = mapped { return false }
-            throw mapped
+            return false
         }
     }
 
@@ -42,27 +35,11 @@ extension JellyfinClient {
         guard enabled else {
             throw JellyfinError.quickConnectDisabled
         }
-        let client = try makeAPIClient(baseURL: serverURL)
-        do {
-            let req = Request<QuickConnectResult>(path: "/QuickConnect/Initiate", method: .post)
-            return try await client.send(req).value
-        } catch {
-            throw mapError(error)
-        }
+        return try await send(JellyfinRequests.InitiateQuickConnect(), baseURL: serverURL)
     }
 
     public func checkQuickConnect(serverURL: String, secret: String) async throws -> QuickConnectResult {
-        let client = try makeAPIClient(baseURL: serverURL)
-        do {
-            let req = Request<QuickConnectResult>(
-                path: "/QuickConnect/Connect",
-                method: .get,
-                query: [("secret", secret)],
-            )
-            return try await client.send(req).value
-        } catch {
-            throw mapError(error)
-        }
+        try await send(JellyfinRequests.CheckQuickConnect(secret: secret), baseURL: serverURL)
     }
 
     // MARK: - Signing In
@@ -111,12 +88,17 @@ extension JellyfinClient {
         serverInfo: JellyfinPublicInfo,
         quickConnectSecret: String,
     ) async throws -> JellyfinSession {
-        try await requestLogin(
-            path: "/Users/AuthenticateWithQuickConnect",
-            body: ["Secret": quickConnectSecret],
-            serverURL: serverURL,
-            serverInfo: serverInfo,
+        let request = JellyfinRequests.AuthenticateWithQuickConnect(secret: quickConnectSecret)
+        let auth = try await send(request, baseURL: serverURL)
+        let answer = ServerLoginAnswer(
+            serverName: serverInfo.serverName,
+            authServerId: auth.serverId,
+            publicInfoId: serverInfo.id,
+            userId: auth.user.id,
+            username: auth.user.name,
+            accessToken: auth.accessToken,
         )
+        return makeSession(serverURL: serverURL, answer: answer)
     }
 
     /// Makes an authenticated login the active one. Synchronous, so a caller can check right before it that the login is
@@ -156,29 +138,6 @@ extension JellyfinClient {
             return makeSession(serverURL: serverURL, answer: answer)
         } catch {
             throw Self.shioriError(for: error)
-        }
-    }
-
-    private func requestLogin(
-        path: String,
-        body: [String: String],
-        serverURL: String,
-        serverInfo: JellyfinPublicInfo,
-    ) async throws -> JellyfinSession {
-        let client = try makeAPIClient(baseURL: serverURL)
-        do {
-            let auth = try await client.send(Request<JellyfinAuthResponse>(path: path, method: .post, body: body)).value
-            let answer = ServerLoginAnswer(
-                serverName: serverInfo.serverName,
-                authServerId: auth.serverId,
-                publicInfoId: serverInfo.id,
-                userId: auth.user.id,
-                username: auth.user.name,
-                accessToken: auth.accessToken,
-            )
-            return makeSession(serverURL: serverURL, answer: answer)
-        } catch {
-            throw mapError(error)
         }
     }
 }

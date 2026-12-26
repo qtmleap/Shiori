@@ -14,6 +14,21 @@ enum SameOriginPolicy {
         return isSameOrigin(original.url, request.url) ? request : nil
     }
 
+    /// For the unauthenticated discovery of a server, which a reverse proxy may move from `http` to `https`: follows a
+    /// redirect within the origin, or such an upgrade on the same host. `current` is the address that redirects, not the
+    /// first one, so a chain can never fall back to `http`.
+    static func discoveryRedirect(of original: URLRequest?, from current: URL?, to request: URLRequest) -> URLRequest? {
+        if isSameOrigin(current, request.url) { return request }
+        guard original?.value(forHTTPHeaderField: JellyfinClient.accessTokenHeader) == nil else { return nil }
+        return isHTTPSUpgrade(from: current, to: request.url) ? request : nil
+    }
+
+    /// Same host, from `http` to `https`. The port may change, as the default one does.
+    static func isHTTPSUpgrade(from: URL?, to: URL?) -> Bool {
+        guard let from = origin(of: from), let to = origin(of: to) else { return false }
+        return from[0] == "http" && to[0] == "https" && from[1] == to[1]
+    }
+
     private static func isAuthenticated(_ request: URLRequest) -> Bool {
         ["Authorization", JellyfinClient.accessTokenHeader].contains { request.value(forHTTPHeaderField: $0) != nil }
     }

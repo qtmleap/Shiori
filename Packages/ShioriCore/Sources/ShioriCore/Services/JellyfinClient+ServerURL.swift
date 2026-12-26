@@ -22,6 +22,21 @@ extension JellyfinClient {
         return trimmed
     }
 
+    /// The `https` address of the server at `serverURL`, when its endpoint `path` was answered by `answerURL` over TLS on
+    /// the same host. `nil` when it was not, or the answer came from somewhere that does not end in `path`.
+    static func upgradedServerURL(_ serverURL: String, answeredBy answerURL: URL?, path: [String]) -> String? {
+        guard let answerURL, SameOriginPolicy.isHTTPSUpgrade(from: URL(string: serverURL), to: answerURL),
+              answerURL.pathComponents.suffix(path.count).map({ $0.lowercased() }) == path.map({ $0.lowercased() })
+        else {
+            return nil
+        }
+        let base = path.reduce(answerURL) { url, _ in url.deletingLastPathComponent() }
+        guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
+        components.query = nil
+        components.fragment = nil
+        return components.url.flatMap { normalizeServerURL($0.absoluteString) }
+    }
+
     /// Hosts that can only be reached from the local network, a VPN or this device. The SDK's rule, which the sign-in
     /// screen follows too: a public host is never tried without TLS unless the user typed `http://`.
     static func isLocalOrPrivateHost(_ host: String) -> Bool {
