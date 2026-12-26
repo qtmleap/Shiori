@@ -33,7 +33,7 @@
       "kind": "remoteSourceControl",
       "location": "https://github.com/qtmleap/JellyfinSDK.git",
       "state": {
-        "revision": "73e7e5ad67da591033a0329c6dde50ccd5e6aa41",
+        "revision": "11c2358e662e27764de40864d92142aadd0d7f3e",
         "version": "0.2.1"
       }
     },
