@@ -1,6 +1,15 @@
 {
-  "originHash" : "3713142adc8b68e117d8d9f10de320cfa88e7705ab271198d735b15d8264eb45",
+  "originHash" : "c3211f68809f8a1ae8def207ba157d8db4a8af1bdec7addee9d42c45c75049b4",
   "pins" : [
+    {
+      "identity" : "alamofire",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Alamofire/Alamofire.git",
+      "state" : {
+        "revision" : "bda9ed57d72988a3a2ada33d824583541f86eac6",
+        "version" : "5.12.2"
+      }
+    },
     {
       "identity" : "bettersafariview",
       "kind" : "remoteSourceControl",
@@ -17,6 +26,15 @@
       "state" : {
         "revision" : "31249885da1052872e0ac91a2943f62567c0d96d",
         "version" : "2.2.1"
+      }
+    },
+    {
+      "identity" : "jellyfinsdk",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/qtmleap/JellyfinSDK.git",
+      "state" : {
+        "revision" : "d65c42b632378593d9f05aa0cd845f500e118355",
+        "version" : "0.1.0"
       }
     },
     {
@@ -51,8 +69,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/qtmleap/QuantumLeap.git",
       "state" : {
-        "revision" : "4070b8707b824c3264f2cd1bb672a81aea8318a3",
-        "version" : "1.0.1"
+        "revision" : "f6fb0493b6ddf5db46c3a9c6d5b9db72ea44f344",
+        "version" : "1.0.2"
       }
     },
     {

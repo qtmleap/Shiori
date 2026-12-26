@@ -12,6 +12,8 @@
 		D00000030000000000000001 /* QuantumLeap in Frameworks */ = {isa = PBXBuildFile; productRef = E00000030000000000000001 /* QuantumLeap */; };
 		D00000040000000000000001 /* QuantumLeapUpdates in Frameworks */ = {isa = PBXBuildFile; productRef = E00000040000000000000001 /* QuantumLeapUpdates */; };
 		D00000050000000000000001 /* LicenseList in Frameworks */ = {isa = PBXBuildFile; productRef = E00000050000000000000001 /* LicenseList */; };
+		D00000060000000000000001 /* JellyfinSDK in Frameworks */ = {isa = PBXBuildFile; productRef = E00000060000000000000001 /* JellyfinSDK */; };
+		D00000070000000000000001 /* JellyfinSDKUI in Frameworks */ = {isa = PBXBuildFile; productRef = E00000070000000000000001 /* JellyfinSDKUI */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -64,6 +66,8 @@
 				D00000030000000000000001 /* QuantumLeap in Frameworks */,
 				D00000040000000000000001 /* QuantumLeapUpdates in Frameworks */,
 				D00000050000000000000001 /* LicenseList in Frameworks */,
+				D00000060000000000000001 /* JellyfinSDK in Frameworks */,
+				D00000070000000000000001 /* JellyfinSDKUI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -120,6 +124,8 @@
 				E00000030000000000000001 /* QuantumLeap */,
 				E00000040000000000000001 /* QuantumLeapUpdates */,
 				E00000050000000000000001 /* LicenseList */,
+				E00000060000000000000001 /* JellyfinSDK */,
+				E00000070000000000000001 /* JellyfinSDKUI */,
 			);
 			productName = Shiori;
 			productReference = 300000010000000000000001 /* Shiori.app */;
@@ -182,6 +188,7 @@
 				F00000010000000000000001 /* XCLocalSwiftPackageReference "Packages/ShioriCore" */,
 				F00000020000000000000001 /* XCRemoteSwiftPackageReference "QuantumLeap" */,
 				F00000030000000000000001 /* XCRemoteSwiftPackageReference "LicenseList" */,
+				F00000040000000000000001 /* XCRemoteSwiftPackageReference "JellyfinSDK" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 700000020000000000000001 /* Products */;
@@ -398,7 +405,7 @@
 			repositoryURL = "https://github.com/qtmleap/QuantumLeap.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.0.1;
+				minimumVersion = 1.0.2;
 			};
 		};
 		F00000030000000000000001 /* XCRemoteSwiftPackageReference "LicenseList" */ = {
@@ -407,6 +414,14 @@
 			requirement = {
 				kind = upToNextMajorVersion;
 				minimumVersion = 2.5.0;
+			};
+		};
+		F00000040000000000000001 /* XCRemoteSwiftPackageReference "JellyfinSDK" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/qtmleap/JellyfinSDK.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.1.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -436,6 +451,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = F00000030000000000000001 /* XCRemoteSwiftPackageReference "LicenseList" */;
 			productName = LicenseList;
+		};
+		E00000060000000000000001 /* JellyfinSDK */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F00000040000000000000001 /* XCRemoteSwiftPackageReference "JellyfinSDK" */;
+			productName = JellyfinSDK;
+		};
+		E00000070000000000000001 /* JellyfinSDKUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F00000040000000000000001 /* XCRemoteSwiftPackageReference "JellyfinSDK" */;
+			productName = JellyfinSDKUI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
