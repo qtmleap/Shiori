@@ -31,12 +31,37 @@ public enum EPUBCompressor {
     ///   - quality: Target download quality preset. When `.original`, copies the file untouched.
     ///   - displayProfile: Optional target device pixel profile; falls back to `quality.maxPixelDimension`.
     ///   - onProgress: Optional progress callback reporting `0.0...1.0` as archive entries are written.
+    /// - Throws: `EPUBExtractionLimitError` when an entry, or the whole archive, inflates beyond the parser's limits.
     public static func compress(
         inputURL: URL,
         outputURL: URL,
         quality: DownloadQuality,
         displayProfile: DeviceDisplayProfile? = nil,
         onProgress: (@Sendable (Double) -> Void)? = nil,
+    ) throws -> Result {
+        try compress(
+            inputURL: inputURL,
+            outputURL: outputURL,
+            quality: quality,
+            displayProfile: displayProfile,
+            limits: ExtractionLimits(),
+            onProgress: onProgress,
+        )
+    }
+
+    /// Replaced by tests to avoid building gigabyte-sized archives.
+    struct ExtractionLimits {
+        var entryBytes = EPUBParser.maxEntryBytes
+        var archiveBytes = EPUBParser.maxArchiveTotalBytes
+    }
+
+    static func compress( // swiftlint:disable:this function_parameter_count
+        inputURL: URL,
+        outputURL: URL,
+        quality: DownloadQuality,
+        displayProfile: DeviceDisplayProfile?,
+        limits: ExtractionLimits,
+        onProgress: (@Sendable (Double) -> Void)?,
     ) throws -> Result {
         let fm = FileManager.default
         let originalBytes = Int64((try? inputURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
@@ -81,6 +106,7 @@ public enum EPUBCompressor {
 
         var processedImages = 0
         var reencodedImages = 0
+        var remainingBytes = limits.archiveBytes
 
         for (index, entry) in fileEntries.enumerated() {
             if Task.isCancelled {
@@ -89,11 +115,7 @@ public enum EPUBCompressor {
             }
 
             try autoreleasepool {
-                var rawData = Data()
-                rawData.reserveCapacity(Int(min(entry.uncompressedSize, 16 * 1024 * 1024)))
-                _ = try sourceArchive.extract(entry) { chunk in
-                    rawData.append(chunk)
-                }
+                let rawData = try extract(entry, from: sourceArchive, limits: limits, remainingBytes: &remainingBytes)
 
                 let ext = (entry.path as NSString).pathExtension.lowercased()
                 let isImage = compressibleExtensions.contains(ext)
@@ -145,6 +167,21 @@ public enum EPUBCompressor {
             processedImageCount: processedImages,
             reencodedImageCount: reencodedImages,
         )
+    }
+
+    private static func extract(
+        _ entry: Entry,
+        from archive: Archive,
+        limits: ExtractionLimits,
+        remainingBytes: inout Int,
+    ) throws -> Data {
+        do {
+            let data = try archive.extractBounded(entry, maxBytes: min(limits.entryBytes, remainingBytes))
+            remainingBytes -= data.count
+            return data
+        } catch EPUBExtractionLimitError.entryTooLarge where remainingBytes < limits.entryBytes {
+            throw EPUBExtractionLimitError.archiveTooLarge
+        }
     }
 
     private static func isHEICEncodingSupported() -> Bool {

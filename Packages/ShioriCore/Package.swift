@@ -17,9 +17,10 @@ let package = Package(
         // All dependencies are strictly MIT-licensed
         .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.19"),
         .package(url: "https://github.com/scinfu/SwiftSoup.git", from: "2.7.0"),
-        .package(url: "https://github.com/kishikawakatsumi/KeychainAccess.git", from: "4.2.2"),
         .package(url: "https://github.com/kean/Nuke.git", from: "13.0.0"),
         .package(url: "https://github.com/kean/Get.git", from: "2.2.0"),
+        // Sign-in and Keychain access shared by the qtmleap Jellyfin apps.
+        .package(url: "https://github.com/qtmleap/JellyfinSDK.git", from: "0.2.2"),
     ],
     targets: [
         .target(
@@ -27,14 +28,14 @@ let package = Package(
             dependencies: [
                 .product(name: "ZIPFoundation", package: "ZIPFoundation"),
                 .product(name: "SwiftSoup", package: "SwiftSoup"),
-                .product(name: "KeychainAccess", package: "KeychainAccess"),
                 .product(name: "Nuke", package: "Nuke"),
                 .product(name: "Get", package: "Get"),
+                .product(name: "JellyfinSDK", package: "JellyfinSDK"),
             ],
         ),
         .testTarget(
             name: "ShioriCoreTests",
-            dependencies: ["ShioriCore"],
+            dependencies: ["ShioriCore", .product(name: "JellyfinSDK", package: "JellyfinSDK")],
         ),
     ],
 )

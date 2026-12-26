@@ -2,6 +2,29 @@ import ShioriCore
 import SwiftUI
 import UIKit
 
+/// The chapter line of the HUD, left out when it only repeats the book title.
+enum ReaderHUDSubtitle {
+    static func distinct(chapter: String?, title: String) -> String? {
+        guard let chapter, !normalized(chapter).isEmpty, normalized(chapter) != normalized(title) else { return nil }
+        return chapter
+    }
+
+    /// Case and width folded, without spaces and without trailing publisher or edition brackets. A bracketed bare
+    /// number is a volume, so it stays.
+    private static func normalized(_ value: String) -> String {
+        var text = value.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        while let close = text.last, let open = ["）": "（", ")": "(", "】": "【", "]": "["][String(close)],
+              let start = text.range(of: open, options: .backwards)?.lowerBound, start != text.startIndex
+        {
+            let inner = text[text.index(after: start) ..< text.index(before: text.endIndex)]
+            if Int(inner) != nil { break }
+            text = String(text[..<start]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return text.filter { !$0.isWhitespace }
+    }
+}
+
 struct HUDIconButton: View {
     let systemName: String
     var isActive: Bool = false
@@ -20,6 +43,7 @@ struct HUDIconButton: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(label)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 }
 
@@ -32,6 +56,8 @@ struct ReaderTopBar<PopoverContent: View>: View {
     let darkBackground: Bool
     let isDoublePageActive: Bool
     let spreadShift: Bool
+    /// The loupe magnifies the paged canvas only, so Webtoon mode has no button for it.
+    let showLoupeButton: Bool
     let loupeModeActive: Bool
     let bookmarkColor: Color?
     let hasBookmark: Bool
@@ -42,6 +68,10 @@ struct ReaderTopBar<PopoverContent: View>: View {
     let onToggleLoupe: () -> Void
     let onBookmark: () -> Void
     @ViewBuilder let popoverContent: () -> PopoverContent
+
+    private var distinctChapterSubtitle: String? {
+        ReaderHUDSubtitle.distinct(chapter: chapter, title: title)
+    }
 
     var body: some View {
         switch interactionMode {
@@ -91,12 +121,14 @@ struct ReaderTopBar<PopoverContent: View>: View {
                         popoverContent()
                     }
 
-                    glassCapsuleIcon(
-                        systemName: "magnifyingglass",
-                        isActive: loupeModeActive,
-                        label: "ルーペ",
-                        action: onToggleLoupe,
-                    )
+                    if showLoupeButton {
+                        glassCapsuleIcon(
+                            systemName: "magnifyingglass",
+                            isActive: loupeModeActive,
+                            label: "ルーペ",
+                            action: onToggleLoupe,
+                        )
+                    }
 
                     glassCapsuleIcon(
                         systemName: hasBookmark ? "bookmark.fill" : "bookmark",
@@ -135,12 +167,15 @@ struct ReaderTopBar<PopoverContent: View>: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 17, weight: .medium))
+                .font(.body.weight(.medium))
+                // The capsule has a fixed height; the largest text sizes would spill out of it.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(isActive ? Color.accentColor : (tint ?? .primary))
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(label)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     // MARK: Kindle style — minimal translucent bar with Aa & Bookmark
@@ -153,8 +188,8 @@ struct ReaderTopBar<PopoverContent: View>: View {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                if let chapter {
-                    Text(chapter)
+                if let subtitle = distinctChapterSubtitle {
+                    Text(subtitle)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -207,8 +242,8 @@ struct ReaderTopBar<PopoverContent: View>: View {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                if let chapter {
-                    Text(chapter)
+                if let subtitle = distinctChapterSubtitle {
+                    Text(subtitle)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -227,12 +262,14 @@ struct ReaderTopBar<PopoverContent: View>: View {
                 .help("見開きズレ補正")
             }
 
-            HUDIconButton(
-                systemName: "plus.magnifyingglass",
-                isActive: loupeModeActive,
-                label: "ルーペ",
-                action: onToggleLoupe,
-            )
+            if showLoupeButton {
+                HUDIconButton(
+                    systemName: "plus.magnifyingglass",
+                    isActive: loupeModeActive,
+                    label: "ルーペ",
+                    action: onToggleLoupe,
+                )
+            }
 
             HUDIconButton(
                 systemName: hasBookmark ? "bookmark.fill" : "bookmark",

@@ -1,5 +1,4 @@
 import Foundation
-import SwiftSoup
 
 extension EPUBParser {
     private static let fastImgSrcRegex = NSRegularExpression.literal(
@@ -60,27 +59,5 @@ extension EPUBParser {
             return false
         }
         return width > height * 1.18
-    }
-
-    static func extractImageSources(from doc: Document) -> [String] {
-        var results: [String] = []
-        guard let nodes = try? doc.select("img, image").array() else {
-            return []
-        }
-        for node in nodes {
-            if let attrs = node.getAttributes() {
-                for attr in attrs {
-                    let key = attr.getKey().lowercased()
-                    if key == "src" || key == "href" || key.hasSuffix(":href") {
-                        let val = attr.getValue().trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !val.isEmpty && !val.hasPrefix("data:") {
-                            results.append(val)
-                            break
-                        }
-                    }
-                }
-            }
-        }
-        return results
     }
 }

@@ -36,6 +36,8 @@ public struct ShioriBookmark: Identifiable, Codable, Hashable, Sendable {
     public var bookTitle: String
     public var pageIndex: Int
     public var totalPages: Int
+    /// Position within the text chapter at `pageIndex` (`0 ... 1`); `nil` for image pages and older bookmarks.
+    public var chapterProgress: Double?
     public var chapterTitle: String?
     public var note: String
     public var ribbonColor: BookmarkRibbonColor
@@ -53,12 +55,14 @@ public struct ShioriBookmark: Identifiable, Codable, Hashable, Sendable {
         ribbonColor: BookmarkRibbonColor = .crimson,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
+        chapterProgress: Double? = nil,
     ) {
         self.id = id
         self.bookId = bookId
         self.bookTitle = bookTitle
         self.pageIndex = pageIndex
         self.totalPages = totalPages
+        self.chapterProgress = chapterProgress
         self.chapterTitle = chapterTitle
         self.note = note
         self.ribbonColor = ribbonColor
@@ -67,6 +71,9 @@ public struct ShioriBookmark: Identifiable, Codable, Hashable, Sendable {
     }
 
     public var pageLabel: String {
+        if let chapterProgress, chapterProgress.isFinite {
+            return "P.\(pageIndex + 1) (\(Int((min(max(chapterProgress, 0), 1) * 100).rounded()))%)"
+        }
         if totalPages > 0 {
             return "P.\(pageIndex + 1) / \(totalPages)"
         }

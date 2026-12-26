@@ -47,7 +47,7 @@ struct BookmarkPageThumbView: View {
                 bookId: cover.bookId,
                 imageTag: cover.imageTag,
                 localFileURL: coverSources?.localFileURL(for: cover),
-                remoteURL: coverSources?.remoteURL(for: cover),
+                remoteRequest: coverSources?.remoteRequest(for: cover),
             )
             guard !Task.isCancelled, let coverImage else { return }
             image = coverImage

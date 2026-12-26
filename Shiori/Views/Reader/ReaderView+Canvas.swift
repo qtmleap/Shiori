@@ -16,6 +16,8 @@ extension ReaderView {
                     marginCropEnabled: config.marginCropEnabled,
                     colorAdjustment: config.colorAdjustment,
                     darkBackground: config.backgroundBrightnessDark,
+                    textStyle: config.textStyle,
+                    textProgressStore: textProgressStore,
                     onToggleHUD: {
                         guard !showingSettingsSheet else { return }
                         withAnimation(.easeInOut(duration: 0.2)) { showHUD.toggle() }
@@ -23,6 +25,12 @@ extension ReaderView {
                     onUserScroll: {
                         hideHUDIfVisible()
                     },
+                    onTextProgressChanged: { noteUserProgress() },
+                    onMaxVisiblePageChanged: { page in
+                        maxVisiblePage = max(maxVisiblePage, page)
+                        noteUserProgress()
+                    },
+                    jumpRequest: jumpRequest,
                 )
             } else {
                 // Pure UIKit page container for curl / slide / fade: bitmaps are drawn straight by image views
@@ -41,6 +49,13 @@ extension ReaderView {
                     colorAdjustment: config.colorAdjustment,
                     tapZonesEnabled: config.tapZonesEnabled,
                     interactionMode: config.interactionMode,
+                    textStyle: config.textStyle,
+                    textProgressStore: textProgressStore,
+                    viewportSize: containerSize,
+                    onTextPageTurned: {
+                        hideHUDIfVisible()
+                        noteUserProgress()
+                    },
                     onTapAction: { action in handleTap(action: action) },
                     onLongPressChanged: { point, size, image in
                         loupe.update(point: point, size: size, image: image)
@@ -50,13 +65,13 @@ extension ReaderView {
                     },
                     onSlotChanged: { _ in
                         hideHUDIfVisible()
+                        noteUserProgress()
                     },
-                    onSwipeDownDismiss: {
-                        flushProgressSave()
-                        dismiss()
-                    },
+                    onSwipeDownDismiss: { closeReader() },
                     onControllerReady: { controller in
                         controllerBox.controller = controller
+                        // The chapter's page count arrives later, or a rebuilt container already knows it.
+                        controller.onTextLayoutReady = { refreshDisplayedChapterProgress() }
                     },
                 )
                 // Recreate UIPageViewController only when transition style or single/double-page mode changes
@@ -65,7 +80,7 @@ extension ReaderView {
                 .ignoresSafeArea()
             }
 
-            if loupeModeActive {
+            if loupeModeActive, isLoupeAvailable {
                 GeometryReader { canvas in
                     Color.clear
                         .contentShape(Rectangle())
@@ -88,7 +103,8 @@ extension ReaderView {
     func quietReadingFooter(document doc: EPUBDocument) -> some View {
         let darkBackground = settings.backgroundBrightnessDark
         let label = currentSlot?.label(totalPages: doc.pageCount) ?? "\(currentPage + 1) / \(doc.pageCount)"
-        let percent = doc.pageCount > 0 ? Int((Double(currentPage + 1) / Double(doc.pageCount) * 100).rounded()) : 0
+        let progressRatio = displayedProgressRatio(document: doc)
+        let percent = ReadingProgressMath.displayPercent(progress: progressRatio, isCompleted: progressRatio >= 1)
         let fg: Color = darkBackground ? .white.opacity(0.65) : .secondary
 
         switch settings.interactionMode {
@@ -106,13 +122,12 @@ extension ReaderView {
                     .padding(.horizontal, 18)
 
                     GeometryReader { barGeo in
-                        let ratio = doc.pageCount > 1 ? CGFloat(currentPage + 1) / CGFloat(doc.pageCount) : 1
                         ZStack(alignment: direction == .rtl ? .trailing : .leading) {
                             Capsule()
                                 .fill(fg.opacity(0.22))
                             Capsule()
                                 .fill(fg.opacity(0.72))
-                                .frame(width: max(4, barGeo.size.width * ratio))
+                                .frame(width: max(4, barGeo.size.width * progressRatio))
                         }
                     }
                     .frame(height: 2)

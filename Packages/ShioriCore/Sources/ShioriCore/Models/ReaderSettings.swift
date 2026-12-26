@@ -19,6 +19,8 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
     public var stackSeriesOnShelf: Bool
     public var backgroundBrightnessDark: Bool
     public var downloadQuality: DownloadQuality
+    /// Typography for text-only EPUBs (writing direction, font, size).
+    public var textStyle: TextReadingStyle
 
     public init(
         interactionMode: ReaderInteractionMode = .iBunkoS,
@@ -34,11 +36,12 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
         keepScreenAwake: Bool = true,
         showPageNumberOverlay: Bool = true,
         colorAdjustment: ColorAdjustment = .init(),
-        shelfAppearance: ShelfAppearance = .maple,
+        shelfAppearance: ShelfAppearance = .system,
         shelfLayout: ShelfLayout = .shelf,
         stackSeriesOnShelf: Bool = true,
         backgroundBrightnessDark: Bool = true,
         downloadQuality: DownloadQuality = .original,
+        textStyle: TextReadingStyle = .init(),
     ) {
         self.interactionMode = interactionMode
         self.readingDirection = readingDirection
@@ -58,6 +61,7 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
         self.stackSeriesOnShelf = stackSeriesOnShelf
         self.backgroundBrightnessDark = backgroundBrightnessDark
         self.downloadQuality = downloadQuality
+        self.textStyle = textStyle
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -65,52 +69,38 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
         case singleCoverPage, spreadShift, marginCropEnabled, loupeMagnification
         case tapZonesEnabled, keepScreenAwake, showPageNumberOverlay, colorAdjustment
         case shelfAppearance, shelfLayout, shelfTheme
-        case stackSeriesOnShelf, backgroundBrightnessDark, downloadQuality
+        case stackSeriesOnShelf, backgroundBrightnessDark, downloadQuality, textStyle
     }
 
+    /// Every field is decoded on its own: an unknown enum value (written by a newer version) or a wrong type falls back
+    /// to that field's default and leaves the other settings alone.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        interactionMode = try container.decodeIfPresent(ReaderInteractionMode.self, forKey: .interactionMode) ?? .iBunkoS
-        readingDirection = try container.decodeIfPresent(ReadingDirection.self, forKey: .readingDirection) ?? .rtl
-        layoutMode = try container.decodeIfPresent(ReaderLayoutMode.self, forKey: .layoutMode) ?? .paged
-        transitionStyle = try container.decodeIfPresent(PageTransitionStyle.self, forKey: .transitionStyle) ?? .curl
-        spreadMode = try container.decodeIfPresent(SpreadMode.self, forKey: .spreadMode) ?? .auto
-        singleCoverPage = try container.decodeIfPresent(Bool.self, forKey: .singleCoverPage) ?? true
-        spreadShift = try container.decodeIfPresent(Bool.self, forKey: .spreadShift) ?? false
-        marginCropEnabled = try container.decodeIfPresent(Bool.self, forKey: .marginCropEnabled) ?? false
-        loupeMagnification = try container.decodeIfPresent(Double.self, forKey: .loupeMagnification) ?? 2.4
-        tapZonesEnabled = try container.decodeIfPresent(Bool.self, forKey: .tapZonesEnabled) ?? true
-        keepScreenAwake = try container.decodeIfPresent(Bool.self, forKey: .keepScreenAwake) ?? true
-        showPageNumberOverlay = try container.decodeIfPresent(Bool.self, forKey: .showPageNumberOverlay) ?? true
-        colorAdjustment = try container.decodeIfPresent(ColorAdjustment.self, forKey: .colorAdjustment) ?? .init()
-        stackSeriesOnShelf = try container.decodeIfPresent(Bool.self, forKey: .stackSeriesOnShelf) ?? true
-        backgroundBrightnessDark = try container.decodeIfPresent(Bool.self, forKey: .backgroundBrightnessDark) ?? true
-        downloadQuality = try container.decodeIfPresent(DownloadQuality.self, forKey: .downloadQuality) ?? .original
-
-        if let app = try container.decodeIfPresent(ShelfAppearance.self, forKey: .shelfAppearance),
-           let lay = try container.decodeIfPresent(ShelfLayout.self, forKey: .shelfLayout)
-        {
-            shelfAppearance = app
-            shelfLayout = lay
-        } else if let legacy = try container.decodeIfPresent(ShelfTheme.self, forKey: .shelfTheme) {
-            switch legacy {
-                case .walnutWood:
-                    shelfAppearance = .walnut
-                    shelfLayout = .shelf
-                case .mapleWood:
-                    shelfAppearance = .maple
-                    shelfLayout = .shelf
-                case .modernGrid:
-                    shelfAppearance = .system
-                    shelfLayout = .grid
-                case .compactList:
-                    shelfAppearance = .system
-                    shelfLayout = .list
-            }
-        } else {
-            shelfAppearance = .maple
-            shelfLayout = .shelf
+        func decode<Value: Decodable>(_ key: CodingKeys) -> Value? {
+            try? container.decodeIfPresent(Value.self, forKey: key)
         }
+        let legacy: ShelfTheme? = decode(.shelfTheme)
+        let defaults = ReaderSettings()
+
+        interactionMode = decode(.interactionMode) ?? defaults.interactionMode
+        readingDirection = decode(.readingDirection) ?? defaults.readingDirection
+        layoutMode = decode(.layoutMode) ?? defaults.layoutMode
+        transitionStyle = decode(.transitionStyle) ?? defaults.transitionStyle
+        spreadMode = decode(.spreadMode) ?? defaults.spreadMode
+        singleCoverPage = decode(.singleCoverPage) ?? defaults.singleCoverPage
+        spreadShift = decode(.spreadShift) ?? defaults.spreadShift
+        marginCropEnabled = decode(.marginCropEnabled) ?? defaults.marginCropEnabled
+        loupeMagnification = decode(.loupeMagnification) ?? defaults.loupeMagnification
+        tapZonesEnabled = decode(.tapZonesEnabled) ?? defaults.tapZonesEnabled
+        keepScreenAwake = decode(.keepScreenAwake) ?? defaults.keepScreenAwake
+        showPageNumberOverlay = decode(.showPageNumberOverlay) ?? defaults.showPageNumberOverlay
+        colorAdjustment = decode(.colorAdjustment) ?? defaults.colorAdjustment
+        shelfAppearance = decode(.shelfAppearance) ?? legacy?.migrated.appearance ?? defaults.shelfAppearance
+        shelfLayout = decode(.shelfLayout) ?? legacy?.migrated.layout ?? defaults.shelfLayout
+        stackSeriesOnShelf = decode(.stackSeriesOnShelf) ?? defaults.stackSeriesOnShelf
+        backgroundBrightnessDark = decode(.backgroundBrightnessDark) ?? defaults.backgroundBrightnessDark
+        downloadQuality = decode(.downloadQuality) ?? defaults.downloadQuality
+        textStyle = decode(.textStyle) ?? defaults.textStyle
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -133,5 +123,18 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
         try container.encode(stackSeriesOnShelf, forKey: .stackSeriesOnShelf)
         try container.encode(backgroundBrightnessDark, forKey: .backgroundBrightnessDark)
         try container.encode(downloadQuality, forKey: .downloadQuality)
+        try container.encode(textStyle, forKey: .textStyle)
+    }
+}
+
+extension ShelfTheme {
+    /// The two settings that replaced the combined theme.
+    fileprivate var migrated: (appearance: ShelfAppearance, layout: ShelfLayout) {
+        switch self {
+            case .walnutWood: (.walnut, .shelf)
+            case .mapleWood: (.maple, .shelf)
+            case .modernGrid: (.system, .grid)
+            case .compactList: (.system, .list)
+        }
     }
 }

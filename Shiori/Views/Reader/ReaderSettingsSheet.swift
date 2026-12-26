@@ -194,7 +194,16 @@ struct ReaderSettingsSheet: View {
                     .shioriCardRow(appearance)
                 }
 
-                // 2. Detailed Layout & Transitions (visible on .large expansion)
+                // 2. Text EPUB typography (writing direction / typeface / size)
+                Section {
+                    TextReadingStyleControls(style: $draft.textStyle, appearance: appearance)
+                } header: {
+                    Text("テキストEPUB")
+                } footer: {
+                    Text("小説などのテキスト主体のEPUBに適用されます。")
+                }
+
+                // 3. Detailed Layout & Transitions (visible on .large expansion)
                 Section("ページ送り詳細") {
                     Picker("表示モード", selection: $draft.layoutMode) {
                         ForEach(ReaderLayoutMode.allCases) { mode in
@@ -238,7 +247,7 @@ struct ReaderSettingsSheet: View {
                         .shioriCardRow(appearance)
                 }
 
-                // 3. Fine Color Adjustments
+                // 4. Fine Color Adjustments
                 Section("画質・色調微調整") {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {

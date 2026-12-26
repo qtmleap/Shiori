@@ -6,7 +6,7 @@ extension BookshelfView {
 
     var categorizedSwipeShelvesView: some View {
         let shelves = queryCache.categorized {
-            let groups = libraryStore.groupBooks(filteredBooks(), by: selectedGrouping)
+            let groups = libraryStore.groupBooks(filteredBooks(), by: selectedGrouping, sortOrder: sortOrder)
             let isAuthor = selectedGrouping == .author
             return groups.map { group in
                 CategorizedShelf(
@@ -39,10 +39,10 @@ extension BookshelfView {
                             Spacer()
                             Text("\(group.books.count)冊")
                                 .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(palette.secondaryText)
                             Image(systemName: "chevron.right")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(palette.tertiaryText)
                         }
                         .padding(.horizontal, 16)
                     }

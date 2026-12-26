@@ -2,7 +2,10 @@ import ShioriCore
 import SwiftUI
 import UIKit
 
-/// UIPageViewController-backed manga page container (page-curl or slide) with RTL/LTR support.
+/// UIPageViewController-backed manga page container (page-curl, slide or fade) with RTL/LTR support.
+///
+/// UIKit has no fading page style: `.fade` uses the scrolling one, so swipes track the finger as with `.slide`, and
+/// cross-dissolves every page change that is not a swipe (taps, contents, slider).
 ///
 /// Every slot is a pure-UIKit `ReaderSlotViewController` (zoomable scroll view, 1-2 image views, GPU colour
 /// overlays, zero-copy margin crop). Slot controllers are kept in a small LRU cache and reused across page turns.
@@ -26,6 +29,14 @@ struct PageCurlContainer: UIViewControllerRepresentable {
     let colorAdjustment: ColorAdjustment
     let tapZonesEnabled: Bool
     let interactionMode: ReaderInteractionMode
+    /// Typography for text-only chapters (vertical / font / size), applied live to text slots.
+    var textStyle: TextReadingStyle = .init()
+    /// In-chapter reading positions, shared across slot rebuilds and container re-creation.
+    var textProgressStore: TextProgressStore?
+    /// Expected page area, used to paginate text until the container has been laid out in its window.
+    var viewportSize: CGSize = UIScreen.main.bounds.size
+    /// A page turn stayed inside the current text chapter (slot changes report `onSlotChanged` instead).
+    var onTextPageTurned: (() -> Void)?
     /// Left / centre / right (and Kindle-style) tap zones resolved to a reader action.
     let onTapAction: (ReaderTapAction) -> Void
     /// Long-press loupe: `(touchPointInSlotView, slotViewSize, snapshotOfCurrentSlot)`. Fired on begin and each move.
@@ -74,22 +85,20 @@ struct PageCurlContainer: UIViewControllerRepresentable {
 
         coordinator.pageViewController = pvc
         coordinator.installDismissGesture(on: pvc)
-        coordinator.displayedSlotIndex = min(max(currentSlotIndex, 0), max(0, slots.count - 1))
+        coordinator.viewportSize = viewportSize
+        coordinator.updateTextLayoutKey()
         coordinator.lastSlotsRevision = slotsRevision
         coordinator.lastSlotCount = slots.count
         coordinator.lastDirection = direction
         coordinator.lastDocumentID = ObjectIdentifier(document)
         coordinator.lastConfiguration = coordinator.makeConfiguration()
 
-        if let initial = coordinator.viewController(forSlotIndex: coordinator.displayedSlotIndex) {
-            pvc.setViewControllers([initial], direction: .forward, animated: false)
-            coordinator.warmNeighbours(of: coordinator.displayedSlotIndex)
-        }
+        coordinator.openFirstPage()
+        pvc.onViewportChange = { [weak coordinator] in coordinator?.viewportDidChange() }
         onControllerReady?(PageCurlController(coordinator: coordinator))
         return pvc
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     func updateUIViewController(_ pvc: UIPageViewController, context: Context) {
         let coord = context.coordinator
         coord.parent = self
@@ -117,71 +126,27 @@ struct PageCurlContainer: UIViewControllerRepresentable {
             coord.lastDocumentID = ObjectIdentifier(document)
         }
 
-        // 2. In-place configuration change (sliders, crop toggle, theme, tap zones): no rebuild.
+        // 2. In-place configuration change (sliders, crop toggle, theme, tap zones, text style): no rebuild.
         let configuration = coord.makeConfiguration()
         if !structuralChange, coord.lastConfiguration != configuration {
             coord.applyConfigurationToLiveControllers(configuration)
         }
         coord.lastConfiguration = configuration
 
-        // 3. Page navigation.
-        let clampedTarget = min(max(currentSlotIndex, 0), max(0, slots.count - 1))
-        let indexChanged = coord.displayedSlotIndex != clampedTarget
-        guard structuralChange || indexChanged else { return }
-
-        let oldIndex = coord.displayedSlotIndex
-        coord.displayedSlotIndex = clampedTarget
-        guard slots.indices.contains(clampedTarget) else { return }
-
-        let animated = indexChanged && !structuralChange && abs(clampedTarget - oldIndex) == 1
-        let navDirection: UIPageViewController.NavigationDirection = if direction == .rtl {
-            // In RTL, advancing (clampedTarget > oldIndex) turns from left to right (.reverse in UIKit LTR coordinates).
-            (clampedTarget > oldIndex) ? .reverse : .forward
+        // 3. Navigation. Page turns move the coordinator first, so an index that differs here is an external jump.
+        // Nothing to move while the first page still waits for the viewport.
+        guard !coord.awaitsViewport else { return }
+        let target = min(max(currentSlotIndex, 0), max(0, slots.count - 1))
+        if structuralChange {
+            coord.updateTextLayoutKey()
+            coord.reload(atSlot: target)
+            coord.refreshDisplayedEndState()
         } else {
-            (clampedTarget >= oldIndex) ? .forward : .reverse
-        }
-
-        let applyTarget: () -> Void = { [weak pvc, weak coord] in
-            guard let pvc, let coord else { return }
-            let targetIndex = min(max(coord.displayedSlotIndex, 0), max(0, coord.parent.slots.count - 1))
-            guard let refreshed = coord.viewController(forSlotIndex: targetIndex) else { return }
-            pvc.setViewControllers([refreshed], direction: navDirection, animated: animated) { _ in
-                coord.warmNeighbours(of: targetIndex)
-            }
-            if structuralChange {
-                // UIPageViewController (.pageCurl) can silently ignore setViewControllers called during a
-                // SwiftUI rotation layout pass even when transitionCoordinator is nil; verify on the next turn.
-                DispatchQueue.main.async { [weak pvc, weak coord] in
-                    guard let pvc, let coord else { return }
-                    let currentIndex = min(max(coord.displayedSlotIndex, 0), max(0, coord.parent.slots.count - 1))
-                    guard let expected = coord.viewController(forSlotIndex: currentIndex),
-                          pvc.viewControllers?.first !== expected else { return }
-                    pvc.setViewControllers([expected], direction: .forward, animated: false) { _ in
-                        coord.warmNeighbours(of: currentIndex)
-                    }
-                }
+            coord.reflowTextIfNeeded()
+            if coord.displayedSlotIndex != target, slots.indices.contains(target) {
+                coord.jump(toSlot: target)
             }
         }
-
-        if let transitionCoordinator = activeTransitionCoordinator(from: pvc) {
-            // UIKit can silently drop setViewControllers during an active rotation transition; re-apply afterwards.
-            transitionCoordinator.animate(alongsideTransition: nil) { _ in
-                applyTarget()
-            }
-        } else {
-            applyTarget()
-        }
-    }
-
-    private func activeTransitionCoordinator(from vc: UIViewController) -> UIViewControllerTransitionCoordinator? {
-        var cursor: UIViewController? = vc
-        while let current = cursor {
-            if let coordinator = current.transitionCoordinator {
-                return coordinator
-            }
-            cursor = current.parent
-        }
-        return vc.view.window?.rootViewController?.transitionCoordinator
     }
 
     static func dismantleUIViewController(_ pvc: UIPageViewController, coordinator: Coordinator) {

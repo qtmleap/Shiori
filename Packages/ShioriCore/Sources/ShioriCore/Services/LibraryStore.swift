@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftData
 import UIKit
 
 /// Integration coordinator for the library. Owns and wires the focused observable sub-stores:
@@ -26,7 +27,8 @@ public final class LibraryStore {
     public let downloadManager: DownloadManager
     public let jellyfinClient: JellyfinClient
     /// Synchronous main-context SwiftData access (small reads / tests). App writes go through the background writer.
-    public let dataStore: ShioriSwiftDataStore?
+    /// `nil` while the database cannot be opened; replaced when it is reopened or reset.
+    @ObservationIgnored public internal(set) var dataStore: ShioriSwiftDataStore?
 
     /// Batch local EPUB optimization progress (observed by Settings -> Storage & OptimizationProgressSheet).
     public internal(set) var isOptimizingDownloads = false
@@ -36,27 +38,141 @@ public final class LibraryStore {
     public internal(set) var activeOptimizationQuality: DownloadQuality?
     public internal(set) var optimizationTotalOriginalBytes: Int64 = 0
     public internal(set) var optimizationTotalSavedBytes: Int64 = 0
+    /// Result of the most recent Jellyfin sync attempt (`nil` until one finishes).
+    public internal(set) var lastJellyfinSyncOutcome: JellyfinSyncOutcome?
 
-    @ObservationIgnored let writer: ShioriPersistenceWriter?
+    /// Jellyfin rows hidden by a verified full reconciliation because the server no longer lists them. They stay
+    /// persisted (with `remoteMissingSince`) and out of `catalog`; bookmarks / history keep referencing them by ID.
+    @ObservationIgnored public internal(set) var hiddenRemoteBooks: [String: MangaItem] = [:]
+
+    // MARK: Accounts (see `LibraryStore+AccountIsolation.swift`)
+
+    /// Remote rows of other accounts: stored untouched, never shown, reconciled or sent.
+    @ObservationIgnored var inactiveAccountRemoteBooks: [String: MangaItem] = [:]
+    /// Remote rows that do not say whose they are. Treated like other accounts' rows until their owner is known.
+    @ObservationIgnored var ambiguousLegacyRemoteBooks: [String: MangaItem] = [:]
+    /// Incremented synchronously whenever the library switches to another session or is erased; an open reader must
+    /// then check that its book is still active.
+    public internal(set) var activeSessionRevision = 0
+    /// The session the library was last split for.
+    @ObservationIgnored var boundSessionEpoch: Int64
+    @ObservationIgnored var boundScope: JellyfinLibraryScope?
+    /// `nil` until the first sign-in or sign-out.
+    @ObservationIgnored var offlineScopePolicy: OfflineScopePolicy? {
+        didSet { store(offlineScopePolicy, forKey: Self.offlineRetainedScopeKey) }
+    }
+
+    /// The account that unstamped rows of a server belong to, by normalized server URL.
+    @ObservationIgnored var legacyVerifiedOwners: [String: JellyfinLibraryScope] {
+        didSet { store(legacyVerifiedOwners, forKey: Self.legacyVerifiedOwnersKey) }
+    }
+
+    /// The account whose data could not be erased completely, so that trying again works although it is signed out.
+    @ObservationIgnored var unfinishedErasureScope: JellyfinLibraryScope?
+
+    // MARK: Persistence (see `LibraryStore+Recovery.swift`)
+
+    /// `true` when the launch load could not read the persistent store (or it could not be opened). The library is
+    /// then shown empty, persistence is read-only and Jellyfin reconciliation refuses to run, so nothing overwrites
+    /// the unread data.
+    public internal(set) var persistenceLoadFailed = false
+    public internal(set) var persistenceLoadErrorMessage: String?
+    public internal(set) var persistenceFailureKind: PersistenceFailureKind?
+    /// Why the latest changes could not be saved; `nil` once they are. They stay queued, see
+    /// `retryPendingPersistenceWrites()`.
+    public internal(set) var persistenceWriteError: String?
+
+    @ObservationIgnored var writer: ShioriPersistenceWriter?
+    @ObservationIgnored let storeSpec: PersistenceStoreSpec
+    @ObservationIgnored private(set) var storeOpenError: (any Error)?
+    /// Held while the database is reopened, reset or erased.
+    @ObservationIgnored var isRecoveringPersistence = false
+    @ObservationIgnored var isErasingLibrary = false
+    /// Work that started before an erasure must not add anything after it.
+    @ObservationIgnored var erasureGeneration = 0
+    /// Imports that are still copying or reading their file.
+    @ObservationIgnored var runningImports: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored var corruptedStoreBackupsDirectory = LibraryStore.defaultCorruptedStoreBackupsDirectory
+    /// Test seam: make moving a database file into the backup fail.
+    @ObservationIgnored var moveStoreFile: ((URL, URL) throws -> Void)?
+    @ObservationIgnored var sharedCaches: LibrarySharedCaches
+
+    /// Called after a downloaded book was added to the library, or when a download failed. Cancellation is silent.
+    @ObservationIgnored public var onDownloadEvent: (@MainActor (BookDownloadEvent) -> Void)?
+
     @ObservationIgnored let defaults: UserDefaults?
     @ObservationIgnored let legacyStateURL: URL?
-    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var loadTask: Task<Void, Never>?
     @ObservationIgnored var optimizationTask: Task<BatchOptimizationSummary, Never>?
+    /// Marks the downloads of earlier versions after a load (see `DownloadManager.excludeDownloadsFromBackup(of:)`).
+    @ObservationIgnored var backupExclusionTask: Task<Void, Never>?
     /// Last book whose progress changed; a *different* book becoming active re-sorts derived groupings once.
     @ObservationIgnored var lastActiveBookId: String?
     @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
 
+    // MARK: Remote outbox (see `LibraryStore+RemoteOutbox.swift`)
+
+    /// Local favorite / progress edits the Jellyfin server has not confirmed yet.
+    @ObservationIgnored var pendingRemoteMutations: [PendingRemoteMutationKey: PendingRemoteMutation] = [:]
+    /// Highest generation ever used per key; outlives the mutation so a late ack never matches a newer edit.
+    @ObservationIgnored var pendingMutationHighWater: [PendingRemoteMutationKey: Int64] = [:]
+    /// Writer sequence that must be committed before the mutation may be sent.
+    @ObservationIgnored var pendingPersistenceSeq: [PendingRemoteMutationKey: Int64] = [:]
+    /// Mutations that may be older than the server's state (restored from disk, or a failed send).
+    @ObservationIgnored var requiresRecencyCheckKeys: Set<PendingRemoteMutationKey> = []
+    /// Mutations the server refused for good, by key. Not sent again until a newer edit replaces them or the app is
+    /// relaunched; they stay in the persisted outbox.
+    @ObservationIgnored var rejectedMutations: [PendingRemoteMutationKey: RejectedRemoteMutation] = [:]
+    @ObservationIgnored var mutationSequence: Int64 = 0
+    /// `mutationSequence` at the last edit, ack or drop per key (see `ReconciliationFence`).
+    @ObservationIgnored var lastTouchedSequence: [PendingRemoteMutationKey: Int64] = [:]
+    /// `false` until the persisted outbox was merged; nothing is sent or reconciled before that.
+    @ObservationIgnored var hasHydratedOutbox = false
+    @ObservationIgnored var progressPushDelayTasks: [PendingRemoteMutationKey: Task<Void, Never>] = [:]
+    @ObservationIgnored var lastProgressPushAt: [PendingRemoteMutationKey: Date] = [:]
+    @ObservationIgnored var activeOutboxFlush: ActiveOutboxFlush?
+    @ObservationIgnored var outboxBackoffTask: Task<Void, Never>?
+    @ObservationIgnored var outboxBackoffAttempt = 0
+
+    /// Finished downloads whose book is being updated right now, by attempt.
+    @ObservationIgnored var finalizingDownloads: Set<UUID> = []
+    /// Test seam: suspends a load after the stored library was read and prepared, before any of it is published.
+    @ObservationIgnored var didPrepareLoadedState: @MainActor () async -> Void = {}
+    /// Test seam: gate or replace the metadata extraction after a download.
+    @ObservationIgnored var readDownloadedBookInfo: @Sendable (URL) -> DownloadedBookInfo? = {
+        DownloadedBookInfo.read(from: $0)
+    }
+
+    /// Test seam (H3): gate or replace the compression step of download optimization. It only writes `output`;
+    /// the guarded file replacement stays in `LibraryStore`.
+    @ObservationIgnored var compressDownloadedBook: DownloadedBookCompressor = LibraryStore.compressWithEPUBCompressor
+
+    /// Test seam: replace the check an optimized copy has to pass before it takes the place of the download.
+    @ObservationIgnored var validateOptimizedBook: @Sendable (URL) throws -> ValidatedBookMetadata = {
+        try DownloadValidator.validateBookFile(at: $0)
+    }
+
     static let sanitizedVersionKey = "shiori.catalogSanitizedVersion"
+    /// Set once the legacy JSON library is known to be in SwiftData, so emptying the library never re-imports it.
+    static let legacyMigratedKey = "shiori.legacyStateMigrated"
 
     /// - Parameters:
     ///   - inMemoryStore: `true` for tests/previews: in-memory SwiftData, no `UserDefaults`, no legacy JSON,
     ///     no launch load (the store starts empty and `isLoaded == true` immediately).
-    ///   - defaults: Settings backing store (ignored when `inMemoryStore` is `true`).
+    ///   - container: Existing store to open (restart tests). Always runs the launch load, also with `inMemoryStore`.
+    ///   - defaults: Settings and migration-marker backing store (ignored when `inMemoryStore` is `true`).
+    ///   - legacyStateURL: Legacy JSON library to migrate once. `nil` = `Documents/shiori_library_state.json`
+    ///     (none when `inMemoryStore` is `true`).
+    ///   - storeSpec: Database location when no `container` is given. Defaults to the app's store, or an in-memory one
+    ///     when `inMemoryStore` is `true`.
     public init(
         jellyfinClient: JellyfinClient,
         downloadManager: DownloadManager,
         inMemoryStore: Bool = false,
+        container: ModelContainer? = nil,
         defaults: UserDefaults? = .standard,
+        legacyStateURL: URL? = nil,
+        storeSpec: PersistenceStoreSpec? = nil,
     ) {
         self.jellyfinClient = jellyfinClient
         self.downloadManager = downloadManager
@@ -67,26 +183,62 @@ public final class LibraryStore {
         readingState = ReadingStateStore()
         readingState.catalog = catalog
 
-        let container = try? ShioriPersistenceSchema.makeContainer(inMemory: inMemoryStore)
-        dataStore = container.map { ShioriSwiftDataStore(container: $0) }
-        writer = container.map { ShioriPersistenceWriter(container: $0) }
+        boundSessionEpoch = jellyfinClient.sessionEpoch
+        boundScope = jellyfinClient.session.map(JellyfinLibraryScope.init(session:))
+        offlineScopePolicy = Self.storedValue(forKey: Self.offlineRetainedScopeKey, in: resolvedDefaults)
+        legacyVerifiedOwners = Self.storedValue(forKey: Self.legacyVerifiedOwnersKey, in: resolvedDefaults) ?? [:]
+        sharedCaches = inMemoryStore ? .inert : .live
 
-        if inMemoryStore {
-            legacyStateURL = nil
-            catalog.isLoaded = true
+        let spec = container.map(PersistenceStoreSpec.init(container:)) ?? storeSpec ?? (inMemoryStore ? .inMemory : .appDefault)
+        self.storeSpec = spec
+        do {
+            let resolvedContainer = try container ?? ShioriPersistenceSchema.makeContainer(spec: spec)
+            dataStore = ShioriSwiftDataStore(container: resolvedContainer)
+            writer = ShioriPersistenceWriter(container: resolvedContainer)
+        } catch {
+            storeOpenError = error
+        }
+
+        if inMemoryStore || legacyStateURL != nil {
+            self.legacyStateURL = legacyStateURL
         } else {
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            legacyStateURL = docs?.appendingPathComponent("shiori_library_state.json")
+            self.legacyStateURL = docs?.appendingPathComponent("shiori_library_state.json")
+        }
+        observeWriteOutcomes()
+        observeDownloads()
+        jellyfinClient.addSessionChangeObserver { [weak self] in self?.rebindToCurrentSession() }
+        if inMemoryStore, container == nil, storeSpec == nil {
+            catalog.isLoaded = true
+            hasHydratedOutbox = true
+        } else {
             loadTask = Task { [weak self] in
                 await self?.loadPersistedState()
             }
-            observeAppLifecycle()
         }
+        if !inMemoryStore { observeAppLifecycle() }
     }
 
     deinit {
+        loadTask?.cancel()
+        optimizationTask?.cancel()
+        outboxBackoffTask?.cancel()
+        for task in progressPushDelayTasks.values { task.cancel() }
         for observer in lifecycleObservers {
             NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    private static func storedValue<Value: Decodable>(forKey key: String, in defaults: UserDefaults?) -> Value? {
+        defaults?.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
+    }
+
+    private func store(_ value: (some Encodable)?, forKey key: String) {
+        guard let defaults else { return }
+        if let value, let data = try? JSONEncoder().encode(value) {
+            defaults.set(data, forKey: key)
+        } else {
+            defaults.removeObject(forKey: key)
         }
     }
 
@@ -128,75 +280,7 @@ public final class LibraryStore {
         }
     }
 
-    // MARK: - Facade (back-compat forwarding)
-
-    /// All books (live). Setting replaces the whole catalog and rebuilds derived caches **synchronously**
-    /// (intended for tests / bulk replacement; it does not persist — call `saveState()` if needed).
-    public var books: [MangaItem] {
-        get { catalog.books }
-        set {
-            catalog.replaceAll(newValue, rebuildSynchronously: true)
-            readingState.load(books: newValue, bookmarks: readingState.bookmarks, history: readingState.history)
-        }
-    }
-
-    public var bookmarks: [ShioriBookmark] { readingState.bookmarks }
-    public var history: [ReadingHistoryEntry] { readingState.history }
-    public var shelves: [CustomShelf] { catalog.shelves }
-
-    public var settings: ReaderSettings {
-        get { settingsStore.settings }
-        set { settingsStore.settings = newValue }
-    }
-
-    public var isSyncingJellyfin: Bool { catalog.isSyncingJellyfin }
-    public var lastSyncMessage: String? { catalog.lastSyncMessage }
-    public var lastSyncFailed: Bool { catalog.lastSyncFailed }
-    /// `false` until persisted books have been loaded at launch (avoid treating an empty list as "no library").
-    public var isLoaded: Bool { catalog.isLoaded }
-
-    public var allSeriesGroups: [MangaSeriesGroup] { catalog.allSeriesGroups }
-    public var allAuthorGroups: [MangaSeriesGroup] { catalog.allAuthorGroups }
-    public var discoverAuthorGroups: [MangaSeriesGroup] { catalog.discoverAuthorGroups }
-    public var discoverTitleGroups: [MangaSeriesGroup] { catalog.discoverTitleGroups }
-    public var seriesIndex: [String: [String]] { catalog.seriesIndex }
-    public var authorIndex: [String: [String]] { catalog.authorIndex }
-    public var bookmarksByBookId: [String: [ShioriBookmark]] { readingState.bookmarksByBookId }
-    public var booksById: [String: MangaItem] { catalog.booksById }
-
-    public func recentlyAddedSeries(limit: Int = 12) -> [MangaSeriesGroup] { catalog.recentlyAddedSeries(limit: limit) }
-    public func recommendedSeries(limit: Int = 12) -> [MangaSeriesGroup] { catalog.recommendedSeries(limit: limit) }
-    public func randomSeries(seed: UInt64, limit: Int = 12) -> [MangaSeriesGroup] { catalog.randomSeries(
-        seed: seed,
-        limit: limit,
-    ) }
-    public func seriesBooks(named name: String) -> [MangaItem] { catalog.seriesBooks(named: name) }
-    public func authorBooks(named name: String) -> [MangaItem] { catalog.authorBooks(named: name) }
-
-    /// O(1) live lookup (always current reading progress). Use before opening the reader from any cached group.
-    public func book(id: String) -> MangaItem? { catalog.book(id: id) }
-    /// Live copy of `book` (or `book` itself if it was removed).
-    public func live(_ item: MangaItem) -> MangaItem { catalog.live(item) }
-    public func readingState(for bookId: String) -> BookReadingState { readingState.state(for: bookId) }
-
-    public var continueReadingBooks: [MangaItem] { readingState.continueReadingBooks }
-
-    /// Bookmarks of a book sorted by page (O(1)).
-    public func bookmarks(for bookId: String) -> [ShioriBookmark] { readingState.bookmarks(forBookId: bookId) }
-    /// O(1) bookmark lookup for a page.
-    public func bookmark(for bookId: String, pageIndex: Int) -> ShioriBookmark? {
-        readingState.bookmark(forBookId: bookId, pageIndex: pageIndex)
-    }
-
-    public func bookmark(forBookId bookId: String, pageIndex: Int) -> ShioriBookmark? {
-        readingState.bookmark(forBookId: bookId, pageIndex: pageIndex)
-    }
-
-    /// Synchronously recomputes derived groupings (tests / maintenance only).
-    public func rebuildDerivedCachesNow() { catalog.rebuildDerivedCachesNow() }
-    /// Kicks off a background derivation pass (normally automatic).
-    public func prewarmCatalogCachesInBackground() { catalog.scheduleRevalidate() }
-    public func waitForDerivedCaches() async { await catalog.waitForDerivedCaches() }
+    // MARK: - Loading
 
     /// Suspends until the launch load has completed.
     public func waitUntilLoaded() async {
@@ -205,21 +289,36 @@ public final class LibraryStore {
 
     // MARK: - Persistence Control
 
-    /// Commits all queued SwiftData writes and pushes pending Jellyfin progress. Call on reader close / backgrounding.
+    /// Commits all queued SwiftData writes, then pushes the Jellyfin outbox. Call on reader close / backgrounding.
+    /// Failures are kept queued for the next drain and exposed via `persistenceWriteError`; nothing is sent to the
+    /// server while local writes cannot be saved.
     public func flushPendingWrites() async {
-        jellyfinClient.flushPendingProgressSync()
-        await writer?.flush()
+        if !catalog.isLoaded { await waitUntilLoaded() }
+        guard !persistenceLoadFailed, let writer, !writer.isReadOnly else { return }
+        do {
+            try await writer.flush()
+        } catch {
+            return
+        }
+        await flushPendingRemoteMutations(checkServerRecency: false)
+        try? await writer.flush()
     }
 
     /// Non-blocking variant of `flushPendingWrites()` (hands the pending batch to the background actor now).
     public func flushPendingWritesNow() {
-        jellyfinClient.flushPendingProgressSync()
-        writer?.drainNow()
+        guard !persistenceLoadFailed, let writer, !writer.isReadOnly else { return }
+        writer.drainNow()
+        Task { @MainActor [weak self] in
+            await self?.flushPendingWrites()
+        }
     }
 
-    /// Call when the app returns to the foreground: re-scans local files (async) for size / existence changes.
+    /// Call when the app returns to the foreground: re-scans local files (async) for size / existence changes and
+    /// retries unsent Jellyfin edits.
     public func handleAppDidBecomeActive() {
         downloadManager.refreshLocalFileIndex()
+        resetOutboxBackoff()
+        flushPendingRemoteMutationsInBackground()
     }
 
     public func saveSettings() {

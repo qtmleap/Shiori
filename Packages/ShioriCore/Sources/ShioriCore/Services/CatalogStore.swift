@@ -29,6 +29,7 @@ public final class CatalogStore {
     public internal(set) var shelves: [CustomShelf] = CustomShelf.defaultShelves
     public internal(set) var isSyncingJellyfin: Bool = false
     public internal(set) var lastSyncMessage: String?
+    /// The library is out of date. `false` when only local edits were not sent (`JellyfinSyncOutcome.partialSyncFailure`).
     public internal(set) var lastSyncFailed: Bool = false
 
     // MARK: Storage (not observed directly)
@@ -38,11 +39,14 @@ public final class CatalogStore {
     /// Live ID → item map maintained alongside `storage` (true O(1) `booksById`).
     @ObservationIgnored private var itemsById: [String: MangaItem] = [:]
     @ObservationIgnored private(set) var derivedById: [String: BookDerived] = [:]
-    @ObservationIgnored private var revalidateTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var revalidateTask: Task<Void, Never>?
     @ObservationIgnored private var cachedRandom: RandomCacheEntry?
     @ObservationIgnored private var cachedOverflow: [String: (generation: Int, groups: [MangaSeriesGroup])] = [:]
     /// Debounce before a background derivation pass starts.
     @ObservationIgnored public var revalidateDebounce: TimeInterval = 0.15
+
+    /// Test seam: suspends a finished background pass before its result is checked and applied.
+    @ObservationIgnored var didComputeSnapshot: @MainActor (_ generation: Int) async -> Void = { _ in }
 
     public init() {}
 
@@ -184,6 +188,12 @@ public final class CatalogStore {
         }
     }
 
+    func cancelRevalidation() {
+        revalidateTask?.cancel()
+        revalidateTask = nil
+        isRevalidating = false
+    }
+
     private func performRevalidate() async {
         let generation = catalogGeneration
         let books = storage
@@ -197,6 +207,7 @@ public final class CatalogStore {
                 generation: generation,
             )
         }.value
+        await didComputeSnapshot(generation)
         guard !Task.isCancelled, generation == catalogGeneration else { return }
         applySnapshot(computed)
         revalidateTask = nil
@@ -212,8 +223,7 @@ public final class CatalogStore {
     /// Synchronously recomputes derived groupings on the calling (main) thread. Intended for tests and
     /// one-off maintenance only — app code should rely on the automatic background revalidation.
     public func rebuildDerivedCachesNow() {
-        revalidateTask?.cancel()
-        revalidateTask = nil
+        cancelRevalidation()
         let computed = CatalogComputation.buildSnapshot(
             books: storage,
             derived: derivedById,
@@ -221,7 +231,6 @@ public final class CatalogStore {
             generation: catalogGeneration,
         )
         applySnapshot(computed)
-        isRevalidating = false
     }
 
     /// Suspends until `snapshot` reflects the current `catalogGeneration`.
@@ -282,10 +291,8 @@ public final class CatalogStore {
         catalogGeneration &+= 1
         revision &+= 1
         if let precomputed {
-            revalidateTask?.cancel()
-            revalidateTask = nil
+            cancelRevalidation()
             applySnapshot(precomputed.withGeneration(catalogGeneration))
-            isRevalidating = false
         } else if rebuildSynchronously {
             rebuildDerivedCachesNow()
         } else {
@@ -309,9 +316,7 @@ public final class CatalogStore {
     func contains(id: String) -> Bool { indexById[id] != nil }
 
     /// Raw storage read without observation (internal bookkeeping).
-    func peek(id: String) -> MangaItem? {
-        itemsById[id]
-    }
+    func peek(id: String) -> MangaItem? { itemsById[id] }
 
     func peekAll() -> [MangaItem] { storage }
 

@@ -64,9 +64,10 @@ final class CoverSourceResolver {
         downloadManager.localURL(for: cover.lookupItem)
     }
 
-    func remoteURL(for cover: CoverDescriptor) -> URL? {
+    /// Carries the login in its headers, never in the URL.
+    func remoteRequest(for cover: CoverDescriptor) -> URLRequest? {
         guard let itemId = cover.jellyfinItemId else { return nil }
-        return jellyfinClient.coverImageURL(itemId: itemId, tag: cover.imageTag)
+        return jellyfinClient.coverImageURLRequest(itemId: itemId, tag: cover.imageTag)
     }
 }
 
@@ -122,6 +123,7 @@ struct BookCoverView: View {
                 DownloadStateBadge(
                     progress: downloadProgress,
                     showCloudBadge: showCloudBadge && book.source == .jellyfin,
+                    isSupported: book.isSupportedFormat,
                 )
                 .padding(5)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -136,6 +138,8 @@ private struct BookCoverArtworkView: View {
     let aspectRatio: CGFloat
 
     @Environment(\.coverSourceResolver) private var resolver
+    @Environment(\.shioriAppearance) private var screenAppearance
+    @Environment(SettingsStore.self) private var settingsStore: SettingsStore?
     @State private var image: UIImage?
     @State private var imageKey: String?
 
@@ -186,7 +190,7 @@ private struct BookCoverArtworkView: View {
                 bookId: cover.bookId,
                 imageTag: cover.imageTag,
                 localFileURL: resolver?.localFileURL(for: cover),
-                remoteURL: resolver?.remoteURL(for: cover),
+                remoteRequest: resolver?.remoteRequest(for: cover),
             )
             guard !Task.isCancelled, let loaded else { return }
             image = loaded
@@ -195,22 +199,20 @@ private struct BookCoverArtworkView: View {
     }
 
     private var placeholderCover: some View {
-        ZStack {
+        let palette = ShioriPalette(appearance: screenAppearance ?? settingsStore?.shelfAppearance ?? .system)
+        return ZStack {
             LinearGradient(
-                colors: [
-                    Color(red: 0.22, green: 0.24, blue: 0.30),
-                    Color(red: 0.13, green: 0.14, blue: 0.18),
-                ],
+                colors: [palette.placeholderTop, palette.placeholderBottom],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing,
             )
             VStack(spacing: 6) {
                 Image(systemName: "book.closed.fill")
                     .font(.title2)
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(palette.primaryText.opacity(0.45))
                 Text(MangaItem.stripPublisherSuffixes(from: cover.title))
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(palette.primaryText)
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
                     .padding(.horizontal, 6)

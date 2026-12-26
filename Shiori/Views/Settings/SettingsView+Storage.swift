@@ -3,6 +3,11 @@ import QuantumLeap
 import ShioriCore
 import SwiftUI
 
+enum ShioriSupportLinks {
+    static let privacyPolicyURL = URL(string: "https://qleap.jp/term/privacy_policy/")!
+    static let supportURL = URL(string: "https://github.com/qtmleap/Shiori/issues")!
+}
+
 extension SettingsView {
     @ViewBuilder
     var storageSection: some View {
@@ -36,7 +41,7 @@ extension SettingsView {
                         HStack(spacing: 8) {
                             Text("\(libraryStore.optimizationCompletedCount) / \(libraryStore.optimizationTotalCount)")
                                 .monospacedDigit()
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(palette.secondaryText)
                                 .lineLimit(1)
                             ProgressView()
                         }
@@ -44,15 +49,15 @@ extension SettingsView {
                         let unoptimized = libraryStore.unoptimizedDownloadedBookCount
                         if downloadManager.downloadedBytes == 0 {
                             Text("対象なし")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(palette.secondaryText)
                                 .lineLimit(1)
                         } else if unoptimized > 0 {
                             Text("未最適化 \(unoptimized) 冊")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(palette.secondaryText)
                                 .lineLimit(1)
                         } else {
                             Text("最適化済み")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(palette.secondaryText)
                                 .lineLimit(1)
                         }
                     }
@@ -68,7 +73,7 @@ extension SettingsView {
                     settingsLabel("ダウンロード済み", systemImage: "internaldrive")
                     Spacer()
                     Text(formattedDownloadedSize)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.secondaryText)
                 }
             }
             .shioriCardRow(appearance)
@@ -82,8 +87,7 @@ extension SettingsView {
             .shioriCardRow(appearance)
         } header: {
             Text("ストレージ")
-        } footer: {
-            Text("「高画質」は元解像度のまま、「標準」〜「超軽量」は端末解像度 100% に合わせて HEIC 圧縮します。変換済みの書籍は自動的にスキップされます。")
+                .foregroundStyle(palette.secondaryText)
         }
     }
 
@@ -100,11 +104,25 @@ extension SettingsView {
                 }
                 .shioriCardRow(appearance)
             }
+        } else if accountErasureFailed || libraryStore.hasRetainedOfflineLibrary {
+            Section {
+                Button(role: .destructive) {
+                    showingDeleteOfflineConfirm = true
+                } label: {
+                    Text("オフラインの蔵書を削除")
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity)
+                }
+                .shioriCardRow(appearance)
+            }
         }
     }
 
+    /// Version, legal and support links, and licenses in one section.
     var licenseRow: some View {
         QuantumLeap.Version {
+            Link("プライバシーポリシー", destination: ShioriSupportLinks.privacyPolicyURL)
+            Link("サポート", destination: ShioriSupportLinks.supportURL)
             NavigationLink {
                 LicenseListView()
                     .licenseViewStyle(.withRepositoryAnchorLink)
@@ -116,62 +134,18 @@ extension SettingsView {
         .shioriCardRow(appearance)
     }
 
-    @ViewBuilder
-    var toastOverlay: some View {
-        if let toastMessage {
-            HStack(spacing: 8) {
-                Image(systemName: toastIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                    .foregroundStyle(toastIsError ? Color.orange : Color.green)
-                Text(toastMessage)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(.regularMaterial, in: Capsule())
-            .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 16)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-            .allowsHitTesting(false)
-        }
-    }
-
     func runBatchOptimization(quality: DownloadQuality) {
         showingOptimizationSheet = true
         Task {
             let summary = await libraryStore.optimizeDownloadedBooks(quality: quality)
             guard !showingOptimizationSheet else { return }
-            if summary.wasCancelled {
-                showToast(String(localized: "最適化を中止しました（\(summary.optimizedCount) 冊完了）"))
-            } else if summary.optimizedCount == 0 {
-                showToast(String(localized: "すべての保存済み書籍は最適化済みです"))
-            } else if summary.savedBytes > 0 {
-                let savedText = Self.byteFormatter.string(fromByteCount: summary.savedBytes)
-                showToast(String(localized: "\(summary.optimizedCount) 冊を最適化しました（\(savedText) 節約）"))
-            } else {
-                showToast(String(localized: "\(summary.optimizedCount) 冊を最適化済みとして記録しました"))
-            }
-        }
-    }
-
-    func showToast(_ message: String, isError: Bool = false) {
-        toastDismissTask?.cancel()
-        toastIsError = isError
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-            toastMessage = message
-        }
-        let duration: Double = isError ? 3.5 : 2.2
-        toastDismissTask = Task {
-            try? await Task.sleep(for: .seconds(duration))
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                withAnimation(.easeOut(duration: 0.25)) {
-                    toastMessage = nil
-                }
-            }
+            let result = OptimizationFeedback.result(
+                optimized: summary.optimizedCount,
+                failed: summary.failedCount,
+                savedBytes: summary.savedBytes,
+                wasCancelled: summary.wasCancelled,
+            )
+            toastCenter.show(result.message, isError: result.isError)
         }
     }
 }

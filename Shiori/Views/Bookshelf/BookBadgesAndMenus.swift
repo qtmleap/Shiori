@@ -22,6 +22,8 @@ struct DownloadStateBadge: View {
     let progress: BookDownloadProgress
     /// `true` when the cloud-only badge may be shown (caller folds in `book.source == .jellyfin`).
     let showCloudBadge: Bool
+    /// `false` marks a cloud book that cannot be downloaded.
+    var isSupported: Bool = true
 
     var body: some View {
         switch progress.state {
@@ -36,14 +38,14 @@ struct DownloadStateBadge: View {
                 }
                 .frame(width: 22, height: 22)
             case .notDownloaded where showCloudBadge:
-                Image(systemName: "icloud.and.arrow.down")
-                    .font(.system(size: 10, weight: .semibold))
+                Image(systemName: isSupported ? "icloud.and.arrow.down" : "icloud.slash")
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(.white)
                     .padding(4)
                     .background(.black.opacity(0.62), in: Circle())
             case .failed:
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 10))
+                    .font(.caption2)
                     .foregroundStyle(.yellow)
                     .padding(4)
                     .background(.black.opacity(0.72), in: Circle())
@@ -74,6 +76,8 @@ struct BookTileProgressBar: View {
     let state: BookReadingState
     var showsCompletedLabel: Bool = false
 
+    @Environment(SettingsStore.self) private var settingsStore
+
     var body: some View {
         if state.progress > 0 && !state.isCompleted {
             ProgressView(value: state.progress)
@@ -81,8 +85,8 @@ struct BookTileProgressBar: View {
                 .scaleEffect(y: 0.7)
         } else if showsCompletedLabel && state.isCompleted {
             Text("読了")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(ShioriPalette(appearance: settingsStore.shelfAppearance).secondaryText)
         } else {
             Color.clear.frame(height: 4)
         }
@@ -109,8 +113,116 @@ struct SeriesOverallProgressBar: View {
     }
 }
 
-/// Shared per-book context menu items (詳細 / お気に入り / ダウンロード / 削除).
-/// Reads favorite & download state in its own body so the owning grid is never subscribed.
+extension View {
+    /// Confirmation shown before reading progress is discarded. Attach outside any `.contextMenu`.
+    func markAsUnreadConfirmation(isPresented: Binding<Bool>, onConfirm: @escaping () -> Void) -> some View {
+        confirmationDialog("未読に戻しますか？", isPresented: isPresented, titleVisibility: .visible) {
+            Button("未読に戻す", role: .destructive, action: onConfirm)
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text("読書の進捗が消去されます。")
+        }
+    }
+
+    /// Confirmation shown before the downloaded copy of a Jellyfin book is deleted. Attach outside any `.contextMenu`.
+    func deleteDownloadConfirmation(isPresented: Binding<Bool>, onConfirm: @escaping () -> Void) -> some View {
+        confirmationDialog("ダウンロードファイルを削除しますか？", isPresented: isPresented, titleVisibility: .visible) {
+            Button("ダウンロードファイルを削除", role: .destructive, action: onConfirm)
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text("しおりと読書の進捗は残ります。")
+        }
+    }
+
+    /// Confirmation shown before a local book is deleted for good. Attach outside any `.contextMenu`.
+    func removeFromLibraryConfirmation(isPresented: Binding<Bool>, onConfirm: @escaping () -> Void) -> some View {
+        confirmationDialog("本棚から削除しますか？", isPresented: isPresented, titleVisibility: .visible) {
+            Button("本棚から削除", role: .destructive, action: onConfirm)
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text("書籍ファイル、しおり、読書履歴も削除されます。この操作は取り消せません。")
+        }
+    }
+
+    /// Confirmation shown before the bookmark in `pending` is deleted. Attach outside any `.swipeActions`.
+    func bookmarkRemovalConfirmation(
+        _ pending: Binding<ShioriBookmark?>, onConfirm: @escaping (ShioriBookmark) -> Void,
+    ) -> some View {
+        let isPresented = Binding(
+            get: { pending.wrappedValue != nil },
+            set: { if !$0 { pending.wrappedValue = nil } },
+        )
+        return confirmationDialog(
+            "しおりを外しますか？", isPresented: isPresented, titleVisibility: .visible, presenting: pending.wrappedValue,
+        ) { mark in
+            Button("しおりを削除", role: .destructive) { onConfirm(mark) }
+            Button("キャンセル", role: .cancel) {}
+        } message: { _ in
+            Text("しおりのメモも削除されます。この操作は取り消せません。")
+        }
+    }
+
+    /// Per-book context menu plus the confirmations it needs (a dialog inside `.contextMenu` never presents).
+    func bookContextMenu(
+        book: MangaItem,
+        readingState: BookReadingState,
+        downloadProgress: BookDownloadProgress,
+        libraryStore: LibraryStore,
+        allowsDelete: Bool = false,
+        onShowDetail: @escaping () -> Void,
+    ) -> some View {
+        modifier(BookContextMenuModifier(
+            book: book,
+            readingState: readingState,
+            downloadProgress: downloadProgress,
+            libraryStore: libraryStore,
+            allowsDelete: allowsDelete,
+            onShowDetail: onShowDetail,
+        ))
+    }
+}
+
+private struct BookContextMenuModifier: ViewModifier {
+    let book: MangaItem
+    let readingState: BookReadingState
+    let downloadProgress: BookDownloadProgress
+    let libraryStore: LibraryStore
+    let allowsDelete: Bool
+    let onShowDetail: () -> Void
+
+    @State private var confirmingMarkAsUnread = false
+    @State private var confirmingDeleteDownload = false
+    @State private var confirmingRemove = false
+
+    func body(content: Content) -> some View {
+        content
+            .contextMenu {
+                BookContextMenuItems(
+                    book: book,
+                    readingState: readingState,
+                    downloadProgress: downloadProgress,
+                    libraryStore: libraryStore,
+                    allowsDelete: allowsDelete,
+                    onShowDetail: onShowDetail,
+                    onRequestMarkAsUnread: { confirmingMarkAsUnread = true },
+                    onRequestDeleteDownload: { confirmingDeleteDownload = true },
+                    onRequestRemove: { confirmingRemove = true },
+                )
+            }
+            .markAsUnreadConfirmation(isPresented: $confirmingMarkAsUnread) {
+                libraryStore.markAsUnread(bookId: book.id)
+            }
+            .deleteDownloadConfirmation(isPresented: $confirmingDeleteDownload) {
+                libraryStore.deleteDownloadedFile(for: book)
+            }
+            .removeFromLibraryConfirmation(isPresented: $confirmingRemove) {
+                libraryStore.removeLocalBook(book)
+            }
+    }
+}
+
+/// Shared per-book context menu items (詳細 / お気に入り / 未読に戻す / ダウンロード / 削除).
+/// Reads favorite, reading & download state in its own body so the owning grid is never subscribed.
 /// The store is passed in (not read from the environment) because menu content may be hosted outside the
 /// view's environment.
 struct BookContextMenuItems: View {
@@ -120,6 +232,9 @@ struct BookContextMenuItems: View {
     let libraryStore: LibraryStore
     var allowsDelete: Bool = false
     let onShowDetail: () -> Void
+    let onRequestMarkAsUnread: () -> Void
+    let onRequestDeleteDownload: () -> Void
+    let onRequestRemove: () -> Void
 
     var body: some View {
         Button { onShowDetail() } label: {
@@ -131,14 +246,30 @@ struct BookContextMenuItems: View {
                 systemImage: readingState.isFavorite ? "heart.slash" : "heart",
             )
         }
-        if book.source == .jellyfin && !downloadProgress.state.isDownloaded {
-            Button { libraryStore.downloadBook(libraryStore.live(book)) } label: {
-                Label("ダウンロード", systemImage: "arrow.down.circle")
+        if !readingState.isUnread {
+            Button(role: .destructive) { onRequestMarkAsUnread() } label: {
+                Label("未読に戻す", systemImage: "arrow.counterclockwise")
             }
         }
+        if book.source == .jellyfin && !downloadProgress.state.isDownloaded && !downloadProgress.isDownloading {
+            Button { libraryStore.downloadBook(libraryStore.live(book)) } label: {
+                if book.isSupportedFormat {
+                    Label("ダウンロード", systemImage: "arrow.down.circle")
+                } else {
+                    Label("非対応の形式", systemImage: "icloud.slash")
+                }
+            }
+            .disabled(!book.isSupportedFormat)
+        }
         if allowsDelete {
-            Button(role: .destructive) { libraryStore.deleteBook(book) } label: {
-                Label("削除", systemImage: "trash")
+            if LibraryStore.canRemoveFromLibrary(book) {
+                Button(role: .destructive) { onRequestRemove() } label: {
+                    Label("本棚から削除", systemImage: "trash.fill")
+                }
+            } else if downloadProgress.state.isDownloaded {
+                Button(role: .destructive) { onRequestDeleteDownload() } label: {
+                    Label("ダウンロードファイルを削除", systemImage: "trash")
+                }
             }
         }
     }

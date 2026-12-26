@@ -7,15 +7,8 @@ struct OptimizationProgressSheet: View {
     @Environment(LibraryStore.self) private var libraryStore
     @Environment(\.dismiss) private var dismiss
 
-    private static let byteFormatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        formatter.allowsNonnumericFormatting = false
-        return formatter
-    }()
-
     private func formatBytes(_ bytes: Int64) -> String {
-        Self.byteFormatter.string(fromByteCount: max(0, bytes))
+        ByteSizeText.total(max(0, bytes))
     }
 
     private var activeBookId: String? {

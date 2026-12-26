@@ -16,8 +16,7 @@ extension BookshelfView {
                     }
                     .contextMenu {
                         Button(role: .destructive) {
-                            if selectedShelfId == shelf.id { selectedShelfId = nil }
-                            libraryStore.deleteShelf(id: shelf.id)
+                            shelfPendingDeletion = shelf
                         } label: {
                             Label("本棚を削除", systemImage: "trash")
                         }
@@ -31,11 +30,18 @@ extension BookshelfView {
                         .frame(width: 32, height: 32)
                         .background(palette.surface.opacity(0.85), in: Circle())
                         .foregroundStyle(palette.primaryText)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("本棚を作成")
             }
             .padding(.horizontal, 16)
         }
+    }
+
+    func deleteShelf(_ shelf: CustomShelf) {
+        if selectedShelfId == shelf.id { selectedShelfId = nil }
+        libraryStore.deleteShelf(id: shelf.id)
     }
 
     func shelfPill(title: String, icon: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
@@ -113,13 +119,20 @@ extension BookshelfView {
     var emptyShelfView: some View {
         VStack(spacing: 16) {
             Image(systemName: "books.vertical")
-                .font(.system(size: 40))
+                .font(.largeTitle)
                 .foregroundStyle(palette.primaryText.opacity(0.45))
             Text("書籍なし")
                 .font(.headline)
                 .foregroundStyle(palette.primaryText)
 
-            if !jellyfinClient.isConnected {
+            if jellyfinClient.isAuthenticationExpired {
+                Button {
+                    showingConnectionSheet = true
+                } label: {
+                    Label("再ログイン", systemImage: "person.badge.key")
+                }
+                .buttonStyle(.borderedProminent)
+            } else if !jellyfinClient.isConnected {
                 Button {
                     showingConnectionSheet = true
                 } label: {
@@ -128,25 +141,21 @@ extension BookshelfView {
                 .buttonStyle(.borderedProminent)
             } else if catalog.isEmpty {
                 Button {
-                    Task { await libraryStore.syncBooksFromJellyfin() }
+                    Task { await libraryStore.syncJellyfinLibraryReportingFailure(to: toastCenter) }
                 } label: {
                     Label("Jellyfin と同期", systemImage: "arrow.triangle.2.circlepath")
                 }
                 .buttonStyle(.borderedProminent)
             }
+
+            importButton
+                .buttonStyle(.bordered)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 60)
     }
 
     func handleBookTap(_ book: MangaItem) {
-        let live = libraryStore.live(book)
-        if downloadManager.isDownloaded(live) {
-            onOpenBook(live, nil)
-        } else if live.source == .jellyfin {
-            libraryStore.downloadBook(live)
-        } else {
-            detailBook = live
-        }
+        onOpenBook(book, nil)
     }
 }

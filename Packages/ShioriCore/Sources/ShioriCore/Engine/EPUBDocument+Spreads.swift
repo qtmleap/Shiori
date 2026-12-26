@@ -38,6 +38,16 @@ extension EPUBDocument {
         return result
     }
 
+    /// Indices of reflowable text chapters. They can never share a double-page spread, so the reader keeps each one in
+    /// its own single slot.
+    public func textPageIndices() -> Set<Int> {
+        var result = Set<Int>()
+        for page in pages {
+            if case .text = page.content { result.insert(page.id) }
+        }
+        return result
+    }
+
     /// Synchronous header-only scan (kept for source compatibility).
     public func detectWidePageIndices() -> Set<Int> {
         scanWideBlocking(onBatchFound: nil)

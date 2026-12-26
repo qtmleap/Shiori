@@ -101,7 +101,9 @@ def next_build_number(api_key)
   given = ENV["BUILD_NUMBER"].to_s.strip
   return given.to_i unless given.empty?
 
-  version = get_version_number(xcodeproj: XCODEPROJ, target: SCHEME)
+  # The version that is actually archived (see build_for_appstore); the project default only without an override.
+  version = ENV["MARKETING_VERSION"].to_s.strip
+  version = get_version_number(xcodeproj: XCODEPROJ, target: SCHEME) if version.empty?
   latest = latest_testflight_build_number(
     api_key: api_key,
     app_identifier: APP_IDENTIFIER,

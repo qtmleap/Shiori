@@ -8,6 +8,9 @@ import Observation
 public final class BookDownloadProgress: Identifiable {
     public let id: String
     public internal(set) var state: DownloadState
+    /// Message of the last failed download attempt. Kept separately from `state` so a failed re-download can stay
+    /// `.downloaded` (the old file is still readable) while the UI surfaces the error.
+    public internal(set) var lastErrorMessage: String?
 
     public init(bookId: String, state: DownloadState = .notDownloaded) {
         id = bookId

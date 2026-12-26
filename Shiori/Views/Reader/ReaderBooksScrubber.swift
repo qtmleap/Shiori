@@ -131,10 +131,7 @@ struct BooksThumbnailScrubberPill: View {
     }
 
     private func pageIndex(forX x: CGFloat, width: CGFloat) -> Int {
-        guard pageCount > 1 else { return 0 }
-        let clamped = min(max(x / max(width, 1), 0), 1)
-        let logical = direction == .rtl ? (1.0 - clamped) : clamped
-        return min(max(Int((logical * CGFloat(pageCount - 1)).rounded()), 0), pageCount - 1)
+        ReaderScrubbing.pageIndex(atX: x, width: width, pageCount: pageCount, direction: direction)
     }
 }
 

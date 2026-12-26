@@ -189,14 +189,14 @@ jobs:
 
   build-and-test:
     name: Build & Test
-    runs-on: macos-15
+    runs-on: macos-26
     # runs-on: [self-hosted, macos-latest]   # qtmleap self-hosted Mac (keep the fork-PR guard below!)
     timeout-minutes: 40
     # Fork-PR guard: fork PRs get no secrets and must never execute on self-hosted runners.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     env:
       HAS_QL_APP: ${{ secrets.QTMLEAP_APP_CLIENT_ID != '' && secrets.QTMLEAP_APP_PRIVATE_KEY != '' }}
-      SOURCE_PACKAGES_DIR: ${{ github.workspace }}/.build/SourcePackages
+      SOURCE_PACKAGES_DIR: ${{ github.workspace }}/.build/DerivedData/SourcePackages
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -207,7 +207,17 @@ jobs:
 
       - name: Select latest Xcode
         run: |
-          XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1)
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
+          XCODE_APP=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1 || true)
+          if [ -z "$XCODE_APP" ]; then
+            XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1 || true)
+          fi
+          if [ -z "$XCODE_APP" ]; then
+            echo "::error::No Xcode installation found under /Applications."
+            exit 1
+          fi
+          echo "Selected Xcode: $XCODE_APP"
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
           swift --version
@@ -249,17 +259,17 @@ jobs:
         with:
           path: |
             ~/Library/Caches/org.swift.swiftpm
-            .build/SourcePackages
+            .build/DerivedData/SourcePackages
             Packages/*/.build
           key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved', '**/Package.swift') }}
           restore-keys: |
             spm-${{ runner.os }}-
 
-      # `Packages/ShioriCore` is iOS-only (UIKit), so `swift test` on macOS cannot build it; build and test
-      # everything through the Xcode scheme on an iOS Simulator instead.
+      # `Packages/ShioriCore` is iOS-only (UIKit), so `swift test` on macOS cannot build it; both the
+      # package and the app are tested with xcodebuild on an iOS Simulator instead.
       # `-scmProvider system` makes xcodebuild resolve packages with the git CLI so the scoped
       # GIT_CONFIG_* auth above applies.
-      - name: Build & Test on iOS Simulator
+      - name: Select iOS Simulator
         run: |
           set -euo pipefail
           SIM_ID=$(xcrun simctl list devices available -j | python3 -c "
@@ -275,21 +285,53 @@ jobs:
           sys.exit(1)
           ")
           echo "Using Simulator: $SIM_ID"
+          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+
+      # The app scheme only runs `ShioriTests`; the package's own tests need the package scheme.
+      # xcodebuild can succeed without running anything, so require a non-zero executed count.
+      - name: Test ShioriCore package on iOS Simulator
+        working-directory: Packages/ShioriCore
+        run: |
+          set -euo pipefail
+          LOG="$GITHUB_WORKSPACE/core-test.log"
+          xcodebuild test \
+            -scheme "ShioriCore" \
+            -destination "id=$SIM_ID" \
+            -clonedSourcePackagesDirPath "$PWD/.build/SourcePackages" \
+            -parallel-testing-enabled NO \
+            -scmProvider system \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$LOG"
+          if ! grep -Eq 'Executed [1-9][0-9]* tests?' "$LOG"; then
+            echo "::error::ShioriCoreTests executed 0 tests"
+            exit 1
+          fi
+
+      - name: Build & Test on iOS Simulator
+        run: |
+          set -euo pipefail
           xcodebuild test \
             -project "Shiori.xcodeproj" \
             -scheme "Shiori" \
             -destination "id=$SIM_ID" \
-            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
+            -derivedDataPath "$GITHUB_WORKSPACE/.build/DerivedData" \
             -scmProvider system \
             -skipPackagePluginValidation \
             -skipMacroValidation \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+          if ! grep -Eq 'Executed [1-9][0-9]* tests?' build.log; then
+            echo "::error::ShioriTests executed 0 tests"
+            exit 1
+          fi
 
       - name: Warning summary
         if: always()
         run: |
-          [ -f build.log ] || exit 0
-          WARNINGS=$(grep -E ': warning: ' build.log | sort -u || true)
+          LOGS=()
+          for log in core-test.log build.log; do [ -f "$log" ] && LOGS+=("$log"); done
+          [ ${#LOGS[@]} -gt 0 ] || exit 0
+          WARNINGS=$(grep -hE ': warning: ' "${LOGS[@]}" | sort -u || true)
           COUNT=$(printf '%s' "$WARNINGS" | grep -c . || true)
           {
             echo "### Xcode build warnings: ${COUNT}"
@@ -305,6 +347,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: build-log-${{ github.run_id }}
-          path: build.log
+          path: |
+            core-test.log
+            build.log
           if-no-files-found: ignore
           retention-days: 7

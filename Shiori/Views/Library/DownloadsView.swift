@@ -8,6 +8,16 @@ struct DownloadsView: View {
     @Environment(CatalogStore.self) private var catalog
     @Environment(SettingsStore.self) private var settingsStore
     @Environment(DownloadManager.self) private var downloadManager
+    @State private var activeDownloads: [MangaItem] = []
+    @State private var deletionTarget: MangaItem?
+    @State private var confirmingDeleteDownload = false
+    @State private var confirmingRemove = false
+
+    /// Changes whenever a download starts or ends, but not with its progress.
+    private struct ActivityKey: Equatable {
+        let activeCount: Int
+        let localFilesRevision: Int
+    }
 
     /// Uses `hasLocalFile` (tracks only `localFilesRevision`), so download progress ticks never re-filter the list.
     private var downloadedBooks: [MangaItem] {
@@ -22,12 +32,21 @@ struct DownloadsView: View {
                 HStack {
                     Label("合計", systemImage: "internaldrive.fill")
                     Spacer()
-                    let sizeText = ByteCountFormatter.string(fromByteCount: downloadManager.downloadedBytes, countStyle: .file)
+                    let sizeText = ByteSizeText.file(downloadManager.downloadedBytes)
                     Text("\(sizeText)・\(downloadedBooks.count) 冊")
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
                 .shioriCardRow(appearance)
+            }
+
+            if !activeDownloads.isEmpty {
+                Section("ダウンロード中") {
+                    ForEach(activeDownloads) { book in
+                        ActiveDownloadRow(book: book, progress: downloadManager.progress(for: book))
+                            .shioriCardRow(appearance)
+                    }
+                }
             }
 
             Section("ダウンロード済み") {
@@ -38,7 +57,7 @@ struct DownloadsView: View {
                 } else {
                     ForEach(downloadedBooks) { book in
                         Button {
-                            onOpenBook(libraryStore.live(book), nil)
+                            onOpenBook(book, nil)
                         } label: {
                             DownloadedBookRow(book: book)
                                 .contentShape(Rectangle())
@@ -46,11 +65,13 @@ struct DownloadsView: View {
                         .buttonStyle(.plain)
                         .shioriCardRow(appearance)
                         .swipeActions {
-                            Button(role: .destructive) {
-                                libraryStore.deleteDownloadedFile(for: libraryStore.live(book))
+                            // No destructive role: it would take the row away before anything is confirmed.
+                            Button {
+                                requestDeletion(of: book)
                             } label: {
                                 Label("削除", systemImage: "trash")
                             }
+                            .tint(.red)
                         }
                     }
                 }
@@ -59,6 +80,61 @@ struct DownloadsView: View {
         .navigationTitle("ダウンロード")
         .navigationBarTitleDisplayMode(.inline)
         .shioriScreenStyle(appearance)
+        .deleteDownloadConfirmation(isPresented: $confirmingDeleteDownload) {
+            if let deletionTarget { libraryStore.deleteDownloadedFile(for: deletionTarget) }
+        }
+        .removeFromLibraryConfirmation(isPresented: $confirmingRemove) {
+            if let deletionTarget { libraryStore.removeLocalBook(deletionTarget) }
+        }
+        // Collected outside `body`, which would otherwise follow the progress of every book in the library.
+        .onChange(of: activityKey, initial: true) { _, key in
+            activeDownloads = key.activeCount == 0
+                ? []
+                : catalog.books.filter { downloadManager.progress(for: $0).isDownloading }
+        }
+    }
+
+    /// The file of a local book is the book itself; a Jellyfin book only loses its downloaded copy.
+    private func requestDeletion(of book: MangaItem) {
+        deletionTarget = book
+        if LibraryStore.canRemoveFromLibrary(book) {
+            confirmingRemove = true
+        } else {
+            confirmingDeleteDownload = true
+        }
+    }
+
+    private var activityKey: ActivityKey {
+        ActivityKey(
+            activeCount: downloadManager.activeDownloadCount, localFilesRevision: downloadManager.localFilesRevision,
+        )
+    }
+}
+
+/// A book that is being downloaded, with its progress and a way to cancel.
+private struct ActiveDownloadRow: View {
+    let book: MangaItem
+    let progress: BookDownloadProgress
+
+    @Environment(\.bookOpener) private var bookOpener
+
+    var body: some View {
+        HStack(spacing: 12) {
+            BookCoverView(book: book)
+                .frame(width: 44)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(book.displayTitle)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                ProgressView(value: progress.fraction)
+                    .tint(Color.accentColor)
+            }
+            Button("キャンセル") {
+                bookOpener?.cancelDownload(bookId: book.id)
+            }
+            .font(.subheadline)
+            .buttonStyle(.borderless)
+        }
     }
 }
 
@@ -104,7 +180,7 @@ private struct DownloadedBookDetails: View {
     var body: some View {
         HStack(spacing: 8) {
             if let bytes = fileSizeBytes {
-                Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                Text(ByteSizeText.file(bytes))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

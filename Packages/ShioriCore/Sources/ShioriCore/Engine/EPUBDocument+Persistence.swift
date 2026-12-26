@@ -16,6 +16,7 @@ extension EPUBDocument {
         }
         return EPUBMetaRecord(
             version: EPUBMetaRecord.currentVersion,
+            fileNumber: fingerprint.fileNumber,
             fileSize: fingerprint.size,
             modifiedAt: fingerprint.modifiedAt,
             title: metadata.title,
@@ -36,11 +37,12 @@ extension EPUBDocument {
                             href: page.sourceHref,
                             hint: page.spreadHint,
                         )
-                    case let .text(title, body):
+                    case let .text(title, body, rubyAnnotations):
                         .init(
                             imagePath: nil,
                             textTitle: title,
                             textBody: body,
+                            rubyAnnotations: rubyAnnotations.isEmpty ? nil : rubyAnnotations,
                             isText: true,
                             href: page.sourceHref,
                             hint: page.spreadHint,
@@ -58,16 +60,28 @@ extension EPUBDocument {
         EPUBMetaStore.save(record, fingerprint: fingerprint)
     }
 
+    /// `nil` when the record names an image the archive does not contain, so it cannot describe this file.
     static func restore(
         record: EPUBMetaRecord,
         url: URL,
         archive: Archive,
         entryLookup: [String: Entry],
         fingerprint: EPUBFileFingerprint,
-    ) -> EPUBDocument {
+    ) -> EPUBDocument? {
+        let imagesExist = record.pages.allSatisfy { page in
+            if page.isText { return true }
+            guard let path = page.imagePath.map(EPUBParser.normalizePath) else { return false }
+            return entryLookup[path] != nil || entryLookup[path.lowercased()] != nil
+        }
+        guard imagesExist else { return nil }
         let pages = record.pages.enumerated().map { index, item -> EPUBPage in
+            let body = item.textBody ?? ""
             let content: EPUBPageContent = item.isText
-                ? .text(title: item.textTitle, body: item.textBody ?? "")
+                ? .text(
+                    title: item.textTitle,
+                    body: body,
+                    rubyAnnotations: EPUBRubyAnnotation.validated(item.rubyAnnotations ?? [], in: body),
+                )
                 : .image(archivePath: item.imagePath ?? "")
             return EPUBPage(id: index, content: content, sourceHref: item.href, spreadHint: item.hint)
         }

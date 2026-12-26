@@ -40,6 +40,20 @@ public final class CachedBookEntity {
     public var genres: [String]
     public var publicationYear: Int?
     public var lastSyncedAt: Date?
+    /// Optional (lightweight-migration safe). See `MangaItem.jellyfinServerId`.
+    public var jellyfinServerId: String?
+    /// Optional (lightweight-migration safe). See `MangaItem.jellyfinUserId`.
+    public var jellyfinUserId: String?
+    /// Optional (lightweight-migration safe). See `MangaItem.remoteMissingSince`.
+    public var remoteMissingSince: Date?
+    /// Optional (lightweight-migration safe). `nil` = `0`. See `MangaItem.chapterProgress`.
+    public var chapterProgress: Double?
+    /// Optional (lightweight-migration safe). See `MangaItem.syncedProgressRatio`.
+    public var syncedProgressRatio: Double?
+    /// Optional (lightweight-migration safe). See `MangaItem.syncedPositionTicks`.
+    public var syncedPositionTicks: Int64?
+    /// Optional (lightweight-migration safe). See `MangaItem.remoteRunTimeTicks`.
+    public var remoteRunTimeTicks: Int64?
 
     public init(from item: MangaItem, syncedAt: Date? = Date()) {
         id = item.id
@@ -74,6 +88,13 @@ public final class CachedBookEntity {
         genres = item.genres
         publicationYear = item.publicationYear
         lastSyncedAt = syncedAt
+        jellyfinServerId = item.jellyfinServerId
+        jellyfinUserId = item.jellyfinUserId
+        remoteMissingSince = item.remoteMissingSince
+        chapterProgress = item.chapterProgress > 0 ? item.chapterProgress : nil
+        syncedProgressRatio = item.syncedProgressRatio
+        syncedPositionTicks = item.syncedPositionTicks
+        remoteRunTimeTicks = item.remoteRunTimeTicks
     }
 
     public func update(from item: MangaItem, syncedAt: Date? = nil) {
@@ -107,6 +128,13 @@ public final class CachedBookEntity {
         tags = item.tags
         genres = item.genres
         publicationYear = item.publicationYear
+        jellyfinServerId = item.jellyfinServerId
+        jellyfinUserId = item.jellyfinUserId
+        remoteMissingSince = item.remoteMissingSince
+        chapterProgress = item.chapterProgress > 0 ? item.chapterProgress : nil
+        syncedProgressRatio = item.syncedProgressRatio
+        syncedPositionTicks = item.syncedPositionTicks
+        remoteRunTimeTicks = item.remoteRunTimeTicks
         if let syncedAt {
             lastSyncedAt = syncedAt
         }
@@ -151,6 +179,13 @@ public final class CachedBookEntity {
             tags: tags,
             genres: genres,
             publicationYear: publicationYear,
+            jellyfinServerId: jellyfinServerId,
+            jellyfinUserId: jellyfinUserId,
+            remoteMissingSince: remoteMissingSince,
+            chapterProgress: chapterProgress ?? 0,
+            syncedProgressRatio: syncedProgressRatio,
+            syncedPositionTicks: syncedPositionTicks,
+            remoteRunTimeTicks: remoteRunTimeTicks,
         )
     }
 }
@@ -167,6 +202,8 @@ public final class CachedBookmarkEntity {
     public var ribbonColorRaw: String
     public var createdAt: Date
     public var updatedAt: Date
+    /// Optional (lightweight-migration safe). See `ShioriBookmark.chapterProgress`.
+    public var chapterProgress: Double?
 
     public init(from mark: ShioriBookmark) {
         id = mark.id
@@ -179,6 +216,7 @@ public final class CachedBookmarkEntity {
         ribbonColorRaw = mark.ribbonColor.rawValue
         createdAt = mark.createdAt
         updatedAt = mark.updatedAt
+        chapterProgress = mark.chapterProgress
     }
 
     public func update(from mark: ShioriBookmark) {
@@ -190,6 +228,7 @@ public final class CachedBookmarkEntity {
         note = mark.note
         ribbonColorRaw = mark.ribbonColor.rawValue
         updatedAt = mark.updatedAt
+        chapterProgress = mark.chapterProgress
     }
 
     public func toBookmark() -> ShioriBookmark {
@@ -204,6 +243,7 @@ public final class CachedBookmarkEntity {
             ribbonColor: BookmarkRibbonColor(rawValue: ribbonColorRaw) ?? .crimson,
             createdAt: createdAt,
             updatedAt: updatedAt,
+            chapterProgress: chapterProgress,
         )
     }
 }

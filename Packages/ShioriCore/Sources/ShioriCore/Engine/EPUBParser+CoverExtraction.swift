@@ -26,12 +26,8 @@ extension EPUBParser {
 
         func decode(_ path: String) -> UIImage? {
             let norm = normalizePath(path)
-            guard let entry = entryLookup[norm] ?? entryLookup[norm.lowercased()] else { return nil }
-            var data = Data()
-            data.reserveCapacity(min(Int(clamping: entry.uncompressedSize), 64 << 20))
-            guard (try? archive.extract(entry, bufferSize: 262_144, skipCRC32: true) { data.append($0) }) != nil else {
-                return nil
-            }
+            guard let entry = entryLookup[norm] ?? entryLookup[norm.lowercased()],
+                  let data = try? archive.extractBounded(entry, skipCRC32: true) else { return nil }
             return EPUBDocument.decodeImage(from: data, maxPixelDimension: maxPixelDimension)?.image
         }
 
@@ -52,7 +48,7 @@ extension EPUBParser {
     private static func fastCoverPath(archive: Archive, lookup: [String: Entry]) -> String? {
         guard let containerXML = extractString(from: archive, lookup: lookup, path: "META-INF/container.xml"),
               let containerDoc = try? SwiftSoup.parse(containerXML, "", Parser.xmlParser()),
-              let opfRawPath = try? containerDoc.select("rootfile[full-path]").first()?.attr("full-path"),
+              let opfRawPath = try? containerDoc.select("*|rootfile[full-path]").first()?.attr("full-path"),
               !opfRawPath.isEmpty else { return nil }
         let normalizedOPF = normalizePath(opfRawPath)
         guard let opfXML = extractString(from: archive, lookup: lookup, path: normalizedOPF),
@@ -60,7 +56,7 @@ extension EPUBParser {
         let opfDir = (normalizedOPF as NSString).deletingLastPathComponent
 
         var coverMetaId: String?
-        if let metaNodes = try? opfDoc.select("metadata > meta").array() {
+        if let metaNodes = try? opfDoc.select("*|metadata > *|meta").array() {
             for meta in metaNodes where ((try? meta.attr("name").lowercased()) ?? "") == "cover" {
                 let content = (try? meta.attr("content")) ?? ""
                 if !content.isEmpty { coverMetaId = content }
@@ -70,7 +66,7 @@ extension EPUBParser {
         var coverByProperty: String?
         var coverByMeta: String?
         var coverByName: String?
-        if let items = try? opfDoc.select("manifest > item").array() {
+        if let items = try? opfDoc.select("*|manifest > *|item").array() {
             for el in items {
                 guard let href = try? el.attr("href"), !href.isEmpty else { continue }
                 let id = (try? el.attr("id")) ?? ""

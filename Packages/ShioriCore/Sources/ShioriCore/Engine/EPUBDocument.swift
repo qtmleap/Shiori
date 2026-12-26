@@ -8,7 +8,7 @@ import ZIPFoundation
 
 /// Loaded EPUB (or CBZ/ZIP fallback) document backed by MIT-licensed `ZIPFoundation` and `SwiftSoup`.
 ///
-/// Thread-safety model: all stored properties are immutable after `init` except the lock-protected
+/// Thread-safety model: all stored properties are immutable once `EPUBParser` returns, except the lock-protected
 /// caches (`NSCache`, `wideState`, `aspectState`, `prefetchGeneration`, `loaderBox`). ZIP file handles are
 /// only touched through `ArchivePool`, which hands each `Archive` to exactly one caller at a time.
 public final class EPUBDocument: @unchecked Sendable {
@@ -22,7 +22,8 @@ public final class EPUBDocument: @unchecked Sendable {
 
     private let pool: ArchivePool
     private let entryLookup: [String: Entry]
-    let fingerprint: EPUBFileFingerprint?
+    /// Key of the persistent structure cache; `nil` = never persisted.
+    private(set) var fingerprint: EPUBFileFingerprint?
 
     private let imageCache = NSCache<NSNumber, CachedImage>()
     private let hiResCache = NSCache<NSNumber, CachedImage>()
@@ -60,7 +61,7 @@ public final class EPUBDocument: @unchecked Sendable {
         aspectRatios: [Int: CGFloat] = [:],
     ) {
         self.url = url
-        pool = ArchivePool(url: url, primary: archive)
+        pool = ArchivePool(url: url, primary: archive, fingerprint: fingerprint)
         self.entryLookup = entryLookup
         self.metadata = metadata
         self.pages = pages
@@ -91,14 +92,32 @@ public final class EPUBDocument: @unchecked Sendable {
         }
     }
 
+    /// The file changed while it was being parsed. Only for `EPUBParser.open`, before the document is shared.
+    func discardFingerprint() {
+        fingerprint = nil
+    }
+
     public var pageCount: Int { pages.count }
 
+    /// `true` when *any* page is an image. Use `isImageOnly` to decide whether chapter progress applies.
     public var isImageBasedManga: Bool {
         pages.contains {
             if case .image = $0.content { return true }
             return false
         }
     }
+
+    /// `true` when at least one page is reflowable text (also for books that mix text chapters with image pages).
+    public var hasTextPages: Bool {
+        pages.contains {
+            if case .text = $0.content { return true }
+            return false
+        }
+    }
+
+    /// `true` when no page has a position within itself, i.e. `chapterProgress` is meaningless for the whole book.
+    /// Unlike `isImageBasedManga`, an illustrated novel (image cover + text chapters) is *not* image-only.
+    public var isImageOnly: Bool { !hasTextPages }
 
     private var loader: PageImageLoader {
         loaderBox.withLock { box in
@@ -116,19 +135,11 @@ public final class EPUBDocument: @unchecked Sendable {
         return entryLookup[normalized] ?? entryLookup[normalized.lowercased()]
     }
 
-    private func extractData(at archivePath: String, isForeground: Bool) -> Data? {
+    /// `nil` when the entry is missing, unreadable or inflates beyond `EPUBParser.maxEntryBytes`.
+    func extractData(at archivePath: String, isForeground: Bool) -> Data? {
         guard let entry = lookupEntry(archivePath) else { return nil }
         return pool.withArchive(isForeground: isForeground) { archive in
-            var output = Data()
-            output.reserveCapacity(min(Int(clamping: entry.uncompressedSize), 64 << 20))
-            do {
-                _ = try archive.extract(entry, bufferSize: Self.extractBufferSize, skipCRC32: true) { chunk in
-                    output.append(chunk)
-                }
-                return output
-            } catch {
-                return nil
-            }
+            try? archive.extractBounded(entry, bufferSize: Self.extractBufferSize, skipCRC32: true)
         }
     }
 

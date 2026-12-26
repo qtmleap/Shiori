@@ -15,6 +15,7 @@ extension BookshelfView {
                     .foregroundStyle(Color("AccentColor"))
             }
             .accessibilityLabel("検索")
+            .accessibilityIdentifier("bookshelf.search")
 
             Menu {
                 Section("絞り込み") {
@@ -86,16 +87,24 @@ extension BookshelfView {
                     .foregroundStyle(Color("AccentColor"))
             }
             .tint(.primary)
+            .accessibilityIdentifier("bookshelf.filter")
 
             Menu {
+                importButton
                 Button {
                     showingNewShelfAlert = true
                 } label: {
                     Label("本棚を作成", systemImage: "folder.badge.plus")
                 }
-                if jellyfinClient.isConnected {
+                if jellyfinClient.isAuthenticationExpired {
                     Button {
-                        Task { await libraryStore.syncBooksFromJellyfin() }
+                        showingConnectionSheet = true
+                    } label: {
+                        Label("再ログイン", systemImage: "person.badge.key")
+                    }
+                } else if jellyfinClient.isConnected {
+                    Button {
+                        Task { await libraryStore.syncJellyfinLibraryReportingFailure(to: toastCenter) }
                     } label: {
                         Label("Jellyfin と同期", systemImage: "arrow.triangle.2.circlepath")
                     }
@@ -107,10 +116,16 @@ extension BookshelfView {
                     }
                 }
             } label: {
-                Image(systemName: ShioriToolbarIcons.add)
-                    .foregroundStyle(Color("AccentColor"))
+                if isImporting {
+                    ProgressView()
+                } else {
+                    Image(systemName: ShioriToolbarIcons.add)
+                        .foregroundStyle(Color("AccentColor"))
+                }
             }
             .tint(.primary)
+            .accessibilityLabel("追加")
+            .accessibilityIdentifier("bookshelf.add")
         }
     }
 

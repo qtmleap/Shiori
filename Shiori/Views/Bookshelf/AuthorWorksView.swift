@@ -9,7 +9,6 @@ struct AuthorWorksView: View {
     @Environment(LibraryStore.self) private var libraryStore
     @Environment(CatalogStore.self) private var catalog
     @Environment(SettingsStore.self) private var settingsStore
-    @Environment(DownloadManager.self) private var downloadManager
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var detailBook: MangaItem?
     @State private var availableWidth: CGFloat = 0
@@ -46,7 +45,7 @@ struct AuthorWorksView: View {
                             caption: book.displayTitle,
                             palette: palette,
                             showsContextMenu: true,
-                            onTap: { handleTap(book) },
+                            onTap: { onOpenBook(book, nil) },
                             onShowDetail: { detailBook = libraryStore.live(book) },
                         )
                     }
@@ -66,18 +65,7 @@ struct AuthorWorksView: View {
         .navigationBarTitleDisplayMode(.inline)
         .shioriScreenStyle(appearance)
         .sheet(item: $detailBook) { book in
-            BookDetailSheet(book: book, onRead: onOpenBook)
-        }
-    }
-
-    private func handleTap(_ book: MangaItem) {
-        let live = libraryStore.live(book)
-        if downloadManager.isDownloaded(live) {
-            onOpenBook(live, nil)
-        } else if live.source == .jellyfin {
-            libraryStore.downloadBook(live)
-        } else {
-            detailBook = live
+            BookDetailSheet(book: book)
         }
     }
 }

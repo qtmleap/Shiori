@@ -1,87 +1,6 @@
 import Foundation
 import Observation
 
-/// Live, per-book reading state — the single source of truth for progress and per-book reader options.
-///
-/// A view that reads `state.currentPage` is invalidated only when *this* book's state changes.
-/// Catalog snapshots (`MangaSeriesGroup.books`) may carry stale copies of these values; always prefer this object
-/// (or `LibraryStore.book(id:)`, which returns the live item) for progress UI and reader resume position.
-@Observable
-@MainActor
-public final class BookReadingState: Identifiable {
-    public let id: String
-    public internal(set) var currentPage: Int
-    public internal(set) var totalPages: Int
-    public internal(set) var lastReadDate: Date?
-    public internal(set) var isCompleted: Bool
-    public internal(set) var isFavorite: Bool
-    public internal(set) var preferredDirection: ReadingDirection?
-    public internal(set) var singleCoverOverride: Bool?
-    public internal(set) var spreadShiftOverride: Bool?
-    public internal(set) var preferredSpreadMode: SpreadMode?
-    public internal(set) var preferredVerticalMode: Bool?
-    public internal(set) var preferredMarginCrop: Bool?
-    /// Ribbon color of the lowest-page bookmark of this book (`nil` = no bookmarks). Use for cover ribbons.
-    public internal(set) var bookmarkColor: BookmarkRibbonColor?
-
-    public init(book: MangaItem) {
-        id = book.id
-        currentPage = book.currentPage
-        totalPages = book.totalPages
-        lastReadDate = book.lastReadDate
-        isCompleted = book.isCompleted
-        isFavorite = book.isFavorite
-        preferredDirection = book.preferredDirection
-        singleCoverOverride = book.singleCoverOverride
-        spreadShiftOverride = book.spreadShiftOverride
-        preferredSpreadMode = book.preferredSpreadMode
-        preferredVerticalMode = book.preferredVerticalMode
-        preferredMarginCrop = book.preferredMarginCrop
-        bookmarkColor = nil
-    }
-
-    public var bookId: String { id }
-
-    public var progress: Double {
-        guard totalPages > 0 else { return isCompleted ? 1.0 : 0.0 }
-        if isCompleted { return 1.0 }
-        return min(max(Double(currentPage + 1) / Double(totalPages), 0.0), 1.0)
-    }
-
-    public var isUnread: Bool { currentPage == 0 && !isCompleted && lastReadDate == nil }
-    public var isReading: Bool { !isUnread && !isCompleted }
-
-    /// Copies reading-state fields from `book`, assigning only values that actually changed.
-    func apply(_ book: MangaItem) { // swiftlint:disable:this cyclomatic_complexity
-        if currentPage != book.currentPage { currentPage = book.currentPage }
-        if totalPages != book.totalPages { totalPages = book.totalPages }
-        if lastReadDate != book.lastReadDate { lastReadDate = book.lastReadDate }
-        if isCompleted != book.isCompleted { isCompleted = book.isCompleted }
-        if isFavorite != book.isFavorite { isFavorite = book.isFavorite }
-        if preferredDirection != book.preferredDirection { preferredDirection = book.preferredDirection }
-        if singleCoverOverride != book.singleCoverOverride { singleCoverOverride = book.singleCoverOverride }
-        if spreadShiftOverride != book.spreadShiftOverride { spreadShiftOverride = book.spreadShiftOverride }
-        if preferredSpreadMode != book.preferredSpreadMode { preferredSpreadMode = book.preferredSpreadMode }
-        if preferredVerticalMode != book.preferredVerticalMode { preferredVerticalMode = book.preferredVerticalMode }
-        if preferredMarginCrop != book.preferredMarginCrop { preferredMarginCrop = book.preferredMarginCrop }
-    }
-
-    /// Writes this state's reading fields into `book`.
-    public func merge(into book: inout MangaItem) {
-        book.currentPage = currentPage
-        book.totalPages = totalPages
-        book.lastReadDate = lastReadDate
-        book.isCompleted = isCompleted
-        book.isFavorite = isFavorite
-        book.preferredDirection = preferredDirection
-        book.singleCoverOverride = singleCoverOverride
-        book.spreadShiftOverride = spreadShiftOverride
-        book.preferredSpreadMode = preferredSpreadMode
-        book.preferredVerticalMode = preferredVerticalMode
-        book.preferredMarginCrop = preferredMarginCrop
-    }
-}
-
 /// Reading progress, per-book reader options, history and bookmarks.
 @Observable
 @MainActor
@@ -92,13 +11,17 @@ public final class ReadingStateStore {
     public private(set) var history: [ReadingHistoryEntry] = []
     /// All bookmarks, most recently created/updated first.
     public private(set) var bookmarks: [ShioriBookmark] = []
-    /// Bookmarks grouped per book, sorted by `pageIndex`.
+    /// Bookmarks grouped per book, sorted by `pageIndex`, then `chapterProgress`.
     public private(set) var bookmarksByBookId: [String: [ShioriBookmark]] = [:]
     /// IDs of started-but-unfinished books, most recently read first.
     public private(set) var continueReadingBookIds: [String] = []
 
     @ObservationIgnored private var states: [String: BookReadingState] = [:]
     @ObservationIgnored private var bookmarkPageLookup: [String: [Int: ShioriBookmark]] = [:]
+    /// Everything stored, including entries of other accounts' books, which are never published. Same order as
+    /// `bookmarks` / `history`.
+    @ObservationIgnored private(set) var allPersistedBookmarks: [ShioriBookmark] = []
+    @ObservationIgnored private(set) var allPersistedHistory: [ReadingHistoryEntry] = []
     /// Resolves IDs to live `MangaItem`s for `continueReadingBooks`.
     @ObservationIgnored weak var catalog: CatalogStore?
 
@@ -138,7 +61,23 @@ public final class ReadingStateStore {
 
     // MARK: Loading
 
-    func load(books: [MangaItem], bookmarks: [ShioriBookmark], history: [ReadingHistoryEntry]) {
+    /// Publishes the parts of `bookmarks` / `history` that belong to `visibleBookIds` and keeps the rest aside.
+    /// The history limit applies to the visible entries only, so another account's reading never displaces them.
+    func load(
+        books: [MangaItem],
+        bookmarks: [ShioriBookmark],
+        history: [ReadingHistoryEntry],
+        visibleBookIds: Set<String>,
+    ) {
+        allPersistedBookmarks = bookmarks
+        allPersistedHistory = history
+        self.history = Array(history.lazy.filter { visibleBookIds.contains($0.bookId) }.prefix(Self.historyLimit))
+        replaceBookmarks(bookmarks.filter { visibleBookIds.contains($0.bookId) })
+        replaceBooks(books)
+    }
+
+    /// Replaces the per-book states, keeping the objects of books that stay.
+    func replaceBooks(_ books: [MangaItem]) {
         var newStates: [String: BookReadingState] = [:]
         newStates.reserveCapacity(books.count)
         for book in books {
@@ -150,8 +89,7 @@ public final class ReadingStateStore {
             }
         }
         states = newStates
-        self.history = Array(history.prefix(Self.historyLimit))
-        replaceBookmarks(bookmarks)
+        for book in books { refreshBookmarkColor(bookId: book.id) }
         rebuildContinueReading(from: books)
     }
 
@@ -162,6 +100,8 @@ public final class ReadingStateStore {
     func remove(bookIds: Set<String>) {
         guard !bookIds.isEmpty else { return }
         for id in bookIds { states.removeValue(forKey: id) }
+        allPersistedHistory.removeAll { bookIds.contains($0.bookId) }
+        allPersistedBookmarks.removeAll { bookIds.contains($0.bookId) }
         if history.contains(where: { bookIds.contains($0.bookId) }) {
             history.removeAll { bookIds.contains($0.bookId) }
         }
@@ -204,6 +144,8 @@ public final class ReadingStateStore {
     // MARK: History
 
     func recordHistory(_ entry: ReadingHistoryEntry) {
+        allPersistedHistory.removeAll { $0.bookId == entry.bookId }
+        allPersistedHistory.insert(entry, at: 0)
         var updated = history
         updated.removeAll { $0.bookId == entry.bookId }
         updated.insert(entry, at: 0)
@@ -215,7 +157,7 @@ public final class ReadingStateStore {
 
     // MARK: Bookmarks
 
-    /// Bookmarks of one book sorted by page (O(1) dictionary lookup).
+    /// Bookmarks of one book sorted by position (O(1) dictionary lookup).
     public func bookmarks(forBookId bookId: String) -> [ShioriBookmark] {
         bookmarksByBookId[bookId] ?? []
     }
@@ -226,13 +168,27 @@ public final class ReadingStateStore {
         return bookmarkPageLookup[bookId]?[pageIndex]
     }
 
-    func replaceBookmarks(_ marks: [ShioriBookmark]) {
+    /// First bookmark on `pageIndex`, in position order, that satisfies `predicate`. A text chapter is one page index,
+    /// so several bookmarks can share it.
+    public func bookmark(
+        forBookId bookId: String,
+        pageIndex: Int,
+        where predicate: (ShioriBookmark) -> Bool,
+    ) -> ShioriBookmark? {
+        bookmarksByBookId[bookId]?.first { $0.pageIndex == pageIndex && predicate($0) }
+    }
+
+    private static func isInPositionOrder(_ lhs: ShioriBookmark, _ rhs: ShioriBookmark) -> Bool {
+        (lhs.pageIndex, lhs.chapterProgress ?? 0) < (rhs.pageIndex, rhs.chapterProgress ?? 0)
+    }
+
+    private func replaceBookmarks(_ marks: [ShioriBookmark]) {
         bookmarks = marks
         var grouped: [String: [ShioriBookmark]] = [:]
         for mark in marks { grouped[mark.bookId, default: []].append(mark) }
         var lookup: [String: [Int: ShioriBookmark]] = [:]
         for (bookId, list) in grouped {
-            let sorted = list.sorted { $0.pageIndex < $1.pageIndex }
+            let sorted = list.sorted(by: Self.isInPositionOrder)
             grouped[bookId] = sorted
             var pages: [Int: ShioriBookmark] = [:]
             for mark in sorted where pages[mark.pageIndex] == nil { pages[mark.pageIndex] = mark }
@@ -246,14 +202,17 @@ public final class ReadingStateStore {
 
     /// Inserts or replaces (by `id`) a bookmark.
     func upsertBookmark(_ mark: ShioriBookmark) {
-        var all = bookmarks
-        if let idx = all.firstIndex(where: { $0.id == mark.id }) {
-            all[idx] = mark
-        } else {
-            all.insert(mark, at: 0)
-        }
-        bookmarks = all
+        Self.upsert(mark, in: &allPersistedBookmarks)
+        Self.upsert(mark, in: &bookmarks)
         rebuildBookmarkIndex(bookId: mark.bookId)
+    }
+
+    private static func upsert(_ mark: ShioriBookmark, in marks: inout [ShioriBookmark]) {
+        if let index = marks.firstIndex(where: { $0.id == mark.id }) {
+            marks[index] = mark
+        } else {
+            marks.insert(mark, at: 0)
+        }
     }
 
     @discardableResult
@@ -262,12 +221,13 @@ public final class ReadingStateStore {
         var all = bookmarks
         let removed = all.remove(at: idx)
         bookmarks = all
+        allPersistedBookmarks.removeAll { $0.id == id }
         rebuildBookmarkIndex(bookId: removed.bookId)
         return removed
     }
 
     private func rebuildBookmarkIndex(bookId: String) {
-        let sorted = bookmarks.filter { $0.bookId == bookId }.sorted { $0.pageIndex < $1.pageIndex }
+        let sorted = bookmarks.filter { $0.bookId == bookId }.sorted(by: Self.isInPositionOrder)
         if sorted.isEmpty {
             bookmarksByBookId.removeValue(forKey: bookId)
             bookmarkPageLookup.removeValue(forKey: bookId)

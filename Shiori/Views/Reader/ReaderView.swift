@@ -6,11 +6,14 @@ struct ReaderLaunchRequest: Identifiable, Hashable {
     let id = UUID()
     let book: MangaItem
     let initialPage: Int?
+    /// Position inside the text chapter at `initialPage`.
+    let initialChapterProgress: Double?
     let sourceID: String
 
-    init(book: MangaItem, initialPage: Int?, sourceID: String = "") {
+    init(book: MangaItem, initialPage: Int?, sourceID: String = "", initialChapterProgress: Double? = nil) {
         self.book = book
         self.initialPage = initialPage
+        self.initialChapterProgress = initialChapterProgress
         self.sourceID = sourceID.isEmpty ? "book-\(book.id)" : sourceID
     }
 }
@@ -18,11 +21,16 @@ struct ReaderLaunchRequest: Identifiable, Hashable {
 struct ReaderView: View {
     let book: MangaItem
     let initialPage: Int?
+    var initialChapterProgress: Double?
+    /// Closes the reader and opens another book; `nil` never offers the next volume.
+    var onOpenNextVolume: ((MangaItem) -> Void)?
 
     @Environment(LibraryStore.self) var libraryStore
     @Environment(\.dismiss) var dismiss
     @Environment(\.horizontalSizeClass) var sizeClass
     @Environment(\.scenePhase) var scenePhase
+    /// The app's toasts, which the full-screen cover hides; repeated here so that a failed save is seen while reading.
+    @Environment(AppToastCenter.self) private var toastCenter: AppToastCenter?
 
     var readingState: ReadingStateStore { libraryStore.readingState }
     var settingsStore: SettingsStore { libraryStore.settingsStore }
@@ -44,6 +52,18 @@ struct ReaderView: View {
     @State var slotsRevision: Int = 0
     @State var containerSize: CGSize = UIScreen.main.bounds.size
     @State var progressSaveTask: Task<Void, Never>?
+    /// Page the book was opened at. Nothing is saved until the reader leaves it (or scrolls / turns inside it).
+    @State var openedPage: Int?
+    @State var openedMaxVisiblePage: Int?
+    @State var hasUserNavigated = false
+    @State var hasUnsavedProgressChange = false
+    @State var maxVisiblePage = 0
+    /// Position inside the current text chapter as shown by the HUD (`1` = chapter end on screen).
+    @State var displayedChapterProgress: Double = 0
+    @State var displayedTextPage: DisplayedTextPage?
+    /// Explicit move for the Webtoon feed; the paged container is driven through `controllerBox`.
+    @State var jumpRequest: ReaderJumpRequest?
+    @State var lastProgressEventTime: CFTimeInterval = 0
 
     @State var direction: ReadingDirection = .rtl
     @State var singleCover: Bool = true
@@ -54,6 +74,8 @@ struct ReaderView: View {
     /// Loupe touch / snapshot state is isolated here: drags only re-evaluate `LoupeOverlayView`.
     @State var loupe = LoupeState()
     @State var controllerBox = ReaderControllerBox()
+    /// In-chapter positions of text EPUB chapters (kept across rotation, layout and style changes).
+    @State var textProgressStore = TextProgressStore()
 
     // Slider scrubbing: only the preview card changes while dragging; the page jumps once on release.
     @State var isScrubbing: Bool = false
@@ -76,20 +98,11 @@ struct ReaderView: View {
         }
     }
 
+    /// Webtoon mode has no page container to take the loupe's snapshot from.
+    var isLoupeAvailable: Bool { settings.layoutMode != .webtoon }
+
     var currentSlot: SpreadSlot? {
         slots.indices.contains(currentSlotIndex) ? slots[currentSlotIndex] : nil
-    }
-
-    /// O(1) bookmark lookup for the pages on screen (dictionary lookups, no scan).
-    var activeBookmark: ShioriBookmark? {
-        if let slot = currentSlot {
-            for pageIndex in slot.pageIndices {
-                if let mark = readingState.bookmark(forBookId: book.id, pageIndex: pageIndex) {
-                    return mark
-                }
-            }
-        }
-        return readingState.bookmark(forBookId: book.id, pageIndex: currentPage)
     }
 
     var body: some View {
@@ -104,6 +117,13 @@ struct ReaderView: View {
             // frame.
             if let document {
                 readerCanvas(document: document)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("reader.canvas")
+                    .accessibilityAction(named: Text("次のページ")) { turnPage(by: 1) }
+                    .accessibilityAction(named: Text("前のページ")) { turnPage(by: -1) }
+                    .accessibilityAction(named: showHUD ? Text("メニューを隠す") : Text("メニューを表示")) {
+                        handleTap(action: .toggleHUD)
+                    }
                     .ignoresSafeArea()
             }
 
@@ -136,6 +156,7 @@ struct ReaderView: View {
                                         .frame(width: 20, height: 42)
                                         .shadow(color: .black.opacity(0.42), radius: 4, y: 2)
                                 }
+                                .accessibilityLabel("しおりを編集")
                                 .padding(.trailing, 20)
                             }
                             .padding(.top, showHUD ? (settings.interactionMode == .books ? 68 : 60) : 0)
@@ -167,9 +188,13 @@ struct ReaderView: View {
                             .allowsHitTesting(false)
                     }
 
+                    nextVolumeOverlay
+
                     // Translucent HUD overlaid cleanly on top of full-bleed page
                     if showHUD {
                         hudOverlay(document: document, bookmark: activeMark)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("reader.hud")
                             .transition(.opacity)
                     }
                 }
@@ -185,11 +210,16 @@ struct ReaderView: View {
                 }
             }
         }
+        .overlay {
+            // Clears the bottom HUD.
+            if let toastCenter { AppToastOverlay(center: toastCenter, bottomPadding: showHUD ? 136 : 48) }
+        }
         // Guarantees white status bar text on dark background & hides status bar reliably inside fullScreenCover
         .preferredColorScheme(darkBackground ? .dark : .light)
         .statusBarHidden(!showHUD)
         .persistentSystemOverlays(showHUD ? .automatic : .hidden)
         .background(StatusBarHidingBridge(hidden: !showHUD))
+        .background(ReaderKeyboardBridge(isEnabled: !isShowingSheet, onCommand: handleKeyCommand))
         .task {
             await loadBook()
         }
@@ -218,11 +248,31 @@ struct ReaderView: View {
             if currentPage != primary {
                 currentPage = primary
             }
+            noteVisibleSlotChanged()
+        }
+        // A rotation can add the final page to the screen without changing the slot index.
+        .onChange(of: slotsRevision) { _, _ in
+            noteVisibleSlotChanged()
         }
         .onChange(of: currentPage) { _, newPage in
-            scheduleDebouncedProgressSave()
             // During scrubbing `currentPage` never changes, so no decode / prefetch work runs until release.
             document?.prefetchPages(around: newPage, radius: 3)
+            noteCurrentPageChanged(to: newPage)
+        }
+        .onChange(of: settings.layoutMode) { _, _ in
+            guard !isLoupeAvailable else { return }
+            loupeModeActive = false
+            loupe.end()
+        }
+        .onChange(of: showHUD) { _, _ in
+            refreshDisplayedChapterProgress()
+        }
+        // A known layout is applied without `onTextLayoutReady`, after this update.
+        .onChange(of: containerSize) { _, _ in
+            Task { refreshDisplayedChapterProgress() }
+        }
+        .onChange(of: settings.textStyle) { _, _ in
+            Task { refreshDisplayedChapterProgress() }
         }
         .sheet(isPresented: Binding(
             get: { showingSettingsSheet && !isRegularWidth },
@@ -233,14 +283,7 @@ struct ReaderView: View {
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
         .sheet(isPresented: $showingBookmarkSheet) {
-            BookmarkEditorSheet(
-                book: book,
-                pageIndex: currentPage,
-                totalPages: document?.pageCount ?? book.totalPages,
-                chapterTitle: document?.chapterTitle(forPage: currentPage),
-                existing: activeBookmark,
-            )
-            .presentationDetents([.medium, .large])
+            bookmarkEditor
         }
         .sheet(isPresented: $showingThumbnailsSheet) {
             if let document {
@@ -250,9 +293,9 @@ struct ReaderView: View {
                     widePageIndices: widePageIndices,
                     currentPage: currentPage,
                     direction: direction,
-                ) { targetPage in
-                    jumpToPage(targetPage)
-                }
+                    onSelectPage: { jumpToPage($0) },
+                    onSelectBookmark: { jump(to: $0) },
+                )
             }
         }
     }

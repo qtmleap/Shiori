@@ -3,14 +3,19 @@ import SwiftUI
 
 struct BookDetailSheet: View {
     let book: MangaItem
-    let onRead: (MangaItem, Int?) -> Void
 
     @Environment(LibraryStore.self) private var libraryStore
     @Environment(CatalogStore.self) private var catalog
     @Environment(ReadingStateStore.self) private var readingStore
     @Environment(SettingsStore.self) private var settingsStore
     @Environment(DownloadManager.self) private var downloadManager
+    @Environment(\.bookOpener) private var bookOpener
     @Environment(\.dismiss) private var dismiss
+    @State private var confirmingMarkAsUnread = false
+    @State private var confirmingDeleteDownload = false
+    @State private var confirmingRemove = false
+    /// Errors of this sheet; the app's toasts are hidden behind it.
+    @State private var sheetToasts = AppToastCenter()
 
     var body: some View {
         // O(1) live lookups: catalog metadata / shelves from the catalog, progress from `BookReadingState`.
@@ -18,6 +23,7 @@ struct BookDetailSheet: View {
         let reading = readingStore.state(for: liveBook)
         let download = downloadManager.progress(for: liveBook)
         let isDownloaded = download.state.isDownloaded
+        let percent = ReadingProgressMath.displayPercent(progress: reading.progress, isCompleted: reading.isCompleted)
         NavigationStack {
             List {
                 Section {
@@ -43,7 +49,7 @@ struct BookDetailSheet: View {
                                     .foregroundStyle(.secondary)
                             }
                             if let bytes = liveBook.fileSizeBytes {
-                                Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                                Text(ByteSizeText.file(bytes))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -51,7 +57,7 @@ struct BookDetailSheet: View {
                                 .tint(Color.accentColor)
                             Text(reading
                                 .isCompleted ? String(localized: "読了済み") :
-                                String(localized: "読書進捗: \(Int(reading.progress * 100))%"))
+                                String(localized: "読書進捗: \(percent)%"))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -62,8 +68,7 @@ struct BookDetailSheet: View {
                 Section {
                     if isDownloaded {
                         Button {
-                            dismiss()
-                            onRead(libraryStore.live(book), nil)
+                            read()
                         } label: {
                             Label(
                                 reading
@@ -73,6 +78,13 @@ struct BookDetailSheet: View {
                             )
                             .font(.headline)
                         }
+                    } else if case let .downloading(fraction) = download.state {
+                        downloadProgressRow(fraction)
+                    } else if liveBook.source == .jellyfin, !liveBook.isSupportedFormat {
+                        Button {} label: {
+                            Label(UnsupportedFormatFeedback.message(for: liveBook), systemImage: "icloud.slash")
+                        }
+                        .disabled(true)
                     } else if liveBook.source == .jellyfin {
                         Button {
                             libraryStore.downloadBook(libraryStore.live(book))
@@ -89,6 +101,17 @@ struct BookDetailSheet: View {
                             reading.isFavorite ? String(localized: "お気に入り解除") : String(localized: "お気に入り"),
                             systemImage: reading.isFavorite ? "heart.slash" : "heart",
                         )
+                    }
+
+                    if !reading.isUnread {
+                        Button(role: .destructive) {
+                            confirmingMarkAsUnread = true
+                        } label: {
+                            Label("未読に戻す", systemImage: "arrow.counterclockwise")
+                        }
+                        .markAsUnreadConfirmation(isPresented: $confirmingMarkAsUnread) {
+                            libraryStore.markAsUnread(bookId: liveBook.id)
+                        }
                     }
                 }
 
@@ -124,8 +147,7 @@ struct BookDetailSheet: View {
                     Section("挟んでいるしおり (\(bookMarks.count))") {
                         ForEach(bookMarks) { mark in
                             Button {
-                                dismiss()
-                                onRead(libraryStore.live(book), mark.pageIndex)
+                                read(page: mark.pageIndex, chapterProgress: mark.chapterProgress)
                             } label: {
                                 HStack(spacing: 10) {
                                     ShioriRibbonShape()
@@ -145,21 +167,7 @@ struct BookDetailSheet: View {
                     }
                 }
 
-                Section("管理") {
-                    if isDownloaded && liveBook.source == .jellyfin {
-                        Button(role: .destructive) {
-                            libraryStore.deleteDownloadedFile(for: libraryStore.live(book))
-                        } label: {
-                            Label("キャッシュ削除", systemImage: "trash")
-                        }
-                    }
-                    Button(role: .destructive) {
-                        libraryStore.deleteBook(liveBook)
-                        dismiss()
-                    } label: {
-                        Label("本棚から削除", systemImage: "trash.fill")
-                    }
-                }
+                managementSection(liveBook, isDownloaded: isDownloaded)
             }
             .navigationTitle("書籍詳細")
             .navigationBarTitleDisplayMode(.inline)
@@ -169,6 +177,61 @@ struct BookDetailSheet: View {
                     Button("完了") { dismiss() }
                 }
             }
+            // A failed re-download keeps the old file readable, so the rows stay as they are.
+            .onChange(of: download.lastErrorMessage, initial: true) { _, message in
+                if let message { sheetToasts.show(message, isError: true) }
+            }
+            // The library switched to another account or was erased.
+            .onChange(of: libraryStore.activeSessionRevision) { _, _ in
+                if libraryStore.activeBook(id: book.id) == nil { dismiss() }
+            }
         }
+        .appToastOverlay(sheetToasts)
+    }
+
+    private func downloadProgressRow(_ fraction: Double) -> some View {
+        HStack(spacing: 12) {
+            ProgressView(value: fraction)
+                .tint(Color.accentColor)
+                .accessibilityLabel("ダウンロード中…")
+            Button("キャンセル") {
+                bookOpener?.cancelDownload(bookId: book.id)
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+
+    /// Jellyfin manages its own catalog, so only the downloaded copy of its books can be deleted here.
+    @ViewBuilder
+    private func managementSection(_ liveBook: MangaItem, isDownloaded: Bool) -> some View {
+        if LibraryStore.canRemoveFromLibrary(liveBook) {
+            Section("管理") {
+                Button(role: .destructive) {
+                    confirmingRemove = true
+                } label: {
+                    Label("本棚から削除", systemImage: "trash.fill")
+                }
+                .removeFromLibraryConfirmation(isPresented: $confirmingRemove) {
+                    libraryStore.removeLocalBook(liveBook)
+                    dismiss()
+                }
+            }
+        } else if isDownloaded {
+            Section("管理") {
+                Button(role: .destructive) {
+                    confirmingDeleteDownload = true
+                } label: {
+                    Label("ダウンロードファイルを削除", systemImage: "trash")
+                }
+                .deleteDownloadConfirmation(isPresented: $confirmingDeleteDownload) {
+                    libraryStore.deleteDownloadedFile(for: liveBook)
+                }
+            }
+        }
+    }
+
+    private func read(page: Int? = nil, chapterProgress: Double? = nil) {
+        dismiss()
+        bookOpener?.open(bookId: book.id, page: page, chapterProgress: chapterProgress)
     }
 }
