@@ -1,15 +1,13 @@
 import Foundation
-import Get
 
 extension JellyfinClient {
     // MARK: - Library Browsing
 
     public func fetchUserViews() async throws -> [JellyfinBaseItem] {
         guard let session, let token = accessToken else { throw JellyfinError.notAuthenticated }
-        let client = try makeAPIClient(baseURL: session.serverURL, token: token)
         return try await authenticatedFetch {
-            let response: JellyfinItemsResponse = try await client.send(Request(path: "/Users/\(session.userId)/Views")).value
-            return response.items
+            let request = JellyfinRequests.UserViews(userId: session.userId)
+            return try await send(request, baseURL: session.serverURL, token: token).items
         }
     }
 
@@ -20,7 +18,6 @@ extension JellyfinClient {
         onlyBooks: Bool = false,
     ) async throws -> [JellyfinBaseItem] {
         guard let session, let token = accessToken else { throw JellyfinError.notAuthenticated }
-        let client = try makeAPIClient(baseURL: session.serverURL, token: token)
 
         var query: [(String, String?)] = [
             ("Fields", "Overview,Path,DateCreated,UserData,Tags,Genres,People,ParentId,ProductionYear,PremiereDate"),
@@ -37,12 +34,8 @@ extension JellyfinClient {
         }
 
         return try await authenticatedFetch {
-            let req = Request<JellyfinItemsResponse>(
-                path: "/Users/\(session.userId)/Items",
-                method: .get,
-                query: query,
-            )
-            return try await client.send(req).value.items
+            let request = JellyfinRequests.UserItems(userId: session.userId, query: query)
+            return try await send(request, baseURL: session.serverURL, token: token).items
         }
     }
 
@@ -50,7 +43,6 @@ extension JellyfinClient {
     /// Any partial, duplicated, or session-inconsistent result throws instead of returning incomplete data.
     public func fetchAllBooks() async throws -> [JellyfinBaseItem] {
         guard let session, let token = accessToken else { throw JellyfinError.notAuthenticated }
-        let client = try makeAPIClient(baseURL: session.serverURL, token: token)
         return try await JellyfinBookSnapshot.fetchAll(
             sessionKey: { [weak self] in
                 guard let self, let session = self.session, let token = accessToken else { return nil }
@@ -58,12 +50,9 @@ extension JellyfinClient {
             },
             fetchPage: { startIndex, limit in
                 try await authenticatedFetch {
-                    let req = Request<JellyfinItemsResponse>(
-                        path: "/Users/\(session.userId)/Items",
-                        method: .get,
-                        query: JellyfinBookSnapshot.pageQuery(startIndex: startIndex, limit: limit),
-                    )
-                    let response = try await client.send(req).value
+                    let query = JellyfinBookSnapshot.pageQuery(startIndex: startIndex, limit: limit)
+                    let request = JellyfinRequests.UserItems(userId: session.userId, query: query)
+                    let response = try await send(request, baseURL: session.serverURL, token: token)
                     return JellyfinBookPage(items: response.items, totalRecordCount: response.totalRecordCount)
                 }
             },
@@ -73,7 +62,6 @@ extension JellyfinClient {
     /// Carries no credentials; load it with `coverImageURLRequest(itemId:tag:maxWidth:)`. `nil` when signed out.
     public func coverImageURL(itemId: String, tag: String? = nil, maxWidth: Int = 500) -> URL? {
         guard let session, accessToken != nil else { return nil }
-        var components = URLComponents(string: "\(session.serverURL)/Items/\(itemId)/Images/Primary")
         var items = [
             URLQueryItem(name: "maxWidth", value: "\(maxWidth)"),
             URLQueryItem(name: "quality", value: "90"),
@@ -81,8 +69,11 @@ extension JellyfinClient {
         if let tag, !tag.isEmpty {
             items.append(URLQueryItem(name: "tag", value: tag))
         }
-        components?.queryItems = items
-        return components?.url
+        return try? JellyfinURLBuilder.buildURL(
+            baseURL: JellyfinURLBuilder.validatedBaseURL(session.serverURL),
+            pathSegments: ["Items", itemId, "Images", "Primary"],
+            queryItems: items,
+        )
     }
 
     /// Cover request authenticated through headers, so the token never ends up in URLs, caches or logs.
@@ -103,9 +94,10 @@ extension JellyfinClient {
         guard let session, let token = accessToken else {
             throw JellyfinError.notAuthenticated
         }
-        guard let url = URL(string: "\(session.serverURL)/Items/\(itemId)/Download") else {
-            throw JellyfinError.invalidURL
-        }
+        let url = try JellyfinURLBuilder.buildURL(
+            baseURL: JellyfinURLBuilder.validatedBaseURL(session.serverURL),
+            pathSegments: ["Items", itemId, "Download"],
+        )
         return authenticatedRequest(url: url, token: token)
     }
 }

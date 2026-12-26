@@ -11,7 +11,7 @@ Jellyfin 対応の iOS / iPadOS ネイティブ漫画ビューワー（SwiftUI�
 
 - **[ZIPFoundation](https://github.com/weichsel/ZIPFoundation)** (MIT) — EPUB / ZIP / CBZ のストリーミング展開・アーカイブ生成
 - **[SwiftSoup](https://github.com/scinfu/SwiftSoup)** (MIT) — `container.xml` / `package.opf` / `nav.xhtml` / `toc.ncx` / XHTML 内画像の XML・HTML DOM 解析
-- **[Get](https://github.com/kean/Get)** (MIT) — Jellyfin REST API & クイックコネクト用 `APIClient`
+- **[Alamofire](https://github.com/Alamofire/Alamofire)** (MIT) — Jellyfin REST API & クイックコネクトの HTTP 通信（型付き `RequestType`）
 - **[Nuke](https://github.com/kean/Nuke)** (MIT) — 表紙画像の非同期取得・メモリ＆ディスクキャッシュ
 - **[KeychainAccess](https://github.com/kishikawakatsumi/KeychainAccess)** (MIT) — Jellyfin アクセストークンの Keychain 保存
 

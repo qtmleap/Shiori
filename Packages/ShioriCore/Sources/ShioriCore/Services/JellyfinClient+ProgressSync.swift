@@ -1,5 +1,5 @@
+import Alamofire
 import Foundation
-import Get
 
 extension JellyfinClient {
     // MARK: - Serialized Book Mutations
@@ -38,18 +38,19 @@ extension JellyfinClient {
     }
 
     /// Sends `request` only while `auth` is still the active login.
-    private func sendVoid(_ request: Request<Void>, auth: JellyfinAuthenticatedContext) async throws {
+    private func sendEmpty<R: RequestType>(
+        _ request: R,
+        auth: JellyfinAuthenticatedContext,
+    ) async throws where R.ResponseType == Empty {
         try ensureCurrent(auth)
-        let client = try makeAPIClient(baseURL: auth.session.serverURL, token: auth.token)
-        try await authenticatedFetch { _ = try await client.send(request) }
+        try await authenticatedFetch { _ = try await send(request, baseURL: auth.session.serverURL, token: auth.token) }
     }
 
     public func fetchUserData(itemId: String, auth: JellyfinAuthenticatedContext) async throws -> JellyfinUserData {
         try ensureCurrent(auth)
-        let client = try makeAPIClient(baseURL: auth.session.serverURL, token: auth.token)
+        let request = JellyfinRequests.UserData(userId: auth.session.userId, itemId: itemId)
         let userData = try await authenticatedFetch {
-            let request = Request<JellyfinUserData>(path: "/Users/\(auth.session.userId)/Items/\(itemId)/UserData")
-            return try await client.send(request).value
+            try await send(request, baseURL: auth.session.serverURL, token: auth.token)
         }
         // The answer decides whether a local edit is discarded, so it must belong to the current login.
         try ensureCurrent(auth)
@@ -57,17 +58,14 @@ extension JellyfinClient {
     }
 
     public func pushFavorite(itemId: String, isFavorite: Bool, auth: JellyfinAuthenticatedContext) async throws {
-        let request = Request<Void>(
-            path: "/Users/\(auth.session.userId)/FavoriteItems/\(itemId)",
-            method: isFavorite ? .post : .delete,
-        )
-        try await sendVoid(request, auth: auth)
+        let request = JellyfinRequests.SetFavorite(userId: auth.session.userId, itemId: itemId, isFavorite: isFavorite)
+        try await sendEmpty(request, auth: auth)
     }
 
     /// One request per action. Only the explicit `.markUnplayed` uses `DELETE PlayedItems`, which also resets the
     /// server position.
     public func pushReadingProgress(_ request: JellyfinProgressPushRequest, auth: JellyfinAuthenticatedContext) async throws {
-        let userPath = "/Users/\(auth.session.userId)"
+        let userId = auth.session.userId
         let isMarkingCompleted = request.action == .markCompleted
         switch request.action {
             case .updatePosition, .markCompleted:
@@ -77,12 +75,12 @@ extension JellyfinClient {
                     isFavorite: nil,
                     lastPlayedDate: request.lastReadDate.map(JellyfinDateCoding.format),
                 )
-                try await sendVoid(
-                    Request(path: "\(userPath)/Items/\(request.itemId)/UserData", method: .post, body: update),
+                try await sendEmpty(
+                    JellyfinRequests.UpdateUserData(userId: userId, itemId: request.itemId, update: update),
                     auth: auth,
                 )
             case .markUnplayed:
-                try await sendVoid(Request(path: "\(userPath)/PlayedItems/\(request.itemId)", method: .delete), auth: auth)
+                try await sendEmpty(JellyfinRequests.MarkUnplayed(userId: userId, itemId: request.itemId), auth: auth)
         }
     }
 
