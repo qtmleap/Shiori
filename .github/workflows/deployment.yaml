@@ -71,9 +71,21 @@ jobs:
       - name: Select latest Xcode
         run: |
           set -euo pipefail
-          XCODE_APP=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1 || true)
+          shopt -s nullglob nocasematch
+          XCODE_APP=""
+          for app in /Applications/Xcode_27*.app; do
+            [[ "$app" == *beta* ]] && continue
+            XCODE_APP="$app"
+          done
           if [ -z "$XCODE_APP" ]; then
-            XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1 || true)
+            for app in /Applications/Xcode_*.app /Applications/Xcode.app; do
+              [[ "$app" == *beta* ]] && continue
+              XCODE_APP="$app"
+            done
+          fi
+          if [ -z "$XCODE_APP" ]; then
+            echo "::error::No Xcode installation found under /Applications."
+            exit 1
           fi
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
@@ -128,7 +140,7 @@ jobs:
             beta|verify)
               REQUIRED+=(MATCH_PASSWORD MATCH_AUTH)
               # Add SPM_TOKEN to REQUIRED if the app depends on private qtmleap/QuantumLeap.
-              if grep -q "qtmleap/QuantumLeap" *.xcodeproj/project.pbxproj Packages/*/Package.swift 2>/dev/null; then
+              if grep -q "qtmleap/QuantumLeap" ./*.xcodeproj/project.pbxproj Packages/*/Package.swift 2>/dev/null; then
                 REQUIRED+=(SPM_TOKEN)
               fi
               ;;
