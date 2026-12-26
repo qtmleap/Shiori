@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Apple iOS 18 Tinted Icon grayscale background -->
+    <linearGradient id="tintBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#242424"/>
+      <stop offset="100%" stop-color="#0D0D0D"/>
+    </linearGradient>
+    <linearGradient id="tintGlyph" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#CFCFCF"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#tintBg)"/>
+
+  <path d="M 352 216
+           C 352 178 382 148 420 148
+           L 684 148
+           C 722 148 752 178 752 216
+           L 752 746
+           C 752 775 718 791 695 772
+           L 552 652
+           L 409 772
+           C 386 791 352 775 352 746
+           Z"
+        fill="#FFFFFF"
+        fill-opacity="0.36"/>
+
+  <path d="M 272 276
+           C 272 238 302 208 340 208
+           L 604 208
+           C 642 208 672 238 672 276
+           L 672 806
+           C 672 835 638 851 615 832
+           L 472 712
+           L 329 832
+           C 306 851 272 835 272 806
+           Z"
+        fill="url(#tintGlyph)"/>
+</svg>

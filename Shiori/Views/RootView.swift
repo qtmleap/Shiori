@@ -1,0 +1,237 @@
+import ShioriCore
+import SwiftUI
+
+struct RootView: View {
+    @Environment(LibraryStore.self) private var libraryStore
+    @Environment(SettingsStore.self) private var settingsStore
+    @Environment(JellyfinClient.self) private var jellyfinClient
+    @Environment(AppLockManager.self) private var lockManager
+    @Environment(\.scenePhase) private var scenePhase
+
+    @AppStorage("shiori.hasCompletedOnboarding") private var hasCompletedOnboarding: Bool = false
+    @Namespace private var readerZoomNamespace
+    @State private var transitionBox = ReaderTransitionSourceBox()
+    @State private var selectedTab: Int = 0
+    @State private var opener: BookOpener
+    @State private var toastCenter = AppToastCenter()
+    @State private var showingFirstLaunchLogin: Bool = false
+    /// Lock screen / privacy blur, in a window above every presentation (see `AppLockWindowPresenter`).
+    @State private var lockWindow = AppLockWindowPresenter()
+    /// Foreground = `.active` seen and no `.background` since (transient `.inactive` bounces keep the monitor alive).
+    @State private var isInForeground: Bool = false
+    @State private var autoSync = LibraryAutoSyncCoordinator()
+
+    /// - Parameter initialReaderLaunch: Opens the reader right away (hosted UI tests).
+    init(initialReaderLaunch: ReaderLaunchRequest? = nil) {
+        _opener = State(initialValue: BookOpener(readerLaunch: initialReaderLaunch))
+    }
+
+    /// Identity of one auto-sync period; any change cancels the running monitor and starts a fresh one.
+    private struct AutoSyncKey: Hashable {
+        let serverURL: String
+        let userId: String
+        let token: String
+    }
+
+    private var autoSyncKey: AutoSyncKey? {
+        guard isInForeground, libraryStore.isLoaded, let session = jellyfinClient.session,
+              let token = jellyfinClient.accessToken, !token.isEmpty
+        else {
+            return nil
+        }
+        return AutoSyncKey(serverURL: session.serverURL, userId: session.userId, token: token)
+    }
+
+    /// Mirrored shelf appearance only — reader-setting changes never invalidate the root.
+    private var appearance: ShelfAppearance {
+        settingsStore.shelfAppearance
+    }
+
+    var body: some View {
+        ZStack {
+            if libraryStore.isLoaded, libraryStore.persistenceLoadFailed {
+                // An unreadable library must not look like an empty one.
+                PersistenceRecoveryView(toasts: toastCenter)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background { WoodShelfBackdrop(appearance: appearance) }
+            } else if libraryStore.isLoaded {
+                TabView(selection: $selectedTab) {
+                    BookshelfView(onOpenBook: openBook)
+                        .tabItem {
+                            Label("本棚", systemImage: "books.vertical.fill")
+                        }
+                        .tag(0)
+
+                    DiscoverView(onOpenBook: openBook)
+                        .tabItem {
+                            Label("見つける", systemImage: "sparkles")
+                        }
+                        .tag(1)
+
+                    BookmarksHistoryView()
+                        .tabItem {
+                            Label("しおり・履歴", systemImage: "bookmark.fill")
+                        }
+                        .tag(2)
+
+                    SettingsView(onOpenBook: openBook)
+                        .tabItem {
+                            Label("設定", systemImage: "gearshape.fill")
+                        }
+                        .tag(3)
+                }
+                .tint(.accentColor)
+                .environment(\.readerTransition, ReaderTransitionContext(namespace: readerZoomNamespace, box: transitionBox))
+                .environment(\.bookOpener, opener)
+                .environment(toastCenter)
+                .fullScreenCover(item: $opener.readerLaunch, onDismiss: readerDidDismiss) { request in
+                    ReaderView(
+                        book: request.book,
+                        initialPage: request.initialPage,
+                        initialChapterProgress: request.initialChapterProgress,
+                        onOpenNextVolume: opener.openAfterReader,
+                    )
+                    .shioriReaderZoomDestination(sourceID: request.sourceID, namespace: readerZoomNamespace)
+                    // Attached outside the `.environment(toastCenter)` above, so the cover does not inherit it.
+                    .environment(toastCenter)
+                }
+            } else {
+                // Lightweight launch placeholder while the persisted library loads in the background
+                // (never treat a not-yet-loaded library as empty).
+                WoodShelfBackdrop(appearance: appearance)
+            }
+
+            // Opaque filler only, so content never flashes before the lock window is attached (cold launch).
+            // The interactive lock screen lives in `lockWindow`, above sheets and `fullScreenCover`s.
+            if lockManager.isLocked {
+                WoodShelfBackdrop(appearance: appearance)
+                    .ignoresSafeArea()
+                    .zIndex(100)
+            }
+        }
+        // Clears the tab bar.
+        .appToastOverlay(toastCenter, bottomPadding: 64)
+        .background {
+            WindowSceneReader { scene in
+                lockWindow.attach(
+                    to: scene,
+                    lockManager: lockManager,
+                    settingsStore: settingsStore,
+                    onEmergencyReset: libraryStore.performEmergencyLockReset,
+                )
+            }
+        }
+        .preferredColorScheme(ShioriPalette(appearance: appearance).preferredColorScheme)
+        .tint(.accentColor)
+        .fullScreenCover(isPresented: $showingFirstLaunchLogin) {
+            ServerConnectionView(
+                mode: .onboarding,
+                onComplete: {
+                    hasCompletedOnboarding = true
+                    showingFirstLaunchLogin = false
+                },
+                onSkip: {
+                    hasCompletedOnboarding = true
+                },
+            )
+            .environment(toastCenter)
+        }
+        .onChange(of: libraryStore.persistenceWriteError, initial: true) { _, reason in
+            if let reason { toastCenter.show(PersistenceFeedback.writeFailure(reason), isError: true) }
+        }
+        .onChange(of: jellyfinClient.isAuthenticationExpired) { _, isExpired in
+            if isExpired { toastCenter.show(SyncFeedback.authenticationExpiredMessage, isError: true) }
+        }
+        .onAppear {
+            opener.attach(library: libraryStore, toasts: toastCenter)
+            applyGlobalWindowTint()
+            // `onChange` does not fire for the initial phase, so a cold launch straight into `.active` needs this.
+            isInForeground = scenePhase == .active
+        }
+        .task {
+            // Decide onboarding only once the persisted library has been loaded.
+            await libraryStore.waitUntilLoaded()
+            presentFirstLaunchLoginIfNeeded()
+        }
+        .onChange(of: libraryStore.activeSessionRevision) { _, _ in
+            opener.sessionDidChange()
+        }
+        .onChange(of: libraryStore.persistenceLoadFailed) { _, _ in
+            presentFirstLaunchLoginIfNeeded()
+        }
+        .task(id: autoSyncKey) {
+            await runLibraryAutoSync()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+                case .active:
+                    lockWindow.isInactive = false
+                    isInForeground = true
+                    if lockManager.isLocked {
+                        Task { await lockManager.unlock() }
+                    }
+                case .inactive:
+                    lockWindow.isInactive = true
+                case .background:
+                    lockWindow.isInactive = true
+                    isInForeground = false
+                    lockManager.lockIfNeeded()
+                @unknown default:
+                    break
+            }
+            // Synchronously, so the app-switcher snapshot is already covered.
+            lockWindow.refresh()
+        }
+    }
+
+    /// Keeps the library fresh while connected and foregrounded (see `LibraryAutoSyncCoordinator`).
+    /// Cancelled by `.task(id:)` on background, sign-out, or account/server change.
+    private func runLibraryAutoSync() async {
+        guard let key = autoSyncKey else { return }
+        await autoSync.run(
+            sessionID: "\(key.serverURL)|\(key.userId)",
+            events: { try jellyfinClient.libraryEvents() },
+            isExternalSyncRunning: { libraryStore.catalog.isSyncingJellyfin },
+            lastSyncSucceeded: { !libraryStore.catalog.lastSyncFailed },
+            sync: {
+                // Failures (including a failed page) surface only through `lastSyncFailed`, which the early returns
+                // (dropped connection, sync started elsewhere meanwhile) leave untouched — never count those as success.
+                guard jellyfinClient.isConnected, !libraryStore.catalog.isSyncingJellyfin else { return false }
+                await libraryStore.syncBooksFromJellyfin()
+                return !libraryStore.catalog.lastSyncFailed
+            },
+        )
+    }
+
+    private func readerDidDismiss() {
+        opener.readerDidClose()
+        // Last, so that an unsaved library is not replaced by another message.
+        PersistenceFeedback.reportOutstandingFailure(libraryStore.persistenceWriteError, to: toastCenter)
+    }
+
+    private func openBook(_ book: MangaItem, page: Int?) {
+        opener.open(bookId: book.id, page: page, sourceID: transitionBox.consumeSourceID())
+    }
+
+    private func presentFirstLaunchLoginIfNeeded() {
+        if jellyfinClient.isConnected {
+            if !hasCompletedOnboarding {
+                hasCompletedOnboarding = true
+            }
+            return
+        }
+        guard libraryStore.isLoaded, !libraryStore.persistenceLoadFailed, libraryStore.catalog.isEmpty,
+              !hasCompletedOnboarding, !lockManager.isLocked else { return }
+        showingFirstLaunchLogin = true
+    }
+
+    private func applyGlobalWindowTint() {
+        guard let accent = UIColor(named: "AccentColor") else { return }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows {
+                window.tintColor = accent
+            }
+        }
+    }
+}

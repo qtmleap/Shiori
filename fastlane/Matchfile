@@ -1,0 +1,10 @@
+git_url(ENV.fetch("MATCH_GIT_URL", "https://github.com/qtmleap/match"))
+storage_mode("git")
+git_branch("master")
+
+type("appstore")
+platform("ios")
+app_identifier(["jp.qleap.shiori"])
+
+git_full_name("tkgstrator")
+git_user_email("29420801+tkgstrator@users.noreply.github.com")

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Apple HIG-style luminous vertical gradient (like Apple Books / Music / Messages) -->
+    <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F66B43"/>
+      <stop offset="100%" stop-color="#C42B1C"/>
+    </linearGradient>
+
+    <!-- Pure white primary glyph with whisper-subtle top-to-bottom depth -->
+    <linearGradient id="glyph" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F7ECE8"/>
+    </linearGradient>
+
+    <!-- Apple iOS soft elevation shadow -->
+    <filter id="drop" x="-15%" y="-15%" width="130%" height="136%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#6B1007" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <!-- Full-bleed vibrant background -->
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+
+  <!-- Subtle translucent back-layer bookmark (Apple iOS layered-glass depth) -->
+  <path d="M 352 216
+           C 352 178 382 148 420 148
+           L 684 148
+           C 722 148 752 178 752 216
+           L 752 746
+           C 752 775 718 791 695 772
+           L 552 652
+           L 409 772
+           C 386 791 352 775 352 746
+           Z"
+        fill="#FFFFFF"
+        fill-opacity="0.36"/>
+
+  <!-- Primary crisp white Shiori bookmark glyph (Apple SF Symbols optical proportions) -->
+  <g filter="url(#drop)">
+    <path d="M 272 276
+             C 272 238 302 208 340 208
+             L 604 208
+             C 642 208 672 238 672 276
+             L 672 806
+             C 672 835 638 851 615 832
+             L 472 712
+             L 329 832
+             C 306 851 272 835 272 806
+             Z"
+          fill="url(#glyph)"/>
+  </g>
+</svg>
