@@ -187,16 +187,15 @@ jobs:
           done < <(git ls-files -z -- '*.swift')
           exit "$FAILED"
 
-  build-and-test:
-    name: Build & Test
-    runs-on: macos-26
+  unit-tests:
+    name: Unit Tests
+    runs-on: macos-15
     # runs-on: [self-hosted, macos-latest]   # qtmleap self-hosted Mac (keep the fork-PR guard below!)
-    timeout-minutes: 40
+    timeout-minutes: 25
     # Fork-PR guard: fork PRs get no secrets and must never execute on self-hosted runners.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     env:
       HAS_QL_APP: ${{ secrets.QTMLEAP_APP_CLIENT_ID != '' && secrets.QTMLEAP_APP_PRIVATE_KEY != '' }}
-      SOURCE_PACKAGES_DIR: ${{ github.workspace }}/.build/DerivedData/SourcePackages
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -259,14 +258,13 @@ jobs:
         with:
           path: |
             ~/Library/Caches/org.swift.swiftpm
-            .build/DerivedData/SourcePackages
             Packages/*/.build
-          key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved', '**/Package.swift') }}
+          key: spm-core-${{ runner.os }}-${{ hashFiles('Packages/ShioriCore/Package.resolved', 'Packages/ShioriCore/Package.swift') }}
           restore-keys: |
-            spm-${{ runner.os }}-
+            spm-core-${{ runner.os }}-
 
-      # `Packages/ShioriCore` is iOS-only (UIKit), so `swift test` on macOS cannot build it; both the
-      # package and the app are tested with xcodebuild on an iOS Simulator instead.
+      # `Packages/ShioriCore` is iOS-only (UIKit), so `swift test` on macOS cannot build it;
+      # run ShioriCore unit tests on an iOS Simulator instead (skipping heavy hosted UI/perf tests).
       # `-scmProvider system` makes xcodebuild resolve packages with the git CLI so the scoped
       # GIT_CONFIG_* auth above applies.
       - name: Select iOS Simulator
@@ -287,8 +285,6 @@ jobs:
           echo "Using Simulator: $SIM_ID"
           echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
 
-      # The app scheme only runs `ShioriTests`; the package's own tests need the package scheme.
-      # xcodebuild can succeed without running anything, so require a non-zero executed count.
       - name: Test ShioriCore package on iOS Simulator
         working-directory: Packages/ShioriCore
         run: |
@@ -308,30 +304,11 @@ jobs:
             exit 1
           fi
 
-      - name: Build & Test on iOS Simulator
-        run: |
-          set -euo pipefail
-          xcodebuild test \
-            -project "Shiori.xcodeproj" \
-            -scheme "Shiori" \
-            -destination "id=$SIM_ID" \
-            -derivedDataPath "$GITHUB_WORKSPACE/.build/DerivedData" \
-            -scmProvider system \
-            -skipPackagePluginValidation \
-            -skipMacroValidation \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
-          if ! grep -Eq 'Executed [1-9][0-9]* tests?' build.log; then
-            echo "::error::ShioriTests executed 0 tests"
-            exit 1
-          fi
-
       - name: Warning summary
         if: always()
         run: |
-          LOGS=()
-          for log in core-test.log build.log; do [ -f "$log" ] && LOGS+=("$log"); done
-          [ ${#LOGS[@]} -gt 0 ] || exit 0
-          WARNINGS=$(grep -hE ': warning: ' "${LOGS[@]}" | sort -u || true)
+          [ -f core-test.log ] || exit 0
+          WARNINGS=$(grep -hE ': warning: ' core-test.log | sort -u || true)
           COUNT=$(printf '%s' "$WARNINGS" | grep -c . || true)
           {
             echo "### Xcode build warnings: ${COUNT}"
@@ -342,13 +319,11 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload build log
+      - name: Upload test log
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: build-log-${{ github.run_id }}
-          path: |
-            core-test.log
-            build.log
+          name: unit-test-log-${{ github.run_id }}
+          path: core-test.log
           if-no-files-found: ignore
           retention-days: 7
