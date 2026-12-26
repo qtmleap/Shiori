@@ -44,9 +44,9 @@ extension ShioriTests {
         XCTAssertEqual(toasts.toast?.message, String(localized: "Jellyfin サーバーに接続していません"))
     }
 
-    func testAnExpiredLoginStopsDownloadsAndKeepsTheLibrary() {
+    func testAnExpiredLoginStopsDownloadsAndKeepsTheLibrary() throws {
         let client = JellyfinClient(restorePersistedSession: false)
-        client.saveSession(
+        try client.saveSession(
             JellyfinServerSession(
                 serverURL: "http://jf.local:8096", serverName: "Test", serverId: "server", userId: "user",
                 username: "reader", deviceId: "d",
@@ -89,10 +89,9 @@ extension ShioriTests {
         XCTAssertTrue(message.contains("3"))
         XCTAssertTrue(message.contains("forbidden"))
 
-        let harness = ConnectionHarness()
+        let harness = SignInHarness()
         harness.syncOutcome = partial
-        let signIn = try await harness.signIn(.password)
-        await signIn.value
+        try await harness.signIn()
         XCTAssertEqual(harness.syncFailures, [message])
     }
 
@@ -163,47 +162,6 @@ extension ShioriTests {
         XCTAssertEqual(outcome, .notConnected)
         XCTAssertEqual(toasts.toast?.message, SyncFeedback.errorMessage(for: .notConnected))
         XCTAssertEqual(toasts.toast?.isError, true)
-    }
-
-    func testFailedFirstSyncIsReportedOnceAndSignInStillFinishes() async throws {
-        let harness = ConnectionHarness()
-        harness.syncOutcome = .failed("offline")
-        let signIn = try await harness.signIn(.password)
-        await signIn.value
-        XCTAssertEqual(harness.syncFailures, [SyncFeedback.errorMessage(for: .failed("offline"))])
-        XCTAssertEqual(harness.completions, 1)
-    }
-
-    func testSuccessfulFirstSyncStaysSilent() async throws {
-        let harness = ConnectionHarness()
-        let signIn = try await harness.signIn(.password)
-        await signIn.value
-        XCTAssertEqual(harness.syncFailures, [])
-        XCTAssertEqual(harness.completions, 1)
-    }
-
-    func testFirstSyncFailureIsToldAfterTheScreenWasClosed() async throws {
-        let harness = ConnectionHarness()
-        harness.syncOutcome = .failed("offline")
-        harness.librarySync.holdNext()
-        let signIn = try await harness.signIn(.password)
-        try await waitUntil("first sync") { harness.librarySync.isHolding }
-
-        harness.model.dismiss()
-        harness.librarySync.release()
-        await signIn.value
-        XCTAssertEqual(harness.syncFailures.count, 1)
-        XCTAssertEqual(harness.completions, 0, "A closed screen never reports success")
-    }
-
-    func testARepeatedSignInErrorIsAnnouncedAgain() async throws {
-        let harness = ConnectionHarness()
-        harness.server.passwordError = URLError(.userAuthenticationRequired)
-        let first = try await harness.signIn(.password)
-        await first.value
-        let second = try await harness.signIn(.password)
-        await second.value
-        XCTAssertEqual(harness.model.errorRevision, 2)
     }
 
     func testImportNeverClaimsSuccessForUnsavedBooks() {

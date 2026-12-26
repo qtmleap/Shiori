@@ -74,7 +74,7 @@ struct SettingsView: View {
                 downloadManager.refreshLocalFileIndex()
             }
             .sheet(isPresented: $showingConnectionSheet) {
-                ServerConnectionView()
+                ServerConnectionView(onComplete: { showingConnectionSheet = false })
             }
             .sheet(isPresented: $showingOptimizationSheet) {
                 OptimizationProgressSheet(appearance: appearance)

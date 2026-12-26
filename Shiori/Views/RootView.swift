@@ -128,6 +128,7 @@ struct RootView: View {
                 mode: .onboarding,
                 onComplete: {
                     hasCompletedOnboarding = true
+                    showingFirstLaunchLogin = false
                 },
                 onSkip: {
                     hasCompletedOnboarding = true

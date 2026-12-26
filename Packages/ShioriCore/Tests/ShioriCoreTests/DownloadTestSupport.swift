@@ -45,7 +45,7 @@ final class DownloadHarness {
             username: "reader",
             deviceId: client.deviceId,
         )
-        client.saveSession(session, token: "token")
+        try client.saveSession(session, token: "token")
     }
 
     private static func makeManager(booksDirectory: URL, ledgerURL: URL?) -> DownloadManager {

@@ -1,5 +1,6 @@
 import Foundation
 import Get
+import JellyfinSDK
 import Observation
 import UIKit
 
@@ -102,7 +103,9 @@ public final class JellyfinClient {
     @ObservationIgnored public private(set) var sessionEpoch: Int64 = 0
 
     @ObservationIgnored public let deviceId: String
-    @ObservationIgnored private let sessionConfiguration: URLSessionConfiguration?
+    @ObservationIgnored let sessionConfiguration: URLSessionConfiguration?
+    /// See `loginProvider`.
+    @ObservationIgnored var cachedLoginProvider: (any JellyfinAuthProvider)?
     /// `false` = never touch `UserDefaults` / Keychain (tests).
     @ObservationIgnored private let persistsSession: Bool
     @ObservationIgnored private let defaults: UserDefaults
@@ -171,7 +174,11 @@ public final class JellyfinClient {
         accessToken = token
     }
 
-    public func saveSession(_ newSession: JellyfinServerSession, token: String) {
+    /// Stores the login and makes it the active one.
+    /// - Throws: `JellyfinStorageError.credentialsNotSaved` when it could not be stored. The login it was to replace then
+    ///   stays active if its token can still be read back; otherwise the client signs out.
+    public func saveSession(_ newSession: JellyfinServerSession, token: String) throws {
+        try persist(newSession, token: token)
         if session != newSession || accessToken != token {
             sessionEpoch += 1
         }
@@ -179,22 +186,34 @@ public final class JellyfinClient {
         session = newSession
         accessToken = token
         isAuthenticationExpired = false
-        persist(newSession, token: token)
         notifySessionChangeObservers()
     }
 
-    private func persist(_ newSession: JellyfinServerSession, token: String) {
+    private func persist(_ newSession: JellyfinServerSession, token: String) throws {
         guard persistsSession else { return }
-        // The metadata acts as the commit marker: it only exists alongside the token it was saved with, so a failed
-        // or interrupted write restores as signed out instead of pairing one account with another's token.
+        let previousMetadata = defaults.data(forKey: Self.sessionStorageKey)
+        let previousToken = credentialStore.load(forKey: Self.tokenKeychainKey)
+        // The metadata acts as the commit marker: it only exists alongside the token it was saved with, so an
+        // interrupted write restores as signed out instead of pairing one account with another's token.
         defaults.removeObject(forKey: Self.sessionStorageKey)
-        guard let encoded = try? JSONEncoder().encode(newSession),
-              credentialStore.save(token, forKey: Self.tokenKeychainKey)
-        else {
-            credentialStore.delete(forKey: Self.tokenKeychainKey)
+        if let encoded = try? JSONEncoder().encode(newSession),
+           credentialStore.save(token, forKey: Self.tokenKeychainKey)
+        {
+            defaults.set(encoded, forKey: Self.sessionStorageKey)
             return
         }
-        defaults.set(encoded, forKey: Self.sessionStorageKey)
+        // A failed write leaves the older token in place, so the previous login can be committed again. When that token
+        // cannot be read back, no login is left that would survive a relaunch, so none stays active either.
+        if let previousMetadata, let previousToken,
+           credentialStore.load(forKey: Self.tokenKeychainKey) == previousToken
+        {
+            defaults.set(previousMetadata, forKey: Self.sessionStorageKey)
+        } else if isConnected {
+            signOut()
+        } else {
+            credentialStore.delete(forKey: Self.tokenKeychainKey)
+        }
+        throw JellyfinStorageError.credentialsNotSaved
     }
 
     public func signOut() {

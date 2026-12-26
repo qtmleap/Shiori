@@ -30,9 +30,9 @@ final class CoverAuthenticationTests: XCTestCase {
     }
 
     private func signIn(_ user: String) {
-        client.saveSession(JellyfinServerSession(
+        XCTAssertNoThrow(try client.saveSession(JellyfinServerSession(
             serverURL: "https://jf.test/sub", serverName: "", serverId: "srv-1", userId: user, username: user, deviceId: "d",
-        ), token: "token-\(user)")
+        ), token: "token-\(user)"))
     }
 
     private func load(_ bookId: String = "book", itemId: String = "1") async -> UIImage? {

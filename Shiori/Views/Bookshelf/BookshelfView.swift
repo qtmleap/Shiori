@@ -246,7 +246,7 @@ struct BookshelfView: View {
                 BookDetailSheet(book: book)
             }
             .sheet(isPresented: $showingConnectionSheet) {
-                ServerConnectionView()
+                ServerConnectionView(onComplete: { showingConnectionSheet = false })
             }
         }
         .shioriScreenStyle(activeAppearance)

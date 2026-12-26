@@ -247,14 +247,14 @@ final class MockDevice {
     }
 
     func signIn(userId: String = "user-1") {
-        client.saveSession(JellyfinServerSession(
+        XCTAssertNoThrow(try client.saveSession(JellyfinServerSession(
             serverURL: server.url,
             serverName: "Mock",
             serverId: "srv-1",
             userId: userId,
             username: userId,
             deviceId: client.deviceId,
-        ), token: "token-\(userId)")
+        ), token: "token-\(userId)"))
     }
 
     func tearDown() {

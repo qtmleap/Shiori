@@ -150,19 +150,19 @@ final class SignedOutLibraryTests: LibrarySandboxTestCase {
 
     // MARK: Observers and IDs
 
-    func testObserversRunInsideEverySessionChange() {
+    func testObserversRunInsideEverySessionChange() throws {
         let client = JellyfinClient(restorePersistedSession: false)
         var seen: [String?] = []
         let first = client.addSessionChangeObserver { seen.append(client.session?.userId) }
         let session = JellyfinServerSession(
             serverURL: Self.serverURL, serverName: "", serverId: "srv-1", userId: "alice", username: "", deviceId: "",
         )
-        client.saveSession(session, token: "t")
+        try client.saveSession(session, token: "t")
         XCTAssertEqual(seen, ["alice"])
         client.signOut()
         XCTAssertEqual(seen, ["alice", nil])
         client.removeSessionChangeObserver(first)
-        client.saveSession(session, token: "t")
+        try client.saveSession(session, token: "t")
         XCTAssertEqual(seen.count, 2)
     }
 

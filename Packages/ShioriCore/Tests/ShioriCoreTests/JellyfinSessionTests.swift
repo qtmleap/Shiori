@@ -1,3 +1,4 @@
+import JellyfinSDK
 import os
 @testable import ShioriCore
 import XCTest
@@ -15,8 +16,8 @@ final class JellyfinSessionTests: XCTestCase {
     }
 
     /// A fresh client over the same storage, i.e. a relaunch.
-    private func launch() -> JellyfinClient {
-        JellyfinClient(defaults: defaults, credentialStore: credentials)
+    private func launch() -> ShioriCore.JellyfinClient {
+        ShioriCore.JellyfinClient(defaults: defaults, credentialStore: credentials)
     }
 
     private func session(_ account: String) -> JellyfinServerSession {
@@ -30,16 +31,16 @@ final class JellyfinSessionTests: XCTestCase {
         )
     }
 
-    private func assertSignedOut(_ client: JellyfinClient, file: StaticString = #filePath, line: UInt = #line) {
+    private func assertSignedOut(_ client: ShioriCore.JellyfinClient, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertNil(client.session, file: file, line: line)
         XCTAssertNil(client.accessToken, file: file, line: line)
         XCTAssertFalse(client.isConnected, file: file, line: line)
     }
 
-    func testSavedSessionIsRestoredByNextLaunch() {
+    func testSavedSessionIsRestoredByNextLaunch() throws {
         let first = launch()
         assertSignedOut(first)
-        first.saveSession(session("A"), token: "token-A")
+        try first.saveSession(session("A"), token: "token-A")
 
         let second = launch()
         XCTAssertEqual(second.session, session("A"))
@@ -48,10 +49,10 @@ final class JellyfinSessionTests: XCTestCase {
         XCTAssertEqual(second.deviceId, first.deviceId)
     }
 
-    func testAccountSwitchReplacesMetadataAndToken() {
+    func testAccountSwitchReplacesMetadataAndToken() throws {
         let client = launch()
-        client.saveSession(session("A"), token: "token-A")
-        client.saveSession(session("B"), token: "token-B")
+        try client.saveSession(session("A"), token: "token-A")
+        try client.saveSession(session("B"), token: "token-B")
 
         for current in [client, launch()] {
             XCTAssertEqual(current.session, session("B"))
@@ -60,16 +61,16 @@ final class JellyfinSessionTests: XCTestCase {
     }
 
     /// Relaunches right before and right after every token write, as if the app had been killed there.
-    func testInterruptedAccountSwitchNeverMixesAccounts() {
+    func testInterruptedAccountSwitchNeverMixesAccounts() throws {
         let client = launch()
-        client.saveSession(session("A"), token: "token-A")
+        try client.saveSession(session("A"), token: "token-A")
 
         var restored: [String] = []
         credentials.onAccess = { [unowned self] in
             let relaunched = launch()
             restored.append("\(relaunched.session?.username ?? "-")/\(relaunched.accessToken ?? "-")")
         }
-        client.saveSession(session("B"), token: "token-B")
+        try client.saveSession(session("B"), token: "token-B")
         credentials.onAccess = nil
 
         XCTAssertEqual(restored.count, 2)
@@ -78,48 +79,90 @@ final class JellyfinSessionTests: XCTestCase {
         }
     }
 
-    func testFailedTokenWriteNeverPairsNewAccountWithOldToken() {
+    func testFailedFirstSaveThrowsAndSignsNobodyIn() throws {
+        let client = launch()
+        var changes = 0
+        client.addSessionChangeObserver { changes += 1 }
+        let epoch = client.sessionEpoch
+        credentials.setFailures(saves: true, deletes: false)
+
+        assertNotSaved { try client.saveSession(self.session("A"), token: "token-A") }
+        assertSignedOut(client)
+        assertSignedOut(launch())
+        XCTAssertNil(defaults.data(forKey: ShioriCore.JellyfinClient.sessionStorageKey))
+        XCTAssertTrue(credentials.values.isEmpty)
+        XCTAssertEqual(client.sessionEpoch, epoch)
+        XCTAssertEqual(changes, 0)
+
+        // Storage recovers: the next login persists normally.
+        credentials.setFailures(saves: false, deletes: false)
+        try client.saveSession(session("A"), token: "token-A")
+        XCTAssertEqual(launch().session, session("A"))
+    }
+
+    func testFailedAccountSwitchKeepsThePreviousLogin() throws {
+        let client = launch()
+        try client.saveSession(session("A"), token: "token-A")
+        client.markAuthenticationExpired()
+        var changes = 0
+        client.addSessionChangeObserver { changes += 1 }
+        let epoch = client.sessionEpoch
+        credentials.setFailures(saves: true, deletes: false)
+
+        assertNotSaved { try client.saveSession(self.session("B"), token: "token-B") }
+        for current in [client, launch()] {
+            XCTAssertEqual(current.session, session("A"))
+            XCTAssertEqual(current.accessToken, "token-A")
+        }
+        XCTAssertTrue(client.isAuthenticationExpired)
+        XCTAssertEqual(client.sessionEpoch, epoch)
+        XCTAssertEqual(changes, 0)
+    }
+
+    /// Without its token the previous login would be gone after a relaunch, so it must not stay active either.
+    func testFailedSaveSignsOutWhenThePreviousTokenCannotBeRead() throws {
         for deletesFail in [false, true] {
             credentials.setFailures(saves: false, deletes: false)
             let client = launch()
-            client.saveSession(session("A"), token: "token-A")
-
+            try client.saveSession(session("A"), token: "token-A")
             credentials.setFailures(saves: true, deletes: deletesFail)
-            client.saveSession(session("B"), token: "token-B")
+            credentials.setReadsFail(true)
 
+            assertNotSaved { try client.saveSession(self.session("B"), token: "token-B") }
+            assertSignedOut(client)
+            XCTAssertNil(defaults.data(forKey: ShioriCore.JellyfinClient.sessionStorageKey))
+            credentials.setReadsFail(false)
             assertSignedOut(launch())
-            XCTAssertNil(defaults.data(forKey: JellyfinClient.sessionStorageKey))
-            if !deletesFail { XCTAssertTrue(credentials.values.isEmpty) }
-
-            // Storage recovers: the next login persists normally.
-            credentials.setFailures(saves: false, deletes: false)
-            client.saveSession(session("B"), token: "token-B")
-            XCTAssertEqual(launch().session, session("B"))
-            XCTAssertEqual(launch().accessToken, "token-B")
         }
     }
 
-    func testSignOutClearsMetadataAndCredentials() {
+    private func assertNotSaved(_ save: () throws -> Void, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertThrowsError(try save(), file: file, line: line) { error in
+            XCTAssertEqual(error as? JellyfinStorageError, .credentialsNotSaved, file: file, line: line)
+        }
+    }
+
+    func testSignOutClearsMetadataAndCredentials() throws {
         let client = launch()
-        client.saveSession(session("A"), token: "token-A")
+        try client.saveSession(session("A"), token: "token-A")
         client.signOut()
 
         assertSignedOut(client)
-        XCTAssertNil(defaults.data(forKey: JellyfinClient.sessionStorageKey))
+        XCTAssertNil(defaults.data(forKey: ShioriCore.JellyfinClient.sessionStorageKey))
         XCTAssertTrue(credentials.values.isEmpty)
         assertSignedOut(launch())
     }
 
-    func testNonPersistingClientLeavesStorageUntouched() {
-        launch().saveSession(session("A"), token: "token-A")
+    func testNonPersistingClientLeavesStorageUntouched() throws {
+        try launch().saveSession(session("A"), token: "token-A")
 
-        let ephemeral = JellyfinClient(
+        let ephemeral = ShioriCore.JellyfinClient(
             restorePersistedSession: false,
             defaults: defaults,
             credentialStore: credentials,
         )
         assertSignedOut(ephemeral)
-        ephemeral.saveSession(session("B"), token: "token-B")
+        try ephemeral.saveSession(session("B"), token: "token-B")
         ephemeral.signOut()
 
         XCTAssertEqual(launch().session, session("A"))

@@ -205,19 +205,27 @@ jobs:
           # QuantumLeap auth header below.
           persist-credentials: false
 
-      - name: Select latest Xcode
+      # The packages need Swift tools 6.4, which only Xcode 27 ships: never fall back to an older one.
+      - name: Select Xcode 27
         run: |
+          set -euo pipefail
           ls -d /Applications/Xcode*.app 2>/dev/null || true
           XCODE_APP=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1 || true)
           if [ -z "$XCODE_APP" ]; then
             XCODE_APP=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)
           fi
           if [ -z "$XCODE_APP" ]; then
-            XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1)
+            echo "::error::Xcode 27 is required (Swift tools 6.4), but this runner has no /Applications/Xcode_27*.app."
+            exit 1
           fi
           echo "Selected Xcode: $XCODE_APP"
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
-          xcodebuild -version
+          VERSION=$(xcodebuild -version)
+          echo "$VERSION"
+          if ! grep -q '^Xcode 27\.' <<< "$VERSION"; then
+            echo "::error::$XCODE_APP is not Xcode 27."
+            exit 1
+          fi
           swift --version
 
       - name: Mint short-lived QuantumLeap token (GitHub App)

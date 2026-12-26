@@ -1,5 +1,6 @@
 import Foundation
 import Get
+import JellyfinSDK
 
 extension JellyfinClient {
     // MARK: - Server Probe & Quick Connect
@@ -119,14 +120,14 @@ extension JellyfinClient {
     }
 
     /// Makes an authenticated login the active one. Synchronous, so a caller can check right before it that the login is
-    /// still wanted.
-    public func installSession(_ session: JellyfinSession) {
-        saveSession(session.serverSession, token: session.accessToken)
+    /// still wanted. Throws as `saveSession` does, without activating the login.
+    public func installSession(_ session: JellyfinSession) throws {
+        try saveSession(session.serverSession, token: session.accessToken)
     }
 
     private func installUnlessCancelled(_ session: JellyfinSession) throws -> JellyfinServerSession {
         try Task.checkCancellation()
-        installSession(session)
+        try installSession(session)
         return session.serverSession
     }
 
@@ -136,12 +137,26 @@ extension JellyfinClient {
         username: String,
         password: String,
     ) async throws -> JellyfinSession {
-        try await requestLogin(
-            path: "/Users/AuthenticateByName",
-            body: ["Username": username, "Pw": password],
-            serverURL: serverURL,
-            serverInfo: serverInfo,
-        )
+        guard let url = URL(string: serverURL), url.host != nil else { throw JellyfinError.invalidURL }
+        do {
+            let login = try await loginProvider.authenticate(
+                serverURL: url,
+                serverInfo: nil,
+                username: username,
+                password: password,
+            )
+            let answer = ServerLoginAnswer(
+                serverName: serverInfo.serverName,
+                authServerId: login.account.serverId,
+                publicInfoId: serverInfo.id,
+                userId: login.account.userId,
+                username: login.account.username,
+                accessToken: login.accessToken,
+            )
+            return makeSession(serverURL: serverURL, answer: answer)
+        } catch {
+            throw Self.shioriError(for: error)
+        }
     }
 
     private func requestLogin(
@@ -153,19 +168,15 @@ extension JellyfinClient {
         let client = try makeAPIClient(baseURL: serverURL)
         do {
             let auth = try await client.send(Request<JellyfinAuthResponse>(path: path, method: .post, body: body)).value
-            let serverSession = JellyfinServerSession(
-                serverURL: serverURL,
-                serverName: serverInfo.serverName ?? "Jellyfin",
-                serverId: Self.resolvedServerId(
-                    authServerId: auth.serverId,
-                    publicInfoId: serverInfo.id,
-                    serverURL: serverURL,
-                ),
+            let answer = ServerLoginAnswer(
+                serverName: serverInfo.serverName,
+                authServerId: auth.serverId,
+                publicInfoId: serverInfo.id,
                 userId: auth.user.id,
                 username: auth.user.name,
-                deviceId: deviceId,
+                accessToken: auth.accessToken,
             )
-            return JellyfinSession(serverSession: serverSession, accessToken: auth.accessToken)
+            return makeSession(serverURL: serverURL, answer: answer)
         } catch {
             throw mapError(error)
         }

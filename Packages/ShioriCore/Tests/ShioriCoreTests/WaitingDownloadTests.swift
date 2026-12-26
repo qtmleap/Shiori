@@ -233,7 +233,7 @@ final class WaitingDownloadTests: XCTestCase {
         XCTAssertTrue(manager.pendingQueue.isEmpty)
         XCTAssertEqual(ledgerOnDisk.count, 3, "the login may just not be readable yet")
 
-        harness.client.saveSession(session, token: "token")
+        try harness.client.saveSession(session, token: "token")
         XCTAssertEqual(manager.pendingQueue.map(\.attempt.bookId), [mine.id])
         XCTAssertEqual(ledgerOnDisk.map(\.bookId), [mine.id])
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.url.path), "nobody else would remove it")

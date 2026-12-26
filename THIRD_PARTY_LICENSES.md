@@ -6,7 +6,10 @@
 | :--- | :--- | :--- | :--- |
 | **ZIPFoundation** | https://github.com/weichsel/ZIPFoundation | MIT | Streaming EPUB / ZIP / CBZ extraction & EPUB creation |
 | **SwiftSoup** | https://github.com/scinfu/SwiftSoup | MIT | EPUB `container.xml`, `package.opf`, `toc.ncx`, `nav.xhtml`, and XHTML image/text DOM parsing |
-| **KeychainAccess** | https://github.com/kishikawakatsumi/KeychainAccess | MIT | Secure iOS Keychain storage for Jellyfin access tokens & 4-digit passcode |
+| **KeychainAccess** (via JellyfinSDK) | https://github.com/kishikawakatsumi/KeychainAccess | MIT | Secure iOS Keychain storage for Jellyfin access tokens & 4-digit passcode |
+| **JellyfinSDK** | https://github.com/qtmleap/JellyfinSDK | First-party (`qtmleap`) | Jellyfin sign-in requests, server address rules, Keychain store & sign-in screens |
+| **Alamofire** (via JellyfinSDK) | https://github.com/Alamofire/Alamofire | MIT | HTTP transport of the sign-in requests |
+| **QuantumLeap** (`QuantumLeapKeychain`, via JellyfinSDK) | https://github.com/qtmleap/QuantumLeap | First-party (`qtmleap`) | Keychain wrapper |
 | **Nuke** | https://github.com/kean/Nuke | MIT | Book cover downloading, decoding, memory cache, and disk `DataCache` |
 | **Get** | https://github.com/kean/Get | MIT | Declarative async/await HTTP `APIClient` & `Request<T>` for Jellyfin REST & Quick Connect APIs |
 

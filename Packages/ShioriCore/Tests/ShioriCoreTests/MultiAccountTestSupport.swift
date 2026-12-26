@@ -112,14 +112,14 @@ class LibrarySandboxTestCase: XCTestCase {
     }
 
     func signIn(_ store: LibraryStore, _ user: String, serverId: String = "srv-1", url: String = serverURL) {
-        store.jellyfinClient.saveSession(JellyfinServerSession(
+        XCTAssertNoThrow(try store.jellyfinClient.saveSession(JellyfinServerSession(
             serverURL: url,
             serverName: "Server",
             serverId: serverId,
             userId: user,
             username: user,
             deviceId: "device",
-        ), token: "token-\(user)")
+        ), token: "token-\(user)"))
     }
 
     static func remoteItem(_ id: String) -> JellyfinBaseItem {

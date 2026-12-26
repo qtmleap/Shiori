@@ -182,7 +182,7 @@ final class InterruptedTransferTests: XCTestCase {
         store.downloadManager.reconcile(survivors: [])
         XCTAssertEqual(ledgerOnDisk.map(\.phase), [.queued])
         XCTAssertTrue(store.downloadManager.activeTasks.isEmpty)
-        harness.client.saveSession(session, token: "token")
+        try harness.client.saveSession(session, token: "token")
         XCTAssertNotNil(store.downloadManager.activeTasks[book.id])
         store.downloadManager.cancelAllDownloads()
     }

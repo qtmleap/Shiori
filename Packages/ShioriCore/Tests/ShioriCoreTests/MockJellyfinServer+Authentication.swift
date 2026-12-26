@@ -50,7 +50,7 @@ extension MockJellyfinServer {
 
     private static func pollQuickConnect(_ state: inout Authentication, _ request: URLRequest) -> (status: Int, body: String) {
         let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
-        guard query.first(where: { $0.name == "secret" })?.value == quickConnectSecret else { return (404, "") }
+        guard query.first(where: { $0.name.lowercased() == "secret" })?.value == quickConnectSecret else { return (404, "") }
         return (200, quickConnectState(approved: state.quickConnectUser != nil))
     }
 

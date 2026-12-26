@@ -72,7 +72,7 @@ final class JellyfinAuthenticationTests: XCTestCase {
     func testRejectedLoginReportsTheStatus() async {
         let wrongPassword = await httpStatus { try await logIn(password: "wrong") }
         XCTAssertEqual(wrongPassword, 401)
-        for status in [403, 500, 503] {
+        for status in [403, 410, 500, 503] {
             server.authentication.withLock { $0.forcedLoginAnswer = (status, #"{"title":"Nope"}"#) }
             let reported = await httpStatus { try await logIn() }
             XCTAssertEqual(reported, status)
@@ -146,7 +146,7 @@ final class JellyfinAuthenticationTests: XCTestCase {
         XCTAssertEqual(credentials.values, stored)
         XCTAssertEqual(changes, 0)
 
-        client.installSession(byPassword)
+        try client.installSession(byPassword)
         for current in try [XCTUnwrap(client), launch()] {
             XCTAssertEqual(current.session, byPassword.serverSession)
             XCTAssertEqual(current.accessToken, "token-other")
