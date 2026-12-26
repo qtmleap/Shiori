@@ -52,7 +52,7 @@ permissions:
 jobs:
   deploy:
     name: Deploy to TestFlight
-    runs-on: macos-26
+    runs-on: macos-15
     # runs-on: [self-hosted, macos-latest]   # qtmleap self-hosted Mac
     environment: testflight
     timeout-minutes: 60
@@ -70,9 +70,23 @@ jobs:
 
       - name: Select latest Xcode
         run: |
-          XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1)
+          set -euo pipefail
+          XCODE_APP=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1 || true)
+          if [ -z "$XCODE_APP" ]; then
+            XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1 || true)
+          fi
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
+
+      - name: Cache SwiftPM
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            Packages/*/.build
+          key: spm-deploy-${{ runner.os }}-${{ hashFiles('**/Package.resolved', '**/Package.swift') }}
+          restore-keys: |
+            spm-deploy-${{ runner.os }}-
 
       - name: Mint short-lived match token (GitHub App)
         id: match-token

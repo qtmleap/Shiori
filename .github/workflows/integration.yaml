@@ -101,74 +101,64 @@ jobs:
             --last \
             --verbose
 
-  lint:
-    name: Lint & Assets
-    runs-on: macos-15
-    timeout-minutes: 15
+  policy:
+    name: Workflow & Policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Select latest Xcode
+      - name: Lint workflows (actionlint)
         run: |
-          XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1)
-          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
-          xcodebuild -version
+          docker run --rm \
+            --volume "$PWD:/work:ro" \
+            --workdir /work \
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            -verbose
 
-      - name: Validate plists
+      - name: Validate Fastlane Ruby syntax
         run: |
           set -euo pipefail
-          find . -path ./.git -prune -o \( -name 'Info.plist' -o -name '*.xcprivacy' -o -name '*.entitlements' \) -print0 \
-            | xargs -0 -r -n1 plutil -lint
+          for f in fastlane/Fastfile fastlane/Appfile fastlane/Matchfile; do
+            [ -f "$f" ] && ruby -c "$f"
+          done
 
-      - name: Check AppIcon has no alpha channel
+      - name: Validate plists & AppIcon alpha channel
         run: |
-          set -euo pipefail
-          FAILED=0
-          while IFS= read -r -d '' icon; do
-            ALPHA=$(sips -g hasAlpha "$icon" | awk '/hasAlpha:/ {print $2}')
-            if [ "$ALPHA" != "no" ]; then
-              echo "::error file=$icon::AppIcon contains an alpha channel (App Store rejects it)"
-              FAILED=1
-            fi
-          done < <(find . -path ./.git -prune -o -path '*AppIcon.appiconset/*.png' -print0)
-          exit "$FAILED"
+          python3 - <<'PY'
+          import pathlib, plistlib, struct, sys
 
-      - name: SwiftFormat lint (when .swiftformat is present)
-        if: hashFiles('.swiftformat') != ''
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: |
-          command -v swiftformat >/dev/null 2>&1 || brew install swiftformat
-          swiftformat --lint .
-
-      - name: swift-format lint (fallback when .swiftformat is absent)
-        if: hashFiles('.swiftformat') == ''
-        run: |
-          set -euo pipefail
-          DIRS=()
-          for d in App Sources Tests Packages; do [ -d "$d" ] && DIRS+=("$d"); done
-          [ ${#DIRS[@]} -gt 0 ] || { echo "No Swift source directories found"; exit 0; }
-          # `--strict` (warnings = errors) only once the repo commits a `.swift-format` config.
-          STRICT=""
-          [ -f .swift-format ] && STRICT="--strict"
-          xcrun swift-format lint --recursive --parallel $STRICT "${DIRS[@]}"
-
-      - name: SwiftLint (when configured)
-        if: hashFiles('.swiftlint.yml', '.swiftlint.yaml') != ''
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: |
-          command -v swiftlint >/dev/null 2>&1 || brew install swiftlint
-          swiftlint lint --strict --reporter github-actions-logging
+          failed = False
+          root = pathlib.Path(".")
+          for p in sorted(root.rglob("*")):
+              if ".git" in p.parts or not p.is_file():
+                  continue
+              if p.name == "Info.plist" or p.suffix in {".xcprivacy", ".entitlements"}:
+                  try:
+                      with p.open("rb") as f:
+                          plistlib.load(f)
+                  except Exception as exc:
+                      print(f"::error file={p}::Invalid plist: {exc}")
+                      failed = True
+              elif "AppIcon.appiconset" in p.parts and p.suffix == ".png":
+                  data = p.read_bytes()
+                  if len(data) < 26 or data[:8] != b"\x89PNG\r\n\x1a\n":
+                      print(f"::error file={p}::Not a valid PNG file")
+                      failed = True
+                      continue
+                  color_type = data[25]
+                  has_trns = b"tRNS" in data[:4096]
+                  if color_type in (4, 6) or has_trns:
+                      print(f"::error file={p}::AppIcon contains an alpha channel (App Store rejects it)")
+                      failed = True
+          sys.exit(1 if failed else 0)
+          PY
 
       # Gate 3/5 — max file length. Scans tracked files only (`git ls-files`), so build output, dependency
-      # directories and untracked files are never counted. Raise/lower `MAX_LINES` or extend `EXCLUDE_REGEX` per repo.
-      # Pair with SwiftLint `file_length: { warning: 400, error: 500 }` in `.swiftlint.yml` (same limit at lint time).
+      # directories and untracked files are never counted. Pair with SwiftLint `file_length` in `.swiftlint.yml`.
       - name: Check max file length (400 lines)
         env:
           MAX_LINES: "400"
@@ -203,6 +193,25 @@ jobs:
           # No persisted `http.https://github.com/.extraheader` — it would collide with the scoped
           # QuantumLeap auth header below.
           persist-credentials: false
+
+      # Fail fast on formatting & lint (~20s) before compiling or booting a simulator.
+      - name: SwiftFormat lint
+        if: hashFiles('.swiftformat') != ''
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          command -v swiftformat >/dev/null 2>&1 || brew install swiftformat
+          swiftformat --lint .
+
+      - name: SwiftLint
+        if: hashFiles('.swiftlint.yml', '.swiftlint.yaml') != ''
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          command -v swiftlint >/dev/null 2>&1 || brew install swiftlint
+          swiftlint lint --strict --reporter github-actions-logging
 
       - name: Select latest Xcode
         run: |
@@ -264,13 +273,18 @@ jobs:
             spm-core-${{ runner.os }}-
 
       # `Packages/ShioriCore` is iOS-only (UIKit), so `swift test` on macOS cannot build it;
-      # run ShioriCore unit tests on an iOS Simulator instead (skipping heavy hosted UI/perf tests).
+      # run ShioriCore unit tests on a stock iOS Simulator (skipping heavy hosted UI/perf tests).
       # `-scmProvider system` makes xcodebuild resolve packages with the git CLI so the scoped
       # GIT_CONFIG_* auth above applies.
-      - name: Select iOS Simulator
+      - name: Test ShioriCore package on iOS Simulator
+        working-directory: Packages/ShioriCore
         run: |
           set -euo pipefail
-          SIM_ID=$(xcrun simctl list devices available -j | python3 -c "
+          LOG="$GITHUB_WORKSPACE/core-test.log"
+          RESULT="$RUNNER_TEMP/shiori-core-tests-${GITHUB_RUN_ID}.xcresult"
+          rm -rf "$RESULT"
+
+          SELECTED=$(xcrun simctl list devices available -j | python3 -c "
           import json, sys
           data = json.load(sys.stdin)['devices']
           for runtime, devices in sorted(data.items(), reverse=True):
@@ -278,31 +292,47 @@ jobs:
                   continue
               for d in devices:
                   if 'iPhone' in d['name'] and d.get('isAvailable'):
-                      print(d['udid'])
+                      print(f\"{d['udid']}\t{d.get('state', '')}\t{d['name']}\")
                       sys.exit(0)
           sys.exit(1)
           ")
-          echo "Using Simulator: $SIM_ID"
-          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+          IFS=$'\t' read -r SIM_ID SIM_STATE SIM_NAME <<< "$SELECTED"
+          echo "Using Simulator: $SIM_NAME ($SIM_ID, state=$SIM_STATE)"
 
-      - name: Test ShioriCore package on iOS Simulator
-        working-directory: Packages/ShioriCore
-        run: |
-          set -euo pipefail
-          LOG="$GITHUB_WORKSPACE/core-test.log"
+          BOOTED_BY_US=""
+          cleanup() {
+            local status=$?
+            trap - EXIT INT TERM
+            if [ -n "$BOOTED_BY_US" ]; then
+              xcrun simctl shutdown "$BOOTED_BY_US" >/dev/null 2>&1 || true
+            fi
+            exit "$status"
+          }
+          trap cleanup EXIT
+          if [ "$SIM_STATE" != "Booted" ]; then
+            BOOTED_BY_US="$SIM_ID"
+          fi
+
           xcodebuild test \
             -scheme "ShioriCore" \
             -destination "id=$SIM_ID" \
             -clonedSourcePackagesDirPath "$PWD/.build/SourcePackages" \
+            -resultBundlePath "$RESULT" \
+            -onlyUsePackageVersionsFromResolvedFile \
             -parallel-testing-enabled NO \
             -scmProvider system \
             -skipPackagePluginValidation \
             -skipMacroValidation \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$LOG"
-          if ! grep -Eq 'Executed [1-9][0-9]* tests?' "$LOG"; then
-            echo "::error::ShioriCoreTests executed 0 tests"
-            exit 1
-          fi
+
+          xcrun xcresulttool get test-results summary --path "$RESULT" --compact | \
+            python3 -c '
+          import json, sys
+          s = json.load(sys.stdin)
+          print(json.dumps({k: s.get(k) for k in ("totalTestCount", "passedTests", "failedTests", "skippedTests")}))
+          if (s.get("totalTestCount") or 0) <= 0 or (s.get("failedTests") or 0) != 0:
+              sys.exit("ShioriCore unit test summary check failed")
+          '
 
       - name: Warning summary
         if: always()
