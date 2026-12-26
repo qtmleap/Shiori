@@ -57,7 +57,17 @@ extension ShioriTests {
             try await harness.signIn()
             XCTFail("An unsaved login must not look signed in")
         } catch {
-            XCTAssertEqual(error as? JellyfinStorageError, .credentialsNotSaved)
+            // `Shiori.app` and `ShioriTests.xctest` each link `JellyfinSDK` statically, so dynamic
+            // `as?` casts across the test-host boundary can fail on Xcode 26; compare case identity
+            // and localized description instead.
+            XCTAssertEqual(
+                String(reflecting: error),
+                String(reflecting: JellyfinStorageError.credentialsNotSaved),
+            )
+            XCTAssertEqual(
+                error.localizedDescription,
+                JellyfinStorageError.credentialsNotSaved.localizedDescription,
+            )
         }
         XCTAssertEqual(harness.events, [])
         XCTAssertNil(harness.client.session)
