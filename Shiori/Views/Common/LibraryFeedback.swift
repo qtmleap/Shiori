@@ -90,6 +90,11 @@ enum PersistenceFeedback {
         String(localized: "保存に失敗しました: \(reason)")
     }
 
+    /// Damaged records that the migration of an old library had to leave out.
+    static func skippedRecords(_ count: Int) -> String {
+        String(localized: "破損した\(count)件のデータを読み込めませんでした。元のファイルは残しています")
+    }
+
     /// Tells again about a save that is still failing: the reader may have been in front of the first toast.
     @MainActor
     static func reportOutstandingFailure(_ reason: String?, to toasts: AppToastCenter) {

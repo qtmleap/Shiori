@@ -18,10 +18,8 @@ All third-party Swift packages resolved for Shiori are **MIT-licensed**. The rem
 
 | Package | Repository | License | Pulled in by |
 | :--- | :--- | :--- | :--- |
-| **KeychainAccess** | https://github.com/kishikawakatsumi/KeychainAccess | MIT | `QuantumLeapKeychain` (Jellyfin access tokens in the iOS Keychain) |
 | **BetterSafariView** | https://github.com/stleamist/BetterSafariView | MIT | `QuantumLeap` |
 | **SwiftUI Introspect** | https://github.com/siteline/swiftui-introspect | MIT | `QuantumLeap` |
-| **SwiftyBeaver** | https://github.com/SwiftyBeaver/SwiftyBeaver | MIT | `QuantumLeap` |
 | **Siren** | https://github.com/ArtSabintsev/Siren | MIT | `QuantumLeapUpdates` |
 | **swift-clocks** | https://github.com/pointfreeco/swift-clocks | MIT | `QuantumLeapUpdates` |
 | **swift-concurrency-extras** | https://github.com/pointfreeco/swift-concurrency-extras | MIT | `swift-clocks` |

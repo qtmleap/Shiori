@@ -38,6 +38,8 @@ final class BookRemovalTests: LibrarySandboxTestCase {
 
         try await waitUntil { try !sandbox.bookFiles().contains("jf-1.epub") }
         let stored = try await sandbox.persisted()
+        XCTAssertNil(store.activeBook(id: "jf-1"), "signed out, it could not be opened any more")
+        signIn(store, "alice")
         for book in try [XCTUnwrap(store.activeBook(id: "jf-1")), XCTUnwrap(stored.books.first { $0.id == "jf-1" })] {
             XCTAssertNil(book.localFileName)
             XCTAssertNil(book.optimizedQuality)
@@ -121,6 +123,7 @@ final class BookRemovalTests: LibrarySandboxTestCase {
         try annotate(store, "jf-1")
         try store.deleteBook(XCTUnwrap(store.book(id: "jf-1")))
         try store.deleteBook(XCTUnwrap(store.book(id: "local")))
+        signIn(store, "alice")
         XCTAssertNil(try XCTUnwrap(store.book(id: "jf-1")).localFileName)
         XCTAssertEqual(store.bookmarks(for: "jf-1").count, 1)
         XCTAssertNil(store.book(id: "local"))

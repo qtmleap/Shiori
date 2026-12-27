@@ -19,8 +19,17 @@ struct LibraryAccountPartition: Sendable {
             case downloads(of: JellyfinLibraryScope, localFileNames: Set<String>)
             /// Signed out without a retained account.
             case nobody
-            /// Signed out, and never asked: installs from before accounts were separated.
-            case undecided
+            /// Signed out, and never asked: installs from before accounts were separated. As with `downloads`, only
+            /// rows whose file is among `localFileNames` are visible: nothing else could be opened.
+            case undecided(localFileNames: Set<String>)
+
+            /// The files that limit what is visible; `nil` when everything of the viewer is.
+            var requiredFileNames: Set<String>? {
+                switch self {
+                    case let .downloads(_, names), let .undecided(names): names
+                    case .account, .nobody: nil
+                }
+            }
         }
 
         var viewer: Viewer
@@ -41,7 +50,7 @@ struct LibraryAccountPartition: Sendable {
     init(_ rows: [MangaItem], context: Context) {
         let viewer = Self.resolve(context.viewer, rows: rows)
         func isOffered(_ row: MangaItem) -> Bool {
-            guard case let .downloads(_, names) = context.viewer else { return true }
+            guard let names = context.viewer.requiredFileNames else { return true }
             return DownloadManager.hasFile(for: row, among: names)
         }
         let legacyOwner = viewer.scope.flatMap {

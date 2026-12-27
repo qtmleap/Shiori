@@ -30,7 +30,7 @@ extension LibraryStore {
             switch offlineScopePolicy {
                 case let .scope(retained): .downloads(of: retained, localFileNames: downloadManager.cachedFileNames)
                 case .nobody: .nobody
-                case nil: .undecided
+                case nil: .undecided(localFileNames: downloadManager.cachedFileNames)
             }
         }
         return .init(viewer: viewer, recordedLegacyOwners: legacyVerifiedOwners)
@@ -66,7 +66,7 @@ extension LibraryStore {
     /// Call after a downloaded file appeared or went away. While signed out only downloaded books are shown, so the split
     /// depends on it; otherwise this does nothing.
     func republishRetainedDownloads() {
-        guard case .downloads = accountContext.viewer else { return }
+        guard accountContext.viewer.requiredFileNames != nil else { return }
         publishBooks(allKnownBooks)
     }
 

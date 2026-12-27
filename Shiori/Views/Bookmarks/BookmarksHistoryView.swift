@@ -277,7 +277,9 @@ struct BookmarksHistoryView: View {
                                             .foregroundStyle(.primary)
                                             .lineLimit(2)
                                         HStack {
-                                            Text("P.\(entry.pageIndex + 1) / \(max(entry.totalPages, 1))")
+                                            Text(entry.totalPages > 0
+                                                ? "P.\(entry.pageIndex + 1) / \(entry.totalPages)"
+                                                : "P.\(entry.pageIndex + 1)")
                                                 .font(.caption.monospacedDigit())
                                                 .foregroundStyle(palette.secondaryText)
                                             Spacer()

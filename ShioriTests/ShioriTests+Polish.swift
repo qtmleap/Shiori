@@ -114,11 +114,9 @@ final class PolishTests: XCTestCase {
     private final class FakeTipService: TipStoreService {
         var productsResult: Result<[TipProduct], any Error> = .success([])
         var purchaseResult: Result<TipPurchaseOutcome, any Error> = .success(.purchased)
-        var restoreResult: Result<Bool?, any Error> = .success(false)
 
         func products() async throws -> [TipProduct] { try productsResult.get() }
         func purchase(_: TipProductID) async throws -> TipPurchaseOutcome { try purchaseResult.get() }
-        func restore() async throws -> Bool? { try restoreResult.get() }
     }
 
     private func tip(_ id: TipProductID) -> TipProduct {
@@ -146,12 +144,14 @@ final class PolishTests: XCTestCase {
         let store = TipJarStore(service: service)
         await store.load()
         XCTAssertEqual(store.catalog, .unavailable)
+        XCTAssertTrue(store.products.isEmpty, "Settings shows no tip jar row")
         service.productsResult = .failure(URLError(.notConnectedToInternet))
         await store.load()
         XCTAssertEqual(store.catalog, .unavailable)
         service.productsResult = .success([tip(.book)])
         await store.load()
         XCTAssertEqual(store.catalog, .available([tip(.book)]))
+        XCTAssertEqual(store.products, [tip(.book)], "Settings shows the row once products go on sale")
     }
 
     func testEveryPurchaseOutcomeIsToldExceptACancellation() async {
@@ -173,19 +173,5 @@ final class PolishTests: XCTestCase {
         XCTAssertEqual(failed?.isError, true)
         let cancelled = await message(.success(.cancelled))
         XCTAssertNil(cancelled)
-    }
-
-    func testRestoreTellsWhetherAnythingWasFound() async {
-        let service = FakeTipService()
-        let store = TipJarStore(service: service)
-        let nothing = await store.restore()
-        XCTAssertEqual(nothing, .init(text: String(localized: "復元できる購入はありません")))
-        service.restoreResult = .success(true)
-        let restored = await store.restore()
-        XCTAssertEqual(restored, .init(text: String(localized: "購入を復元しました")))
-        service.restoreResult = .success(nil)
-        let cancelled = await store.restore()
-        XCTAssertNil(cancelled)
-        XCTAssertFalse(store.isBusy)
     }
 }

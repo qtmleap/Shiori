@@ -35,9 +35,11 @@ struct DiscoverView: View {
 
     var body: some View {
         // Stale-while-revalidate snapshot reads: O(1) prefixes of pre-computed lists, evaluated once per body.
-        let recommended = catalog.recommendedSeries(limit: 12)
+        // With one or two series every shelf would show the same covers, so only "recently added" (all of them) stays.
+        let isTinyLibrary = catalog.discoverTitleGroups.count <= 2
+        let recommended = isTinyLibrary ? [] : catalog.recommendedSeries(limit: 12)
         let recentlyAdded = catalog.recentlyAddedSeries(limit: 12)
-        let randomPicks = catalog.randomSeries(seed: randomSeed, limit: 12)
+        let randomPicks = isTinyLibrary ? [] : catalog.randomSeries(seed: randomSeed, limit: 12)
         NavigationStack {
             ZStack {
                 WoodShelfBackdrop(appearance: appearance)

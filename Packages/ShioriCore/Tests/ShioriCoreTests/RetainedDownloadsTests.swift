@@ -52,6 +52,39 @@ final class RetainedDownloadsTests: LibrarySandboxTestCase {
         }
     }
 
+    /// Installs from before accounts were separated were never asked what to keep.
+    func testUndecidedInstallOffersOnlyDownloadedBooks() async throws {
+        for user in ["alice", nil] {
+            let sandbox = try makeSandbox()
+            let books = [
+                Self.row("1", user: user, file: "jf-1.epub"), Self.row("2", user: user),
+                Self.row("3", user: user, file: "jf-3.epub"), Self.row("4", user: user),
+                MangaItem(id: "local", title: "Local"),
+            ]
+            try await sandbox.seed(.init(
+                books: books,
+                bookmarks: books.map { ShioriBookmark(bookId: $0.id, bookTitle: "", pageIndex: 0, totalPages: 1) },
+            ))
+            for name in ["jf-1.epub", "jf-4.epub"] { try sandbox.writeBookFile(name) }
+            let store = await sandbox.launchAndLoad()
+
+            XCTAssertEqual(visible(store), ["jf-1", "jf-4", "local"])
+            XCTAssertEqual(Set(store.hiddenRemoteBooks.keys), ["jf-2", "jf-3"])
+            XCTAssertEqual(Set(store.bookmarks.map(\.bookId)), ["jf-1", "jf-4", "local"])
+
+            // Follows the files, like the downloads kept on purpose.
+            try store.deleteDownloadedFile(for: XCTUnwrap(store.book(id: "jf-4")))
+            XCTAssertEqual(visible(store), ["jf-1", "local"])
+            try sandbox.writeBookFile("jf-3.epub")
+            store.downloadManager.refreshLocalFileIndex()
+            await store.downloadManager.refreshTask?.value
+            XCTAssertEqual(visible(store), ["jf-1", "jf-3", "local"])
+
+            signIn(store, "alice")
+            XCTAssertEqual(visible(store), ["jf-1", "jf-2", "jf-3", "jf-4", "local"], "nothing was lost")
+        }
+    }
+
     func testRescanFollowsFilesThatDisappearedOrCameBack() async throws {
         let sandbox = try makeSandbox()
         let store = try await makeSignedInStore(sandbox)

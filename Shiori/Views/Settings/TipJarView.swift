@@ -44,21 +44,6 @@ struct TipJarView: View {
                             .foregroundStyle(palette.secondaryText)
                     }
             }
-
-            Section {
-                Button {
-                    Task { await show(store.restore()) }
-                } label: {
-                    HStack {
-                        Text("購入を復元")
-                        Spacer()
-                        if store.isRestoring { ProgressView() }
-                    }
-                }
-                .disabled(store.isBusy)
-                .shioriCardRow(appearance)
-                .accessibilityIdentifier("tipJar.restore")
-            }
         }
         .shioriReadableScrollWidth()
         .navigationTitle("Shiori を応援する")

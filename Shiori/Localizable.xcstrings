@@ -4920,57 +4920,6 @@
         }
       }
     },
-    "購入を復元": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restore Purchases"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "購入を復元"
-          }
-        }
-      }
-    },
-    "購入を復元しました": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Purchases restored"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "購入を復元しました"
-          }
-        }
-      }
-    },
-    "復元できる購入はありません": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No purchases to restore"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "復元できる購入はありません"
-          }
-        }
-      }
-    },
     "現在ご利用いただけません": {
       "extractionState": "manual",
       "localizations": {
@@ -5131,6 +5080,35 @@
           "stringUnit": {
             "state": "translated",
             "value": "Look Up"
+          }
+        }
+      }
+    },
+    "破損した%lld件のデータを読み込めませんでした。元のファイルは残しています": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Couldn't load %lld damaged record. The original file was kept."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Couldn't load %lld damaged records. The original file was kept."
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "破損した%lld件のデータを読み込めませんでした。元のファイルは残しています"
           }
         }
       }

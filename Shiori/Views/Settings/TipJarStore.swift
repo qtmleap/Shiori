@@ -40,8 +40,6 @@ enum TipPurchaseOutcome: Equatable, Sendable {
 protocol TipStoreService: AnyObject {
     func products() async throws -> [TipProduct]
     func purchase(_ id: TipProductID) async throws -> TipPurchaseOutcome
-    /// Whether the account owns a tip after syncing. `nil` when the user cancelled signing in.
-    func restore() async throws -> Bool?
 }
 
 @MainActor
@@ -71,20 +69,6 @@ final class AppStoreTipService: TipStoreService {
             @unknown default:
                 return .cancelled
         }
-    }
-
-    func restore() async throws -> Bool? {
-        do {
-            try await AppStore.sync()
-        } catch StoreKitError.userCancelled {
-            return nil
-        }
-        for await entitlement in Transaction.currentEntitlements {
-            if case let .verified(transaction) = entitlement, TipProductID(rawValue: transaction.productID) != nil {
-                return true
-            }
-        }
-        return false
     }
 
     /// Finishes tips that complete outside the purchase sheet: approved later, or interrupted by a crash. Runs for the
@@ -118,11 +102,15 @@ final class TipJarStore {
 
     private(set) var catalog: Catalog = .loading
     private(set) var purchasing: TipProductID?
-    private(set) var isRestoring = false
 
     @ObservationIgnored private let service: any TipStoreService
 
-    var isBusy: Bool { purchasing != nil || isRestoring }
+    var isBusy: Bool { purchasing != nil }
+
+    /// What is on sale; empty until loaded, and while the App Store has nothing to offer.
+    var products: [TipProduct] {
+        if case let .available(products) = catalog { products } else { [] }
+    }
 
     /// `service` defaults to the App Store; resolved here because default arguments are evaluated off the main actor.
     init(service: (any TipStoreService)? = nil) {
@@ -153,23 +141,6 @@ final class TipJarStore {
                 case .unverified: Message(text: String(localized: "購入を確認できませんでした"), isError: true)
                 case .cancelled: nil
             }
-        } catch {
-            return Message(text: error.localizedDescription, isError: true)
-        }
-    }
-
-    /// Returns what to tell the user; `nil` when they cancelled.
-    func restore() async -> Message? {
-        guard !isBusy else { return nil }
-        isRestoring = true
-        defer { isRestoring = false }
-        do {
-            guard let hasPurchases = try await service.restore() else { return nil }
-            return Message(
-                text: hasPurchases
-                    ? String(localized: "購入を復元しました")
-                    : String(localized: "復元できる購入はありません"),
-            )
         } catch {
             return Message(text: error.localizedDescription, isError: true)
         }

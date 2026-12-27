@@ -20,6 +20,29 @@ final class PureUILogicTests: XCTestCase {
         }
     }
 
+    func testSystemSecondaryTextAndMapleSelectedTabMeetWCAGAA() {
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        let ink = UIColor(ShioriPalette(appearance: .system).secondaryText).resolvedColor(with: light)
+        let background = UIColor.systemGroupedBackground.resolvedColor(with: light)
+        // The ink is translucent: what is read is its blend with the background.
+        let front = rgba(ink)
+        let back = rgba(background)
+        let mixed = (0 ..< 3).map { front[$0] * front[3] + back[$0] * (1 - front[3]) }
+        let blended = UIColor(red: mixed[0], green: mixed[1], blue: mixed[2], alpha: 1)
+        XCTAssertGreaterThanOrEqual(wcagContrast(blended, background), 4.5)
+
+        let maple = ShioriPalette(appearance: .maple)
+        XCTAssertGreaterThanOrEqual(
+            wcagContrast(UIColor(maple.tabSelectionTint), UIColor(maple.tabBarBackground)), 4.5,
+        )
+    }
+
+    private func rgba(_ color: UIColor) -> [CGFloat] {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        XCTAssertTrue(color.getRed(&red, green: &green, blue: &blue, alpha: &alpha))
+        return [red, green, blue, alpha]
+    }
+
     // MARK: - Scrubber
 
     /// Replays a drag through the production rules, the way `ReaderView` applies them.

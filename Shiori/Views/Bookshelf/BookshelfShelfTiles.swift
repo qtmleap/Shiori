@@ -1,6 +1,11 @@
 import ShioriCore
 import SwiftUI
 
+private enum ShelfTileMetrics {
+    /// Keeps the caption off the shelf plank below, as on the captioned tiles.
+    static let bottomPadding: CGFloat = 5
+}
+
 /// VoiceOver wording shared by every book tile.
 @MainActor
 enum BookTileAccessibility {
@@ -84,6 +89,7 @@ struct ShelfBookTile: View {
                             .frame(minHeight: statusHeight, alignment: .top)
                     }
                 }
+                .padding(.bottom, ShelfTileMetrics.bottomPadding)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -142,6 +148,7 @@ struct ShelfSeriesTile: View {
                         .frame(minHeight: statusHeight, alignment: .top)
                     }
                 }
+                .padding(.bottom, ShelfTileMetrics.bottomPadding)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(group.name)、全\(group.books.count)冊")
             }

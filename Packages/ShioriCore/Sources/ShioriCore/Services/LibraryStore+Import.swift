@@ -143,7 +143,7 @@ extension LibraryStore {
                 isFavorite: spec.volumeNumber == 1,
                 preferredDirection: .rtl,
                 shelfIds: spec.volumeNumber == 1 ? [] : ["shelf-tsundoku"],
-                tags: ["サンプル", "EPUB 3.0", "右開き"],
+                tags: ["サンプル", "EPUB 3.0", spec.isVerticalText ? "縦書き" : "右開き"],
             )
             created.append(item)
         }

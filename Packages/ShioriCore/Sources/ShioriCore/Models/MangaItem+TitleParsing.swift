@@ -58,6 +58,21 @@ extension MangaItem {
     /// directly follows it, as in `Fate -Zero-`.
     private static let danglingSeparatorRegex = NSRegularExpression.literal(pattern: #"(?:\s*[,、:]|\s+[-–—])+\s*$"#)
 
+    /// An edition behind the volume, with what comes with it: `特装版`, `(小冊子付き限定版)`. Needs a space, unless it directly
+    /// follows the volume as in `3巻特装版`.
+    private static let editionRegex = NSRegularExpression.literal(
+        pattern: #"(?:\s+\(?(?![上中下]巻)[^\s\d()]*?|(?<=[\d巻話集)])\(?[^\s\d()巻話集]*?)(?:特装|限定|新装|完全)版\s*\)?$"#,
+    )
+    /// `上`, `中` or `下`. Without parentheses or `巻` it needs a space in front, because names end in these characters too.
+    private static let volumePartRegex = NSRegularExpression.literal(
+        pattern: #"(?:\s+[上中下]|\s*\(\s*[上中下]巻?\s*\)|\s*[上中下]巻)$"#,
+    )
+    /// `c001-010`, `Ch. 1-10`
+    private static let chapterRangeRegex = NSRegularExpression.literal(
+        pattern: #"\s+(?:c|(?:ch|chap|chapters?)\.?\s*)(\d+(?:\.\d+)?)\s*[-–—~〜]\s*c?\d+(?:\.\d+)?$"#,
+        options: [.caseInsensitive],
+    )
+
     /// Converts full-width ASCII (`Ａ-Ｚ`, `ａ-ｚ`, `０-９`, full-width punctuation/space) to half-width
     /// while preserving Japanese kana/kanji untouched (unlike `.fullwidthToHalfwidth` which mangles katakana).
     static func normalizeFullwidthASCII(_ input: String) -> String {
@@ -256,7 +271,7 @@ extension MangaItem {
 
     /// e.g. "Berserk v01 (2003) (Digital)" -> "Berserk"; "作品【単話】（１） (FEEL COMICS)" -> "作品"
     public static func inferSeriesName(from title: String) -> String {
-        let name = strippingLeadingVolume(from: strippingAllLabels(from: title))
+        let name = strippingLeadingVolume(from: splittingVolumePart(of: title).name)
         // The volume may still be a year, as in "Title #2021".
         let hasVolume = trailingNumber(of: name).map { !isPublicationYear($0) } ?? true
         guard hasVolume, let series = seriesSuffixRegexes.lazy.compactMap({ removingSuffix($0, from: name) }).first else {
@@ -267,21 +282,48 @@ extension MangaItem {
     }
 
     public static func inferVolumeNumber(from title: String) -> Double? {
-        trailingNumber(of: strippingAllLabels(from: title)).flatMap { isPublicationYear($0) ? nil : $0 }
+        let (name, part) = splittingVolumePart(of: title)
+        return volumeNumber(of: name) ?? part
+    }
+
+    private static func volumeNumber(of name: String) -> Double? {
+        trailingNumber(of: name).flatMap { isPublicationYear($0) ? nil : $0 }
+    }
+
+    /// `title` without labels, edition and a trailing `上` / `中` / `下` or chapter range, and the number the latter stands
+    /// for. A numbered volume in front of it, as in `Akira v03 c020-030`, stays in `name` and is the actual volume.
+    private static func splittingVolumePart(of title: String) -> (name: String, part: Double?) {
+        let name = strippingEdition(from: strippingAllLabels(from: title))
+        guard let (rest, part) = trailingPart(of: name) else { return (name, nil) }
+        return (strippingAllLabels(from: removingSuffix(danglingSeparatorRegex, from: rest) ?? rest), part)
+    }
+
+    /// Only behind a volume: otherwise the edition tells two series apart, as in `AKIRA 完全版`.
+    private static func strippingEdition(from name: String) -> String {
+        guard let shorter = removingSuffix(editionRegex, from: name) else { return name }
+        let rest = strippingAllLabels(from: shorter)
+        return volumeNumber(of: rest) != nil || trailingPart(of: rest) != nil ? rest : name
+    }
+
+    private static func trailingPart(of name: String) -> (rest: String, number: Double)? {
+        if let rest = removingSuffix(volumePartRegex, from: name) {
+            let numbers: [Character: Double] = ["上": 1, "中": 2, "下": 3]
+            return name.reversed().lazy.compactMap { numbers[$0] }.first.map { (rest, $0) }
+        }
+        guard let rest = removingSuffix(chapterRangeRegex, from: name),
+              let start = firstNumber(in: name, matching: chapterRangeRegex) else { return nil }
+        return (rest, start)
     }
 
     private static func trailingNumber(of name: String) -> Double? {
+        volumeNumberRegexes.lazy.compactMap { firstNumber(in: name, matching: $0) }.first
+    }
+
+    /// The number in the first capture group of `regex`.
+    private static func firstNumber(in name: String, matching regex: NSRegularExpression) -> Double? {
         let normalized = normalizeFullwidthASCII(name)
-        let range = NSRange(normalized.startIndex..., in: normalized)
-        for regex in volumeNumberRegexes {
-            if let match = regex.firstMatch(in: normalized, options: [], range: range),
-               match.numberOfRanges > 1,
-               let numRange = Range(match.range(at: 1), in: normalized),
-               let value = Double(normalized[numRange])
-            {
-                return value
-            }
-        }
-        return nil
+        guard let match = regex.firstMatch(in: normalized, options: [], range: NSRange(normalized.startIndex..., in: normalized)),
+              match.numberOfRanges > 1, let range = Range(match.range(at: 1), in: normalized) else { return nil }
+        return Double(normalized[range])
     }
 }

@@ -111,11 +111,11 @@ final class RemoteOutboxReconciliationTests: MockDeviceTestCase {
 
     func testOfflineEditWhileSignedOutAndOnHiddenRowEntersOutbox() async throws {
         let server = makeServer(["1": .init(), "2": .init()])
-        let device = try await makeDevice(server, books: books(["1", "2"], server))
+        var seeded = books(["1", "2"], server)
+        // An earlier sync did not list it any more.
+        seeded[1].remoteMissingSince = Date(timeIntervalSince1970: 1_700_000_000)
+        let device = try await makeDevice(server, books: seeded)
         let store = device.store
-        let scope = JellyfinLibraryScope(serverId: "srv-1", userId: "user-1", serverURL: server.url)
-        let listing = JellyfinBaseItem(id: "1", name: "Book 1", type: "Book")
-        guard case .completed = await store.applyJellyfinSnapshot([listing], scope: scope) else { return XCTFail("sync failed") }
         XCTAssertNotNil(store.hiddenRemoteBook(id: "jf-2"))
 
         store.toggleFavorite(bookId: "jf-1")

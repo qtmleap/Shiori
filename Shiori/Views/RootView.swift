@@ -20,6 +20,7 @@ struct RootView: View {
     @State private var lockWindow = AppLockWindowPresenter()
     /// Foreground = `.active` seen and no `.background` since (transient `.inactive` bounces keep the monitor alive).
     @State private var isInForeground: Bool = false
+    @State private var didReportSkippedRecords: Bool = false
     @State private var autoSync = LibraryAutoSyncCoordinator()
 
     /// - Parameter initialReaderLaunch: Opens the reader right away (hosted UI tests).
@@ -41,6 +42,11 @@ struct RootView: View {
             return nil
         }
         return AutoSyncKey(serverURL: session.serverURL, userId: session.userId, token: token)
+    }
+
+    /// Held back while locked: the lock screen would cover the toast until it is gone.
+    private var skippedRecordCountToReport: Int {
+        lockManager.isLocked ? 0 : libraryStore.skippedLegacyRecordCount
     }
 
     /// Mirrored shelf appearance only — reader-setting changes never invalidate the root.
@@ -82,7 +88,8 @@ struct RootView: View {
                         .tag(3)
                 }
                 .background { tabShortcuts }
-                .tint(.accentColor)
+                // Screens set their own accent tint, so this one mainly reaches the tab bar (also the iPad's top one).
+                .tint(ShioriPalette(appearance: appearance).tabSelectionTint)
                 .environment(\.readerTransition, ReaderTransitionContext(namespace: readerZoomNamespace, box: transitionBox))
                 .environment(\.bookOpener, opener)
                 .environment(toastCenter)
@@ -145,6 +152,11 @@ struct RootView: View {
         }
         .onChange(of: libraryStore.persistenceWriteError, initial: true) { _, reason in
             if let reason { toastCenter.show(PersistenceFeedback.writeFailure(reason), isError: true) }
+        }
+        .onChange(of: skippedRecordCountToReport, initial: true) { _, count in
+            guard count > 0, !didReportSkippedRecords else { return }
+            didReportSkippedRecords = true
+            toastCenter.show(PersistenceFeedback.skippedRecords(count), isError: true)
         }
         .onChange(of: jellyfinClient.isAuthenticationExpired) { _, isExpired in
             if isExpired { toastCenter.show(SyncFeedback.authenticationExpiredMessage, isError: true) }

@@ -86,7 +86,7 @@ extension SampleEPUBGenerator {
                 .font: UIFont.monospacedSystemFont(ofSize: 24, weight: .bold),
                 .foregroundColor: accent,
             ]
-            ("右開き・固定レイアウト EPUB 3.0 サンプル" as NSString).draw(
+            ("右開き・\(spec.isVerticalText ? "縦書き" : "固定レイアウト") EPUB 3.0 サンプル" as NSString).draw(
                 in: CGRect(x: 90, y: 1122, width: 720, height: 45),
                 withAttributes: badgeAttrs,
             )

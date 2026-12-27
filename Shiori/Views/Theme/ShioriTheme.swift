@@ -61,13 +61,26 @@ struct ShioriPalette {
         }
     }
 
-    /// Higher-contrast secondary ink tuned for warm parchment/walnut backgrounds (WCAG AA on Maple).
+    /// Higher-contrast secondary ink, WCAG AA on every shelf appearance.
     var secondaryText: Color {
         switch appearance {
             case .walnut: Color(red: 0.74, green: 0.68, blue: 0.60)
             case .maple: Color(red: 0.34, green: 0.26, blue: 0.18)
-            case .system: .secondary
+            case .system: Self.systemSecondaryText
         }
+    }
+
+    /// The stock secondary label is only about 3.3:1 on the light grouped background, too faint for captions.
+    /// UIKit may resolve this off the main thread.
+    private static let systemSecondaryText = Color(uiColor: UIColor { @Sendable trait in
+        trait.userInterfaceStyle == .dark
+            ? .secondaryLabel
+            : UIColor(red: 60 / 255, green: 60 / 255, blue: 67 / 255, alpha: 0.78)
+    })
+
+    /// Ink of the selected tab. The accent alone is only about 3.5:1 on the Maple tab bar.
+    var tabSelectionTint: Color {
+        appearance == .maple ? Color(red: 0.60, green: 0.22, blue: 0.18) : .accentColor
     }
 
     /// Ink of chevrons and other quiet marks; still readable on the warm surfaces.

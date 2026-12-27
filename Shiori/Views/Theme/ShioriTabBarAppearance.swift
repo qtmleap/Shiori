@@ -33,6 +33,12 @@ enum ShioriTabBarAppearance {
             for layout in layouts {
                 layout.normal.iconColor = inactive
                 layout.normal.titleTextAttributes = [.foregroundColor: inactive]
+                // Elsewhere the selected tab follows the tint.
+                if appearance == .maple {
+                    let selected = UIColor(palette.tabSelectionTint)
+                    layout.selected.iconColor = selected
+                    layout.selected.titleTextAttributes = [.foregroundColor: selected]
+                }
             }
         }
         return Configuration(standard: standard, scrollEdge: scrollEdge, inactiveItemColor: inactive)

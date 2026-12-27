@@ -68,6 +68,56 @@ final class TitleParsingTests: XCTestCase {
         ])
     }
 
+    func testUpperMiddleAndLowerVolumes() {
+        check([
+            Example("進撃の巨人 上", "進撃の巨人", 1),
+            Example("進撃の巨人 中", "進撃の巨人", 2),
+            Example("進撃の巨人　下", "進撃の巨人", 3),
+            Example("進撃の巨人 上巻", "進撃の巨人", 1),
+            Example("進撃の巨人下巻", "進撃の巨人", 3),
+            Example("進撃の巨人（中） (ヤングジャンプコミックス)", "進撃の巨人", 2),
+            Example("進撃の巨人 - 下 (2021)", "進撃の巨人", 3),
+            Example("Blade Runner 2049 上", "Blade Runner 2049", 1),
+            // The number is the volume, whichever half this is.
+            Example("作品 3 下", "作品", 3),
+            // Part of the name.
+            Example("崖の上", "崖の上", nil),
+            Example("夢の中", "夢の中", nil),
+            Example("上", "上", nil),
+            Example("(上)", "(上)", nil),
+        ])
+    }
+
+    func testEditionsBehindTheVolume() {
+        check([
+            Example("鬼滅の刃 23巻 特装版", "鬼滅の刃", 23),
+            Example("鬼滅の刃 23巻特装版", "鬼滅の刃", 23),
+            Example("鬼滅の刃23巻限定版", "鬼滅の刃", 23),
+            Example("鬼滅の刃（２３）特装版", "鬼滅の刃", 23),
+            Example("鬼滅の刃 第23巻 (小冊子付き限定版)", "鬼滅の刃", 23),
+            Example("鬼滅の刃 23 画集付き特装版 (ジャンプコミックス)", "鬼滅の刃", 23),
+            Example("鬼滅の刃 23巻 (2020) 新装版", "鬼滅の刃", 23),
+            Example("Akira Vol. 3 完全版", "Akira", 3),
+            Example("進撃の巨人 上 完全版", "進撃の巨人", 1),
+            Example("進撃の巨人 上巻特装版", "進撃の巨人", 1),
+            // Without a volume the edition tells the series apart.
+            Example("AKIRA 完全版", "AKIRA 完全版", nil),
+            Example("らんま 新装版 3", "らんま 新装版", 3),
+            Example("Blade Runner 2049 完全版", "Blade Runner 2049 完全版", nil),
+        ])
+    }
+
+    func testChapterRanges() {
+        check([
+            Example("Akira c001-010", "Akira", 1),
+            Example("Akira c011-c020 (Digital)", "Akira", 11),
+            Example("Akira - Ch. 21–30", "Akira", 21),
+            Example("Akira Chapters 5.5-7", "Akira", 5.5),
+            Example("Akira v03 c020-030", "Akira", 3),
+            Example("Magic 1-10", "Magic 1-10", nil),
+        ])
+    }
+
     func testYearsAreNeverVolumes() {
         check([
             Example("Chainsaw Man (2021)", "Chainsaw Man", nil),

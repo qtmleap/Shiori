@@ -13,20 +13,21 @@ Jellyfin 対応の iOS / iPadOS ネイティブ漫画ビューワー（SwiftUI�
 - **[SwiftSoup](https://github.com/scinfu/SwiftSoup)** (MIT) — `container.xml` / `package.opf` / `nav.xhtml` / `toc.ncx` / XHTML 内画像の XML・HTML DOM 解析
 - **[Alamofire](https://github.com/Alamofire/Alamofire)** (MIT) — Jellyfin REST API & クイックコネクトの HTTP 通信（型付き `RequestType`）
 - **[Nuke](https://github.com/kean/Nuke)** (MIT) — 表紙画像の非同期取得・メモリ＆ディスクキャッシュ
-- **[KeychainAccess](https://github.com/kishikawakatsumi/KeychainAccess)** (MIT) — Jellyfin アクセストークンの Keychain 保存（JellyfinSDK / QuantumLeap 経由）
 - **[LicenseList](https://github.com/cybozu/LicenseList)** (MIT) — アプリ内のライセンス一覧画面
 - **[JellyfinSDK](https://github.com/qtmleap/JellyfinSDK)** (`qtmleap`) — Jellyfin のサインイン処理とサインイン画面
-- **QuantumLeap** (`qtmleap`、非公開リポジトリ) — Keychain ラッパー、設定画面の共通 UI、アップデート通知。ビルドには `qtmleap/QuantumLeap` の読み取り権限が必要です
+- **QuantumLeap** (`qtmleap`、非公開リポジトリ) — Keychain ラッパー（Jellyfin アクセストークンの保存）、設定画面の共通 UI、アップデート通知。ビルドには `qtmleap/QuantumLeap` の読み取り権限が必要です
 
 ## 主な機能
 
 - **Jellyfin 連携 & クイックコネクト**: Quick Connect 6桁コード承認、パスワードログイン、オンデマンドダウンロード、読書進捗・お気に入り同期、SwiftData によるリモート情報のローカル永続化
-- **ローカルファイルの取り込み**: ファイルアプリから EPUB / CBZ / ZIP を複数選択してインポート
+- **ローカルファイルの取り込み**: ファイルアプリから EPUB / CBZ / ZIP / PDF を複数選択してインポート。ファイルアプリなどの「このアプリで開く」（Open In）からも直接追加
+- **PDF 対応**: PDF の漫画・書籍も本棚に並べ、EPUB と同じリーダーで表示
 - **バックグラウンドダウンロード & マルチアカウント**: アプリ終了後も継続するダウンロード、サーバー・ユーザーごとに分離されたライブラリ
 - **木目本棚 & グループ表示**: ウォールナット／メープル／システムテーマ、本棚／グリッド／リスト表示、シリーズ別・作者別・ジャンル別・発行年別の横スワイプ棚、カスタム本棚、続きから読む
 - **3 つのリーダー操作モード**: **クラシック / ミニマル / モダン** を 1 タップ切替（タップ領域・ページめくり・読書中フッターをモードごとに最適化）
 - **高機能漫画リーダー**: 見開き表示（自動／単ページ／見開き固定）、表紙単独表示、見開きズレ補正、横長見開き自動判定、右開き／左開き、ページカール／スライド／フェード、縦スクロール（Webtoon）、拡大ルーペ、余白カット、画質・色調補正
-- **小説の縦書き & ルビ表示**: リフロー型 EPUB の縦書き／横書き、`<ruby>` のふりがな
+- **小説の縦書き & ルビ表示**: リフロー型 EPUB の縦書き／横書き、`<ruby>` のふりがな、書体・文字サイズ・行間・余白の調整
+- **本文検索 & 辞書**: リフロー型 EPUB の本文を検索して該当箇所へ移動、長押しした語句を内蔵辞書で調べる
 - **iPhone / iPad の横向き対応**: 画面幅に合わせた本棚の列数と見開き表示
 - **次の巻へ**: 最終ページから同じシリーズの次巻をそのまま開く
 - **複数しおり & 読書履歴**: 5 色のしおり紐＋メモ付き複数しおり、日付別読書履歴

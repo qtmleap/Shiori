@@ -154,11 +154,9 @@ struct ShelfListRowStatus: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if reading.totalPages > 0 {
-                Text("P.\(reading.currentPage + 1) / \(reading.totalPages)")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(secondaryColor)
-            }
+            Text(ReadingProgressLabel(state: reading).text)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(secondaryColor)
             if download.state.isDownloaded {
                 Label("DL済", systemImage: "checkmark.circle.fill")
                     .font(.caption2)

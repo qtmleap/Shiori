@@ -118,15 +118,19 @@ extension SettingsView {
         }
     }
 
+    /// Absent while nothing is on sale, so that the row never leads to a dead end.
+    @ViewBuilder
     var supporterSection: some View {
-        Section {
-            NavigationLink {
-                TipJarView()
-            } label: {
-                settingsLabel("Shiori を応援する", systemImage: "heart")
+        if !tipJarStore.products.isEmpty {
+            Section {
+                NavigationLink {
+                    TipJarView(store: tipJarStore)
+                } label: {
+                    settingsLabel("Shiori を応援する", systemImage: "heart")
+                }
+                .shioriCardRow(appearance)
+                .accessibilityIdentifier("settings.tipJar")
             }
-            .shioriCardRow(appearance)
-            .accessibilityIdentifier("settings.tipJar")
         }
     }
 

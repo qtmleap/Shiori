@@ -405,7 +405,7 @@
 			repositoryURL = "https://github.com/qtmleap/QuantumLeap.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.0.2;
+				minimumVersion = 1.3.0;
 			};
 		};
 		F00000030000000000000001 /* XCRemoteSwiftPackageReference "LicenseList" */ = {
@@ -421,7 +421,7 @@
 			repositoryURL = "https://github.com/qtmleap/JellyfinSDK.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.2.2;
+				minimumVersion = 0.3.2;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
