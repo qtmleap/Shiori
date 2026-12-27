@@ -10,10 +10,12 @@ struct ShioriApp: App {
     @State private var downloadManager: DownloadManager
     @State private var libraryStore: LibraryStore
     @State private var lockManager: AppLockManager
+    @State private var tipJarStore: TipJarStore
     /// Identity-stable, non-observed cover URL helper (see `CoverSourceResolver`).
     @State private var coverSourceResolver: CoverSourceResolver
     @State private var didEnterBackground = false
-    /// Finishes tips approved after the purchase sheet closed; runs for the lifetime of the app.
+    /// Finishes tips approved after the purchase sheet closed and has `tipJarStore` thank for them; runs for the
+    /// lifetime of the app.
     private let tipTransactionListener: Task<Void, Never>?
 
     @Environment(\.scenePhase) private var scenePhase
@@ -34,14 +36,18 @@ struct ShioriApp: App {
         if !isTestHost { ShioriAppDelegate.downloadManager = dm }
         let ls = LibraryStore(jellyfinClient: jf, downloadManager: dm, inMemoryStore: isTestHost)
         let lm = isTestHost ? Self.inertLockManager() : AppLockManager()
+        let tipJar = TipJarStore(options: ShioriTipJar.options)
         tipTransactionListener = isTestHost
             ? nil
-            : StoreKitTipJarService.startTransactionListener(for: ShioriTipJar.options)
+            : StoreKitTipJarService.startTransactionListener(for: ShioriTipJar.options) { productID, transactionID in
+                await tipJar.recordExternalPurchase(productID: productID, transactionID: transactionID)
+            }
         ShioriTabBarAppearance.apply(ls.settingsStore.shelfAppearance)
         _jellyfinClient = State(initialValue: jf)
         _downloadManager = State(initialValue: dm)
         _libraryStore = State(initialValue: ls)
         _lockManager = State(initialValue: lm)
+        _tipJarStore = State(initialValue: tipJar)
         _coverSourceResolver = State(initialValue: CoverSourceResolver(downloadManager: dm, jellyfinClient: jf))
     }
 
@@ -59,6 +65,7 @@ struct ShioriApp: App {
                     .environment(downloadManager)
                     .environment(jellyfinClient)
                     .environment(lockManager)
+                    .environment(tipJarStore)
                     .environment(\.coverSourceResolver, coverSourceResolver)
                     .quantumLeapUpdates(countryCode: Self.storefrontCountryCode)
             }

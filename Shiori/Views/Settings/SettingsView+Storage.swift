@@ -120,24 +120,15 @@ extension SettingsView {
     }
 
     /// Stays hidden while nothing is on sale, so that the row never leads to a dead end.
-    @ViewBuilder
+    /// `screenBackground` only takes a flat color, so the shelf gradient is applied to the linked screen instead.
     var supporterSection: some View {
-        if tipJarStore.hasAvailableProducts {
-            Section {
-                NavigationLink {
-                    TipJarView(
-                        store: tipJarStore,
-                        appName: "Shiori",
-                        message: Text("応援は任意です。すべての機能は無料のまま使えます。"),
-                        rowBackground: palette.cardRowBackground,
-                    )
-                    .shioriReadableScrollWidth(maxWidth: ShioriLayout.readableMaxWidth)
-                    .shioriScreenStyle(appearance)
-                } label: {
-                    Label("Shiori を応援する", systemImage: "heart.fill")
-                }
-                .shioriCardRow(appearance)
-            }
+        TipJarSettingsSection(
+            store: tipJarStore,
+            appName: "Shiori",
+            message: Text("応援は任意です。すべての機能は無料のまま使えます。"),
+            rowBackground: palette.cardRowBackground,
+        ) { tipJar in
+            tipJar.shioriScreenStyle(appearance)
         }
     }
 

@@ -1,3 +1,4 @@
+import QuantumLeapUI
 @testable import Shiori
 import ShioriCore
 import SwiftUI
@@ -123,5 +124,29 @@ final class PolishTests: XCTestCase {
             XCTAssertFalse(option.fallbackTitle.isEmpty, option.id)
             XCTAssertNotNil(UIImage(systemName: option.systemImage), option.id)
         }
+    }
+
+    /// The section stays out of the form until something is on sale, so the screen itself has to load the tips.
+    func testSettingsScreenLoadsTheSharedTipJar() async throws {
+        let store = TipJarStore(options: ShioriTipJar.options, service: StubTipJarService())
+        let fixture = try LockHostFixture(lockEnabled: false)
+        addTeardownBlock { @MainActor in await fixture.tearDown() }
+        fixture.library.settingsStore.shelfAppearance = .walnut
+
+        fixture.host(SettingsView().environment(AppToastCenter()).environment(store))
+
+        try await waitUntil("tips") { store.state == .loaded }
+        XCTAssertEqual(store.products.map(\.id), ShioriTipJar.options.map(\.id))
+    }
+}
+
+/// An App Store that sells every requested tip.
+private struct StubTipJarService: TipJarService {
+    func fetchProducts(for productIDs: [String]) async throws -> [TipJarProduct] {
+        productIDs.map { TipJarProduct(id: $0, displayName: $0, displayPrice: "¥100") }
+    }
+
+    func purchase(productID _: String) async throws -> TipJarPurchaseOutcome {
+        .cancelled
     }
 }

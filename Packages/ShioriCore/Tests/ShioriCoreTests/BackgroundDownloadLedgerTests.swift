@@ -11,8 +11,12 @@ final class BackgroundDownloadLedgerTests: LibrarySandboxTestCase {
         sandbox = try makeSandbox()
     }
 
-    /// `.original`, so a delivered file is not re-encoded: nothing here is about compression, and HEIC encoding can take more
-    /// than a minute on a virtualized CI runner, longer than the waits below.
+    /// Only ends a test that hangs, since these waits check an order, not a speed: a virtualized CI runner whose simulator
+    /// has just booted has needed more than a minute for a small download that takes under a second locally.
+    private static let hangTimeout: TimeInterval = 300
+
+    /// `.original`, so a delivered file is not re-encoded: nothing here is about compression, and HEIC encoding can take
+    /// minutes on a virtualized CI runner.
     private func attempt(_ bookId: String, user: String = "alice") -> PersistedDownloadAttempt {
         PersistedDownloadAttempt(
             bookId: bookId, scope: Self.scope(user), quality: .original,
@@ -270,10 +274,10 @@ final class BackgroundDownloadLedgerTests: LibrarySandboxTestCase {
         // As the delegate delivers them; `reconcile(survivors:)` has not run for this task.
         try store.downloadManager.delegateEvents.yield(.finished(reference(entry), .success(stagedBook())))
         store.downloadManager.delegateEvents.yield(.backgroundEventsFinished)
-        await fulfillment(of: [gate.reached], timeout: 60)
+        await fulfillment(of: [gate.reached], timeout: Self.hangTimeout)
         XCTAssertEqual(completions, 0, "the book is not saved yet")
         gate.release()
-        await fulfillment(of: [completed], timeout: 60)
+        await fulfillment(of: [completed], timeout: Self.hangTimeout)
 
         XCTAssertEqual(completions, 1)
         XCTAssertEqual(wasSavedInTime, true)

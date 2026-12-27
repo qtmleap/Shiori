@@ -1,4 +1,5 @@
 import LocalAuthentication
+import QuantumLeapUI
 @testable import Shiori
 import ShioriCore
 import SwiftUI
@@ -90,6 +91,7 @@ final class LockHostFixture {
             .environment(downloads)
             .environment(jellyfin)
             .environment(lockManager)
+            .environment(TipJarStore(options: []))
             .environment(\.coverSourceResolver, CoverSourceResolver(downloadManager: downloads, jellyfinClient: jellyfin))
             .defaultAppStorage(defaults)
         window.rootViewController = UIHostingController(rootView: PhasedHost(model: scenePhase, content: root))

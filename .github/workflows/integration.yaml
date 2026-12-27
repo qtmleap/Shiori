@@ -308,6 +308,10 @@ jobs:
             echo "SIM_TO_SHUTDOWN=$SIM_ID" >> "$GITHUB_ENV"
           fi
 
+          # Boot now and wait until it is done. Left to `xcodebuild test`, the tests start on a simulator that is still
+          # setting itself up, where even plain file I/O can stall for many seconds and tests run into their timeouts.
+          xcrun simctl bootstatus "$SIM_ID" -b
+
           # Fails a test step that ran nothing or had failures, even if `xcodebuild` exited 0.
           cat > "$RUNNER_TEMP/assert-tests.py" <<'PY'
           import json, subprocess, sys

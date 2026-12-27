@@ -12,6 +12,7 @@ struct SettingsView: View {
     @Environment(DownloadManager.self) var downloadManager
     @Environment(AppLockManager.self) var lockManager
     @Environment(AppToastCenter.self) var toastCenter
+    @Environment(TipJarStore.self) var tipJarStore
 
     @State var showingConnectionSheet = false
     @State var showingSignOutConfirm = false
@@ -23,7 +24,6 @@ struct SettingsView: View {
     @State var accountErasureFailed = false
     @State var isRetryingSave = false
     @State var appIconController = AppIconController()
-    @State var tipJarStore = TipJarStore(options: ShioriTipJar.options)
     @Environment(\.scenePhase) private var scenePhase
 
     var appearance: ShelfAppearance {
@@ -75,8 +75,8 @@ struct SettingsView: View {
             .task {
                 // P1-1: re-scan sizes off the main thread instead of stat-ing files during `body`.
                 downloadManager.refreshLocalFileIndex()
-                await tipJarStore.loadIfNeeded()
             }
+            .tipJarPreload(tipJarStore)
             .sheet(isPresented: $showingConnectionSheet) {
                 ServerConnectionView(onComplete: { showingConnectionSheet = false })
             }

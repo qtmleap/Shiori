@@ -50,8 +50,8 @@
       "kind": "remoteSourceControl",
       "location": "https://github.com/qtmleap/QuantumLeap.git",
       "state": {
-        "revision": "c465f9214e28d9db42a7fea47f6d932714a689f8",
-        "version": "1.4.0"
+        "revision": "dfe45124d9c6b5fd00997a9e3f236333b2823d1a",
+        "version": "1.4.1"
       }
     },
     {
