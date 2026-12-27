@@ -263,17 +263,33 @@ jobs:
         run: |
           set -euo pipefail
           SELECTED=$(xcrun simctl list devices available -j | python3 -c "
-          import json, sys
+          import json, re, sys
           data = json.load(sys.stdin)['devices']
-          for runtime, devices in sorted(data.items(), reverse=True):
-              if 'iOS' not in runtime:
+          candidates = []
+          for runtime, devices in data.items():
+              m = re.search(r'SimRuntime\.iOS-(\d+)-(\d+)', runtime)
+              if not m:
                   continue
-              # Shut-down devices first: a booted one may be in use by someone else.
-              for d in sorted(devices, key=lambda d: d.get('state') == 'Booted'):
-                  if 'iPhone' in d['name'] and d.get('isAvailable'):
-                      print(f\"{d['udid']}\t{d.get('state', '')}\t{d['name']}\")
-                      sys.exit(0)
-          sys.exit(1)
+              major, minor = int(m.group(1)), int(m.group(2))
+              for d in devices:
+                  if 'iPhone' in d.get('name', '') and d.get('isAvailable'):
+                      is_fold = bool(re.search(r'Duo|Fold', d['name'], re.I))
+                      candidates.append((
+                          0 if not is_fold else 1,
+                          0 if major == 26 else 1,
+                          -major,
+                          -minor,
+                          0 if d.get('state') != 'Booted' else 1,
+                          0 if d['name'].endswith('Pro') else 1,
+                          d['name'],
+                          d['udid'],
+                          d.get('state', ''),
+                      ))
+          if not candidates:
+              sys.exit(1)
+          candidates.sort()
+          best = candidates[0]
+          print(f'{best[7]}\t{best[8]}\t{best[6]}')
           ")
           IFS=$'\t' read -r SIM_ID SIM_STATE SIM_NAME <<< "$SELECTED"
           echo "Using Simulator: $SIM_NAME ($SIM_ID, state=$SIM_STATE)"
@@ -282,9 +298,13 @@ jobs:
             echo "SIM_TO_SHUTDOWN=$SIM_ID" >> "$GITHUB_ENV"
           fi
 
-          # Boot now and wait until it is done. Left to `xcodebuild test`, the tests start on a simulator that is still
-          # setting itself up, where even plain file I/O can stall for many seconds and tests run into their timeouts.
-          xcrun simctl bootstatus "$SIM_ID" -b
+          # Boot now and wait until it is done. Retry once if launchd_sim fails on a cold VM boot.
+          if ! xcrun simctl bootstatus "$SIM_ID" -b; then
+            echo "::warning::First simulator boot attempt failed; resetting and retrying once."
+            xcrun simctl shutdown "$SIM_ID" >/dev/null 2>&1 || true
+            sleep 3
+            xcrun simctl bootstatus "$SIM_ID" -b
+          fi
 
           # Fails a test step that ran nothing or had failures, even if `xcodebuild` exited 0.
           cat > "$RUNNER_TEMP/assert-tests.py" <<'PY'
