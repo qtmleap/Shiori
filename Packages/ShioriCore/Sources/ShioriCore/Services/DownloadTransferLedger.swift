@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// One accepted download request. Only what is needed to recognize or repeat it after a relaunch; never credentials.
 struct PersistedDownloadAttempt: Codable, Equatable, Sendable {
@@ -116,11 +117,13 @@ struct BackgroundTaskMetadata: Codable, Equatable, Sendable {
 /// ones the library has yet to save. The system continues background transfers while the app is not running, so after a
 /// relaunch this decides which of them are still wanted, and what else has to be started or finished.
 ///
-/// Every change is on disk before the call returns. When it cannot be written the file is removed instead: without an
-/// entry a surviving transfer is discarded, which is safe, while an outdated entry could bring back a deleted book.
+/// Every change is on disk before the call returns, unless it cannot be written: then the last complete file stays, because
+/// it is the only record of the other downloads. `writeError` says so, and the next change or `retryFailedSave()` writes
+/// everything again. A cancellation the file misses is also noted in `DownloadCancellationFallback`.
 @MainActor
 final class DownloadTransferLedger {
     static let tombstoneLifetime: TimeInterval = 7 * 24 * 60 * 60
+    private static let logger = Logger(subsystem: "jp.qleap.shiori", category: "DownloadTransferLedger")
 
     private struct Contents: Codable {
         /// The attempt of each book in whatever phase, until it delivered its result.
@@ -137,16 +140,33 @@ final class DownloadTransferLedger {
 
     /// `nil` = kept in memory only (foreground sessions, whose transfers end with the process).
     private let fileURL: URL?
+    private let fallback: DownloadCancellationFallback?
     private var contents: Contents
+    /// Why the file is older than what is in memory; `nil` once it is up to date.
+    private(set) var writeError: (any Error)?
+    /// How often the file was written, or should have been. For tests.
+    private(set) var writeCount = 0
 
     init(fileURL: URL?, now: Date = Date()) {
         self.fileURL = fileURL
+        fallback = fileURL.map(DownloadCancellationFallback.init(ledgerURL:))
         contents = fileURL
             .flatMap { try? Data(contentsOf: $0) }
             .flatMap { try? JSONDecoder().decode(Contents.self, from: $0) } ?? Contents()
         contents.cancelledTokens = contents.cancelledTokens.filter {
             now.timeIntervalSince($0.value) < Self.tombstoneLifetime
         }
+        applyMissedCancellations(now: now)
+    }
+
+    /// Ends the attempts of an earlier launch whose cancellation did not reach the file, and tries to write that now.
+    private func applyMissedCancellations(now: Date) {
+        guard let bookIds = fallback?.bookIds, !bookIds.isEmpty else { return }
+        for bookId in bookIds {
+            guard let attempt = contents.activeAttempts.removeValue(forKey: bookId) else { continue }
+            contents.cancelledTokens[attempt.token.uuidString] = now
+        }
+        save()
     }
 
     var activeAttempts: [PersistedDownloadAttempt] { Array(contents.activeAttempts.values) }
@@ -169,18 +189,23 @@ final class DownloadTransferLedger {
 
     /// Records an attempt that waits for a free slot. Replaces an older attempt for the same book.
     func enqueue(_ attempt: PersistedDownloadAttempt) {
-        record(attempt, phase: .queued)
+        enqueue([attempt])
+    }
+
+    /// Records any number of waiting attempts with a single write.
+    func enqueue(_ attempts: [PersistedDownloadAttempt]) {
+        record(attempts, phase: .queued)
     }
 
     /// Must be called before the transfer starts. Replaces an older attempt for the same book.
     func begin(_ attempt: PersistedDownloadAttempt) {
-        record(attempt, phase: .transferring)
+        record([attempt], phase: .transferring)
     }
 
     /// The transfer of a current attempt is complete; `fileName` in `StagedDownload.directory` is still to be processed.
     func stage(bookId: String, token: UUID, fileName: String) {
         guard let attempt = currentAttempt(bookId: bookId, token: token) else { return }
-        record(attempt, phase: .staged(fileName: fileName))
+        record([attempt], phase: .staged(fileName: fileName))
     }
 
     /// Whether the file in `StagedDownload.directory` is still to be processed.
@@ -188,10 +213,12 @@ final class DownloadTransferLedger {
         contents.activeAttempts.values.contains { $0.phase == .staged(fileName: fileName) }
     }
 
-    private func record(_ attempt: PersistedDownloadAttempt, phase: PersistedDownloadAttempt.Phase) {
-        var attempt = attempt
-        attempt.phase = phase
-        contents.activeAttempts[attempt.bookId] = attempt
+    private func record(_ attempts: [PersistedDownloadAttempt], phase: PersistedDownloadAttempt.Phase) {
+        guard !attempts.isEmpty else { return }
+        for var attempt in attempts {
+            attempt.phase = phase
+            contents.activeAttempts[attempt.bookId] = attempt
+        }
         save()
     }
 
@@ -214,28 +241,53 @@ final class DownloadTransferLedger {
     /// Ends the book's attempt for good and returns it.
     @discardableResult
     func cancel(bookId: String, recordTombstone: Bool = true, now: Date = Date()) -> PersistedDownloadAttempt? {
-        guard let attempt = contents.activeAttempts.removeValue(forKey: bookId) else { return nil }
-        if recordTombstone { contents.cancelledTokens[attempt.token.uuidString] = now }
+        cancel(bookIds: [bookId], recordTombstones: recordTombstone, now: now).first
+    }
+
+    /// Ends the attempts of any number of books with a single write and returns them.
+    @discardableResult
+    func cancel(bookIds: Set<String>, recordTombstones: Bool = true, now: Date = Date()) -> [PersistedDownloadAttempt] {
+        let attempts = bookIds.compactMap { contents.activeAttempts.removeValue(forKey: $0) }
+        // While the file is behind, it may still hold an attempt that is already over here.
+        guard !attempts.isEmpty || (writeError != nil && !bookIds.isEmpty) else { return [] }
+        if recordTombstones {
+            for attempt in attempts { contents.cancelledTokens[attempt.token.uuidString] = now }
+        }
         save()
-        return attempt
+        if writeError != nil { fallback?.insert(bookIds) }
+        return attempts
     }
 
     func eraseAll() throws {
         contents = Contents()
-        guard let fileURL, FileManager.default.fileExists(atPath: fileURL.path) else { return }
-        try FileManager.default.removeItem(at: fileURL)
+        writeError = nil
+        if let fileURL, FileManager.default.fileExists(atPath: fileURL.path) {
+            try FileManager.default.removeItem(at: fileURL)
+        }
+        fallback?.clear()
+    }
+
+    /// Writes what an earlier change could not. Does nothing when the file is up to date.
+    func retryFailedSave() {
+        if writeError != nil { save() }
     }
 
     private func save() {
         guard let fileURL else { return }
+        writeCount += 1
         do {
             try FileManager.default.createDirectory(
                 at: fileURL.deletingLastPathComponent(),
                 withIntermediateDirectories: true,
             )
             try JSONEncoder().encode(contents).write(to: fileURL, options: .atomic)
+            writeError = nil
+            fallback?.clear()
         } catch {
-            try? FileManager.default.removeItem(at: fileURL)
+            // An atomic write that fails leaves the previous file as it was.
+            writeError = error
+            let code = (error as NSError).code
+            Self.logger.error("The download ledger could not be saved (code \(code, privacy: .public)).")
         }
     }
 }

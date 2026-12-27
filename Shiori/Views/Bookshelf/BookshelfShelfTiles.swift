@@ -1,6 +1,11 @@
 import ShioriCore
 import SwiftUI
 
+private enum ShelfTileMetrics {
+    /// Keeps the caption off the shelf plank below, as on the captioned tiles.
+    static let bottomPadding: CGFloat = 5
+}
+
 /// VoiceOver wording shared by every book tile.
 @MainActor
 enum BookTileAccessibility {
@@ -29,7 +34,7 @@ enum BookTileAccessibility {
 }
 
 extension View {
-    /// One VoiceOver element for a book cover button. `open` is the button's action: the replacement element would
+    /// One VoiceOver element for a whole book tile. `open` is the button's action: the replacement element would
     /// otherwise have none of its own.
     func bookTileAccessibility(
         title: String, reading: BookReadingState, download: BookDownloadProgress, isSupported: Bool = true,
@@ -62,43 +67,44 @@ struct ShelfBookTile: View {
             onTap()
         }
         BookStateReader(book: book) { reading, download in
-            VStack(alignment: .leading, spacing: 6) {
-                Button(action: open) {
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 6) {
                     BookCoverView(
                         book: book,
                         readingState: reading,
                         downloadProgress: download,
                     )
                     .shioriReaderZoomSource(id: sourceID)
-                }
-                .buttonStyle(.plain)
-                .bookTileAccessibility(
-                    title: book.displayTitle, reading: reading, download: download,
-                    isSupported: book.isSupportedFormat, open: open,
-                )
-                .bookContextMenu(
-                    book: book,
-                    readingState: reading,
-                    downloadProgress: download,
-                    libraryStore: libraryStore,
-                    allowsDelete: true,
-                    onShowDetail: onShowDetail,
-                )
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .top, spacing: 3) {
-                        Text(book.displayTitle)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(palette.primaryText)
-                            .lineLimit(2, reservesSpace: true)
-                        BookFavoriteHeart(state: reading, font: .caption2)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .top, spacing: 3) {
+                            Text(book.displayTitle)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(palette.primaryText)
+                                .lineLimit(2, reservesSpace: true)
+                                .multilineTextAlignment(.leading)
+                            BookFavoriteHeart(state: reading, font: .caption2)
+                        }
+                        BookTileProgressBar(state: reading, showsCompletedLabel: true)
+                            .frame(minHeight: statusHeight, alignment: .top)
                     }
-                    BookTileProgressBar(state: reading, showsCompletedLabel: true)
-                        .frame(minHeight: statusHeight, alignment: .top)
                 }
-                // The cover button already says all of this.
-                .accessibilityHidden(true)
+                .padding(.bottom, ShelfTileMetrics.bottomPadding)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .bookTileAccessibility(
+                title: book.displayTitle, reading: reading, download: download,
+                isSupported: book.isSupportedFormat, open: open,
+            )
+            .bookContextMenu(
+                book: book,
+                readingState: reading,
+                downloadProgress: download,
+                libraryStore: libraryStore,
+                allowsDelete: true,
+                onShowDetail: onShowDetail,
+            )
         }
     }
 }
@@ -142,6 +148,7 @@ struct ShelfSeriesTile: View {
                         .frame(minHeight: statusHeight, alignment: .top)
                     }
                 }
+                .padding(.bottom, ShelfTileMetrics.bottomPadding)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(group.name)、全\(group.books.count)冊")
             }
@@ -214,31 +221,32 @@ struct CategoryBookTile: View {
             onTap()
         }
         BookStateReader(book: book) { reading, download in
-            VStack(alignment: .leading, spacing: 6) {
-                Button(action: open) {
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 6) {
                     BookCoverView(
                         book: book,
                         readingState: reading,
                         downloadProgress: download,
                     )
                     .shioriReaderZoomSource(id: sourceID)
-                }
-                .buttonStyle(.plain)
-                .bookTileAccessibility(
-                    title: book.displayTitle, reading: reading, download: download,
-                    isSupported: book.isSupportedFormat, open: open,
-                )
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(book.displayTitle)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(palette.primaryText)
-                        .lineLimit(2, reservesSpace: true)
-                    BookTileProgressBar(state: reading)
-                        .frame(minHeight: statusHeight, alignment: .top)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(book.displayTitle)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(palette.primaryText)
+                            .lineLimit(2, reservesSpace: true)
+                            .multilineTextAlignment(.leading)
+                        BookTileProgressBar(state: reading)
+                            .frame(minHeight: statusHeight, alignment: .top)
+                    }
                 }
-                .accessibilityHidden(true)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .bookTileAccessibility(
+                title: book.displayTitle, reading: reading, download: download,
+                isSupported: book.isSupportedFormat, open: open,
+            )
         }
     }
 }

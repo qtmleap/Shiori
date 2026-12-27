@@ -50,6 +50,7 @@ extension ReaderView {
                     if !loupeModeActive { loupe.end() }
                 },
                 onBookmark: { showBookmarkEditor() },
+                onSearch: document?.hasTextPages == true ? { showingTextSearch = true } : nil,
                 popoverContent: { readerSettingsContent.frame(width: 390, height: 510) },
             )
 

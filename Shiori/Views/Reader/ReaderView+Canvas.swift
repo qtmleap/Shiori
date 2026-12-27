@@ -17,6 +17,7 @@ extension ReaderView {
                     colorAdjustment: config.colorAdjustment,
                     darkBackground: config.backgroundBrightnessDark,
                     textStyle: config.textStyle,
+                    textLayoutOptions: textLayoutOptions,
                     textProgressStore: textProgressStore,
                     onToggleHUD: {
                         guard !showingSettingsSheet else { return }
@@ -50,6 +51,7 @@ extension ReaderView {
                     tapZonesEnabled: config.tapZonesEnabled,
                     interactionMode: config.interactionMode,
                     textStyle: config.textStyle,
+                    textLayoutOptions: textLayoutOptions,
                     textProgressStore: textProgressStore,
                     viewportSize: containerSize,
                     onTextPageTurned: {

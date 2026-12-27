@@ -21,6 +21,8 @@ enum ReaderKeyCommand: Equatable {
 /// Invisible first responder that turns key presses into `ReaderKeyCommand`s. Disable it while a sheet is up.
 struct ReaderKeyboardBridge: UIViewRepresentable {
     var isEnabled = true
+    /// A change takes the keyboard back from a chapter whose text was selected.
+    var focusToken = false
     let onCommand: (ReaderKeyCommand) -> Void
 
     func makeUIView(context: Context) -> ReaderKeyCommandView {
@@ -32,6 +34,7 @@ struct ReaderKeyboardBridge: UIViewRepresentable {
     func updateUIView(_ view: ReaderKeyCommandView, context: Context) {
         view.onCommand = onCommand
         view.isEnabled = isEnabled
+        view.focusToken = focusToken
     }
 }
 
@@ -42,6 +45,12 @@ final class ReaderKeyCommandView: UIView {
             if isEnabled != oldValue {
                 updateFirstResponder()
             }
+        }
+    }
+
+    var focusToken = false {
+        didSet {
+            if focusToken != oldValue { updateFirstResponder() }
         }
     }
 
@@ -79,6 +88,11 @@ final class ReaderKeyCommandView: UIView {
     }
 
     @objc private func handle(_ command: UIKeyCommand) {
+        // A definition has no Close shortcut of its own, and the page below must not move meanwhile.
+        if let definition = TextLookUpInteraction.presentedDefinition {
+            if command.input == UIKeyCommand.inputEscape { definition.dismiss(animated: true) }
+            return
+        }
         guard let input = command.input,
               let mapped = Self.command(input: input, modifiers: command.modifierFlags) else { return }
         onCommand?(mapped)

@@ -24,17 +24,8 @@
       "kind": "remoteSourceControl",
       "location": "https://github.com/qtmleap/JellyfinSDK.git",
       "state": {
-        "revision": "b71c126695b79153d41d0dc341ac54f61e9cf185",
-        "version": "0.2.3"
-      }
-    },
-    {
-      "identity": "keychainaccess",
-      "kind": "remoteSourceControl",
-      "location": "https://github.com/kishikawakatsumi/KeychainAccess.git",
-      "state": {
-        "revision": "84e546727d66f1adc5439debad16270d0fdd04e7",
-        "version": "4.2.2"
+        "revision": "4713404bec4ecf2ebd61b9fc35d794e97efcad68",
+        "version": "0.4.0"
       }
     },
     {
@@ -60,8 +51,8 @@
       "kind": "remoteSourceControl",
       "location": "https://github.com/qtmleap/QuantumLeap.git",
       "state": {
-        "revision": "f6fb0493b6ddf5db46c3a9c6d5b9db72ea44f344",
-        "version": "1.0.2"
+        "revision": "dfe45124d9c6b5fd00997a9e3f236333b2823d1a",
+        "version": "1.4.1"
       }
     },
     {
@@ -119,12 +110,12 @@
       }
     },
     {
-      "identity": "swiftybeaver",
+      "identity": "xctest-dynamic-overlay",
       "kind": "remoteSourceControl",
-      "location": "https://github.com/SwiftyBeaver/SwiftyBeaver.git",
+      "location": "https://github.com/pointfreeco/xctest-dynamic-overlay",
       "state": {
-        "revision": "8cba041db09596183331d123f337d0eb2e6e8e91",
-        "version": "2.1.1"
+        "revision": "d9308ad679143c26a30dec52daefe82f54af2b82",
+        "version": "1.13.1"
       }
     },
     {

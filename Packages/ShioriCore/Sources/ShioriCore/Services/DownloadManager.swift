@@ -54,6 +54,8 @@ public final class DownloadManager: NSObject {
     @ObservationIgnored public var onBackgroundDownloadCommitted: (@MainActor (DownloadCompletionResult) async -> Void)?
     /// Called for every failed attempt except cancelled ones. `LibraryStore` installs it.
     @ObservationIgnored var onDownloadFailed: (@MainActor (_ bookId: String, _ error: any Error) -> Void)?
+    /// Called when a re-scan found other files than were known. `LibraryStore` installs it.
+    @ObservationIgnored var onLocalFilesRescanned: (@MainActor () -> Void)?
     /// Called with the access token of a download request the server answered with HTTP 401. `LibraryStore` installs it.
     @ObservationIgnored var onAuthenticationRefused: (@MainActor (_ accessToken: String) -> Void)?
     @ObservationIgnored var pendingBackgroundFinalizations = 0
@@ -195,74 +197,24 @@ public final class DownloadManager: NSObject {
         quality: DownloadQuality = .original,
         onComplete: @escaping (Result<URL, Error>) -> Void,
     ) {
-        // Also records the name of the book's current file.
-        _ = progress(for: item)
-        // The file is named after the ID.
-        guard let jfItemId = item.jellyfinItemId, (item.id as NSString).lastPathComponent == item.id, item.id != ".." else {
-            onComplete(.failure(JellyfinError.invalidURL))
-            onDownloadFailed?(item.id, JellyfinError.invalidURL)
-            return
-        }
-        guard !isTransferInFlight(bookId: item.id) else { return }
-        // A stale signal must not complete the events of a later background launch.
-        if backgroundCompletionHandlers.isEmpty { didFinishBackgroundEvents = false }
-        completionHandlers[item.id] = onComplete
-        enqueue(PersistedDownloadAttempt(
-            bookId: item.id,
-            scope: jellyfinClient.session.map(JellyfinLibraryScope.init(session:)),
-            quality: quality,
-            jellyfinItemId: jfItemId,
-            phase: .queued,
-        ), with: jellyfinClient)
-        refreshActiveDownloadCount()
-        startQueuedDownloads()
+        startDownloads(items: [item], jellyfinClient: jellyfinClient, quality: quality) { _, result in onComplete(result) }
     }
 
     /// Makes `attempt` the current one of its book.
     func beginAttempt(_ attempt: PersistedDownloadAttempt) {
-        downloadGenerations[attempt.bookId, default: 0] += 1
+        advanceGeneration(of: attempt.bookId)
         attempts[attempt.bookId] = attempt
         let progress = progress(for: attempt.bookId)
         progress.lastErrorMessage = nil
         progress.set(.downloading(progress: 0.0))
     }
 
-    /// Call `startQueuedDownloads()` afterwards.
-    func enqueue(_ attempt: PersistedDownloadAttempt, with jellyfinClient: JellyfinClient) {
-        let scope = jellyfinClient.session.map(JellyfinLibraryScope.init(session:))
-        beginAttempt(attempt)
-        // On disk before it waits: the app may be terminated long before its turn.
-        ledger.enqueue(attempt)
-        pendingQueue.append(QueuedDownload(attempt: attempt) {
-            guard jellyfinClient.session.map(JellyfinLibraryScope.init(session:)) == scope else {
-                throw JellyfinSnapshotError.sessionChanged
-            }
-            guard let itemId = attempt.jellyfinItemId else { throw JellyfinError.invalidURL }
-            return try jellyfinClient.downloadURLRequest(for: itemId)
-        })
+    /// Whatever continues for the book from earlier no longer applies.
+    func advanceGeneration(of bookId: String) {
+        downloadGenerations[bookId, default: 0] += 1
     }
 
     public func cancelDownload(bookId: String) {
-        cancelDownload(bookId: bookId, recordTombstone: true)
-    }
-
-    func cancelDownload(bookId: String, recordTombstone: Bool) {
-        downloadGenerations[bookId, default: 0] += 1
-        attempts.removeValue(forKey: bookId)
-        let cancelled = ledger.cancel(bookId: bookId, recordTombstone: recordTombstone)
-        // Processing cleans up after itself; a file of an earlier launch may not have been taken up yet.
-        if case let .staged(fileName) = cancelled?.phase, activeCompressionTasks[bookId] == nil {
-            try? FileManager.default.removeItem(at: StagedDownload.directory.appendingPathComponent(fileName))
-        }
-        if let task = activeTasks.removeValue(forKey: bookId) {
-            taskToAttempt.removeValue(forKey: task.taskIdentifier)
-            progressThrottle.clear(taskId: task.taskIdentifier)
-            task.cancel()
-        }
-        removeFromQueues(bookIds: [bookId])
-        activeCompressionTasks.removeValue(forKey: bookId)?.cancel()
-        completionHandlers.removeValue(forKey: bookId)
-        restoreLocalState(bookId: bookId)
-        continueQueues()
+        cancelDownloads(bookIds: [bookId])
     }
 }

@@ -28,9 +28,9 @@ extension LibraryStore {
             .account(JellyfinLibraryScope(session: session))
         } else {
             switch offlineScopePolicy {
-                case let .scope(retained): .account(retained)
+                case let .scope(retained): .downloads(of: retained, localFileNames: downloadManager.cachedFileNames)
                 case .nobody: .nobody
-                case nil: .undecided
+                case nil: .undecided(localFileNames: downloadManager.cachedFileNames)
             }
         }
         return .init(viewer: viewer, recordedLegacyOwners: legacyVerifiedOwners)
@@ -61,6 +61,13 @@ extension LibraryStore {
             visibleBookIds: partition.annotatedBookIds,
         )
         if let lastActiveBookId, !catalog.contains(id: lastActiveBookId) { self.lastActiveBookId = nil }
+    }
+
+    /// Call after a downloaded file appeared or went away. While signed out only downloaded books are shown, so the split
+    /// depends on it; otherwise this does nothing.
+    func republishRetainedDownloads() {
+        guard accountContext.viewer.requiredFileNames != nil else { return }
+        publishBooks(allKnownBooks)
     }
 
     func setBooksOutsideCatalog(from partition: LibraryAccountPartition) {
@@ -141,7 +148,8 @@ extension LibraryStore {
         unfinishedErasureScope = nil
     }
 
-    /// Signs out but keeps showing the account's library, so downloaded books stay readable offline.
+    /// Signs out but keeps showing the account's downloaded books, so they stay readable offline. Its other books stay
+    /// stored and come back with the next login.
     public func signOutKeepingDownloads() {
         // Stored first: signing out splits the library again right away.
         if let boundScope { offlineScopePolicy = .scope(boundScope) }
@@ -149,9 +157,10 @@ extension LibraryStore {
         sharedCaches.clearCoverMemory()
     }
 
-    /// Whether the user signed out, kept the downloads, and still sees remote books of that account.
+    /// Whether the user signed out, kept the downloads, and books of that account are still stored, visible or not.
     public var hasRetainedOfflineLibrary: Bool {
-        jellyfinClient.session == nil && retainedOfflineScope != nil && catalog.books.contains { $0.source == .jellyfin }
+        guard jellyfinClient.session == nil, retainedOfflineScope != nil else { return false }
+        return catalog.books.contains { $0.source == .jellyfin } || !hiddenRemoteBooks.isEmpty
     }
 
     private var retainedOfflineScope: JellyfinLibraryScope? {

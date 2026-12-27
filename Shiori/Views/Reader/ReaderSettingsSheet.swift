@@ -307,6 +307,7 @@ struct ReaderSettingsSheet: View {
                         commit()
                         dismiss()
                     }
+                    .keyboardShortcut(.cancelAction)
                 }
             }
             // Live colour preview: straight to the UIKit layer, no store / ReaderView invalidation.

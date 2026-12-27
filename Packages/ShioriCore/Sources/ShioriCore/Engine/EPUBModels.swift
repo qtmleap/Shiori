@@ -5,6 +5,8 @@ public enum EPUBParserError: LocalizedError {
     case missingContainer
     case missingOPF
     case emptyBook
+    case unreadablePDF
+    case passwordProtectedPDF
 
     public var errorDescription: String? {
         switch self {
@@ -12,6 +14,8 @@ public enum EPUBParserError: LocalizedError {
             case .missingContainer: ShioriL10n.text("EPUB の container.xml が見つかりませんでした。")
             case .missingOPF: ShioriL10n.text("EPUB のパッケージ定義 (.opf) が読み込めませんでした。")
             case .emptyBook: ShioriL10n.text("この書籍に表示可能なページが見つかりませんでした。")
+            case .unreadablePDF: ShioriL10n.text("PDF を開けませんでした。")
+            case .passwordProtectedPDF: ShioriL10n.text("パスワードで保護された PDF は開けません。")
         }
     }
 }
@@ -28,6 +32,7 @@ public struct EPUBTOCEntry: Identifiable, Hashable, Sendable {
 }
 
 public enum EPUBPageContent: Hashable, Sendable {
+    /// For a page of a PDF, `archivePath` is merely a unique name.
     case image(archivePath: String)
     /// `rubyAnnotations` refer to `body`, sorted by location and never overlapping.
     case text(title: String?, body: String, rubyAnnotations: [EPUBRubyAnnotation] = [])
@@ -54,6 +59,9 @@ public struct EPUBMetadata: Sendable {
     public var pageProgressionDirection: ReadingDirection?
     public var isFixedLayout: Bool
     public var coverImagePath: String?
+    /// Series and volume as stated by a comic archive's `ComicInfo.xml`; `nil` for EPUBs.
+    public var series: String?
+    public var volumeNumber: Double?
 
     public init(
         title: String? = nil,
@@ -62,6 +70,8 @@ public struct EPUBMetadata: Sendable {
         pageProgressionDirection: ReadingDirection? = nil,
         isFixedLayout: Bool = false,
         coverImagePath: String? = nil,
+        series: String? = nil,
+        volumeNumber: Double? = nil,
     ) {
         self.title = title
         self.author = author
@@ -69,5 +79,7 @@ public struct EPUBMetadata: Sendable {
         self.pageProgressionDirection = pageProgressionDirection
         self.isFixedLayout = isFixedLayout
         self.coverImagePath = coverImagePath
+        self.series = series
+        self.volumeNumber = volumeNumber
     }
 }

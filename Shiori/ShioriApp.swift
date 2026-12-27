@@ -1,3 +1,4 @@
+import QuantumLeapUI
 import QuantumLeapUpdates
 import ShioriCore
 import SwiftUI
@@ -9,9 +10,13 @@ struct ShioriApp: App {
     @State private var downloadManager: DownloadManager
     @State private var libraryStore: LibraryStore
     @State private var lockManager: AppLockManager
+    @State private var tipJarStore: TipJarStore
     /// Identity-stable, non-observed cover URL helper (see `CoverSourceResolver`).
     @State private var coverSourceResolver: CoverSourceResolver
     @State private var didEnterBackground = false
+    /// Finishes tips approved after the purchase sheet closed and has `tipJarStore` thank for them; runs for the
+    /// lifetime of the app.
+    private let tipTransactionListener: Task<Void, Never>?
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -24,7 +29,6 @@ struct ShioriApp: App {
         if let accent = UIColor(named: "AccentColor") {
             UIView.appearance().tintColor = accent
         }
-        Self.configureTabBarAppearance()
         let isTestHost = Self.isHostingUnitTests
         let jf = JellyfinClient(restorePersistedSession: !isTestHost)
         let testBooks = FileManager.default.temporaryDirectory.appendingPathComponent("unit-test-host-books")
@@ -32,10 +36,18 @@ struct ShioriApp: App {
         if !isTestHost { ShioriAppDelegate.downloadManager = dm }
         let ls = LibraryStore(jellyfinClient: jf, downloadManager: dm, inMemoryStore: isTestHost)
         let lm = isTestHost ? Self.inertLockManager() : AppLockManager()
+        let tipJar = TipJarStore(options: ShioriTipJar.options)
+        tipTransactionListener = isTestHost
+            ? nil
+            : StoreKitTipJarService.startTransactionListener(for: ShioriTipJar.options) { productID, transactionID in
+                await tipJar.recordExternalPurchase(productID: productID, transactionID: transactionID)
+            }
+        ShioriTabBarAppearance.apply(ls.settingsStore.shelfAppearance)
         _jellyfinClient = State(initialValue: jf)
         _downloadManager = State(initialValue: dm)
         _libraryStore = State(initialValue: ls)
         _lockManager = State(initialValue: lm)
+        _tipJarStore = State(initialValue: tipJar)
         _coverSourceResolver = State(initialValue: CoverSourceResolver(downloadManager: dm, jellyfinClient: jf))
     }
 
@@ -53,6 +65,7 @@ struct ShioriApp: App {
                     .environment(downloadManager)
                     .environment(jellyfinClient)
                     .environment(lockManager)
+                    .environment(tipJarStore)
                     .environment(\.coverSourceResolver, coverSourceResolver)
                     .quantumLeapUpdates(countryCode: Self.storefrontCountryCode)
             }
@@ -74,34 +87,6 @@ struct ShioriApp: App {
                     break
             }
         }
-    }
-
-    /// Inactive items dark enough for the Maple tab bar (about 7:1). `unselectedItemTintColor` alone does not reach
-    /// every item layout.
-    private static func configureTabBarAppearance() {
-        let inactive = UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor(white: 0.68, alpha: 1.0)
-                : UIColor(red: 0.34, green: 0.26, blue: 0.18, alpha: 1.0)
-        }
-        let standard = UITabBarAppearance()
-        standard.configureWithDefaultBackground()
-        let scrollEdge = UITabBarAppearance()
-        scrollEdge.configureWithTransparentBackground()
-        for appearance in [standard, scrollEdge] {
-            let layouts = [
-                appearance.stackedLayoutAppearance,
-                appearance.inlineLayoutAppearance,
-                appearance.compactInlineLayoutAppearance,
-            ]
-            for layout in layouts {
-                layout.normal.iconColor = inactive
-                layout.normal.titleTextAttributes = [.foregroundColor: inactive]
-            }
-        }
-        UITabBar.appearance().standardAppearance = standard
-        UITabBar.appearance().scrollEdgeAppearance = scrollEdge
-        UITabBar.appearance().unselectedItemTintColor = inactive
     }
 
     /// App Store the update check asks, from the device region.

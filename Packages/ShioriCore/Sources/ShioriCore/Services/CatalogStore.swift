@@ -315,11 +315,16 @@ public final class CatalogStore {
 
     func peekAll() -> [MangaItem] { storage }
 
-    /// Inserts new books. Derived groupings are invalidated.
+    func insert(_ items: [MangaItem], atFront: Bool) {
+        insert(items.map { ($0, nil) }, atFront: atFront)
+    }
+
+    /// Inserts new books in the given order, skipping known IDs. Reindexes and invalidates the derived groupings only once.
     func insert(_ newBooks: [(book: MangaItem, derived: BookDerived?)], atFront: Bool) {
         guard !newBooks.isEmpty else { return }
         var appended: [MangaItem] = []
-        for entry in newBooks where indexById[entry.book.id] == nil {
+        var newIds = Set<String>()
+        for entry in newBooks where indexById[entry.book.id] == nil && newIds.insert(entry.book.id).inserted {
             appended.append(entry.book)
             derivedById[entry.book.id] = entry.derived ?? BookDerived(book: entry.book)
         }

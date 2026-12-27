@@ -1,4 +1,5 @@
 import Alamofire
+import enum JellyfinSDK.JellyfinAPIError
 @testable import ShioriCore
 import XCTest
 
@@ -153,7 +154,9 @@ final class JellyfinTransportTests: TransportProbeTestCase {
         )
         let download = try client.downloadURLRequest(for: "1")
         XCTAssertEqual(download.url?.absoluteString, "https://jf.test/sub/Items/1/Download")
-        XCTAssertEqual(download.value(forHTTPHeaderField: "X-Emby-Token"), "token-user-1")
+        // Background sessions follow redirects unasked, and only drop the standard header for another origin.
+        XCTAssertEqual(download.value(forHTTPHeaderField: "Authorization"), client.authHeader(token: "token-user-1"))
+        XCTAssertNil(download.value(forHTTPHeaderField: "X-Emby-Token"))
         XCTAssertEqual(
             try client.downloadURLRequest(for: "a/b").url?.absoluteString,
             "https://jf.test/sub/Items/a%2Fb/Download",
@@ -237,6 +240,37 @@ final class JellyfinTransportTests: TransportProbeTestCase {
             } catch {
                 XCTAssertEqual((error as? URLError)?.code, code, "\(error)")
             }
+        }
+    }
+}
+
+/// What the sign-in screen and `JellyfinClient` report when the device refuses to talk to a server.
+@MainActor
+final class JellyfinRefusedConnectionTests: TransportProbeTestCase {
+    func testTheSignInScreenLearnsWhyAConnectionWasRefused() async {
+        let probe = makeProbe()
+        let provider = makeClient().loginProvider
+        let expectations: [(URLError.Code, JellyfinAPIError)] = [
+            (.appTransportSecurityRequiresSecureConnection, .insecureConnectionBlocked),
+            (.serverCertificateUntrusted, .untrustedCertificate),
+            (.secureConnectionFailed, .sslError),
+        ]
+        for (code, expected) in expectations {
+            probe.answer(.failure(code))
+            await assertThrows(expected) { try await provider.discoverServer(rawInput: probe.url) }
+        }
+    }
+
+    func testRefusedConnectionsKeepTheirCauseAsURLErrors() {
+        let expectations: [(JellyfinAPIError, URLError.Code)] = [
+            (.insecureConnectionBlocked, .appTransportSecurityRequiresSecureConnection),
+            (.untrustedCertificate, .serverCertificateUntrusted),
+            (.sslError, .secureConnectionFailed),
+            (.localNetworkDenied, .notConnectedToInternet),
+            (.transportError(code: "x"), .cannotConnectToHost),
+        ]
+        for (error, code) in expectations {
+            XCTAssertEqual((JellyfinClient.shioriError(for: error) as? URLError)?.code, code, "\(error)")
         }
     }
 }

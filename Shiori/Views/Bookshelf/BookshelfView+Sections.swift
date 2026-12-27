@@ -125,31 +125,18 @@ extension BookshelfView {
                 .font(.headline)
                 .foregroundStyle(palette.primaryText)
 
-            if jellyfinClient.isAuthenticationExpired {
-                Button {
-                    showingConnectionSheet = true
-                } label: {
-                    Label("再ログイン", systemImage: "person.badge.key")
-                }
-                .buttonStyle(.borderedProminent)
-            } else if !jellyfinClient.isConnected {
-                Button {
-                    showingConnectionSheet = true
-                } label: {
-                    Label("Jellyfin に接続", systemImage: "server.rack")
-                }
-                .buttonStyle(.borderedProminent)
-            } else if catalog.isEmpty {
-                Button {
-                    Task { await libraryStore.syncJellyfinLibraryReportingFailure(to: toastCenter) }
-                } label: {
-                    Label("Jellyfin と同期", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .buttonStyle(.borderedProminent)
+            if catalog.isEmpty {
+                EmptyLibraryActions(
+                    isBusy: isImporting,
+                    onConnect: { showingConnectionSheet = true },
+                    onImport: { showingFileImporter = true },
+                    onAddSamples: addSampleBooks,
+                )
+            } else {
+                // Only this shelf or filter is empty.
+                importButton
+                    .buttonStyle(.bordered)
             }
-
-            importButton
-                .buttonStyle(.bordered)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 60)

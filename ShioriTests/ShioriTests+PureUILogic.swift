@@ -1,3 +1,4 @@
+import JellyfinSDKUI
 @testable import Shiori
 import ShioriCore
 import SwiftUI
@@ -7,18 +8,6 @@ import XCTest
 final class PureUILogicTests: XCTestCase {
     // MARK: - Theme contrast
 
-    /// WCAG relative luminance.
-    private func luminance(_ color: Color) -> Double {
-        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-        XCTAssertTrue(UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha))
-        XCTAssertEqual(alpha, 1, accuracy: 0.001, "Contrast of a translucent ink depends on what is behind it")
-        let linear = [red, green, blue].map { value -> Double in
-            let channel = Double(value)
-            return channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
-    }
-
     func testMapleSecondaryAndTertiaryTextMeetWCAGAA() {
         let palette = ShioriPalette(appearance: .maple)
         let backgrounds = [
@@ -27,10 +16,59 @@ final class PureUILogicTests: XCTestCase {
         ]
         for (ink, color) in [("secondaryText", palette.secondaryText), ("tertiaryText", palette.tertiaryText)] {
             for (name, background) in backgrounds {
-                let pair = [luminance(color), luminance(background)].sorted()
-                XCTAssertGreaterThanOrEqual((pair[1] + 0.05) / (pair[0] + 0.05), 4.5, "\(ink) on \(name)")
+                XCTAssertGreaterThanOrEqual(wcagContrast(UIColor(color), UIColor(background)), 4.5, "\(ink) on \(name)")
             }
         }
+    }
+
+    func testSystemSecondaryTextAndMapleSelectedTabMeetWCAGAA() {
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        let ink = UIColor(ShioriPalette(appearance: .system).secondaryText).resolvedColor(with: light)
+        let background = UIColor.systemGroupedBackground.resolvedColor(with: light)
+        // The ink is translucent: what is read is its blend with the background.
+        let front = rgba(ink)
+        let back = rgba(background)
+        let mixed = (0 ..< 3).map { front[$0] * front[3] + back[$0] * (1 - front[3]) }
+        let blended = UIColor(red: mixed[0], green: mixed[1], blue: mixed[2], alpha: 1)
+        XCTAssertGreaterThanOrEqual(wcagContrast(blended, background), 4.5)
+
+        let maple = ShioriPalette(appearance: .maple)
+        XCTAssertGreaterThanOrEqual(
+            wcagContrast(UIColor(maple.tabSelectionTint), UIColor(maple.tabBarBackground)), 4.5,
+        )
+    }
+
+    func testSignInScreensWearTheActiveShelf() {
+        for appearance in ShelfAppearance.allCases {
+            let palette = ShioriPalette(appearance: appearance)
+            let theme = JellyfinLoginTheme(appearance: appearance)
+            XCTAssertEqual(theme.screenBackground, .clear, "The shelf gradient shows through")
+            XCTAssertEqual(theme.sheetBackground, palette.backgroundTop)
+            XCTAssertEqual(theme.surface, palette.surface)
+            XCTAssertEqual(theme.fieldBorder, palette.fieldBorder)
+            XCTAssertEqual(theme.primaryText, palette.primaryText)
+            XCTAssertEqual(theme.secondaryText, palette.secondaryText)
+        }
+        XCTAssertNil(ShioriPalette(appearance: .system).fieldBorder)
+    }
+
+    func testSignInTextAndFieldOutlinesAreVisibleOnWoodShelves() throws {
+        for appearance in [ShelfAppearance.maple, .walnut] {
+            let palette = ShioriPalette(appearance: appearance)
+            let border = try UIColor(XCTUnwrap(palette.fieldBorder))
+            for background in [palette.backgroundTop, palette.backgroundBottom, palette.surface].map({ UIColor($0) }) {
+                XCTAssertGreaterThanOrEqual(wcagContrast(border, background), 3, "\(appearance)")
+                for ink in [palette.primaryText, palette.secondaryText] {
+                    XCTAssertGreaterThanOrEqual(wcagContrast(UIColor(ink), background), 4.5, "\(appearance)")
+                }
+            }
+        }
+    }
+
+    private func rgba(_ color: UIColor) -> [CGFloat] {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        XCTAssertTrue(color.getRed(&red, green: &green, blue: &blue, alpha: &alpha))
+        return [red, green, blue, alpha]
     }
 
     // MARK: - Scrubber

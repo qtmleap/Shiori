@@ -229,7 +229,8 @@ final class MockDevice {
     private(set) var store: LibraryStore
     private let directory = FileManager.default.temporaryDirectory.appendingPathComponent("shiori-device-\(UUID().uuidString)")
 
-    /// Launches signed out. `outbox` rows are on disk before the launch.
+    /// Launches signed out, with every remote book the server still lists downloaded: others are not offered without a
+    /// session. `outbox` rows are on disk before the launch.
     init(server: MockJellyfinServer, books: [MangaItem] = [], outbox: [PendingRemoteMutation] = []) async throws {
         self.server = server
         container = try ShioriPersistenceSchema.makeContainer(inMemory: true)
@@ -237,6 +238,10 @@ final class MockDevice {
         writer.upsertBooks(books)
         writer.enqueue { batch in outbox.forEach { batch.upsertPendingMutation($0) } }
         try await writer.flush()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for book in books where book.source == .jellyfin && book.remoteMissingSince == nil {
+            try Data("file".utf8).write(to: directory.appendingPathComponent("\(book.id).\(book.fileExtension)"))
+        }
         (client, store) = Self.launch(container: container, directory: directory)
     }
 

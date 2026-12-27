@@ -35,46 +35,51 @@ struct WideState {
 
 struct PrefixReadComplete: Error {}
 
-/// Small pool of independent `Archive` handles (each guarded by exclusivity of checkout) so the page the user is
-/// looking at never queues behind thumbnail / prefetch / header-scan extraction on a single file handle.
-final class ArchivePool: @unchecked Sendable {
-    private let url: URL
-    /// The file `primary` was opened from; `nil` = unknown.
-    private let fingerprint: EPUBFileFingerprint?
+/// Where the pages of a document come from.
+enum PageSource {
+    /// `entries` by normalized path, and by its lowercased form.
+    case archive(DocumentHandlePool<Archive>, entries: [String: Entry])
+    case pdf(PDFDocumentReader)
+}
+
+/// Small pool of independent handles of one file (each guarded by exclusivity of checkout) so the page the user is
+/// looking at never queues behind thumbnail / prefetch / header-scan work on a single handle.
+final class DocumentHandlePool<Handle>: @unchecked Sendable {
     private let condition = NSCondition()
-    private var idle: [Archive]
+    private let openAdditionalHandle: () -> Handle?
+    private var idle: [Handle]
     private var created: Int
     private var maxCount: Int
 
-    init(url: URL, primary: Archive, fingerprint: EPUBFileFingerprint?, maxCount: Int = 3) {
-        self.url = url
-        self.fingerprint = fingerprint
+    /// - Parameter openAdditionalHandle: Returns `nil` when the file `primary` reads cannot be opened again.
+    init(primary: Handle, maxCount: Int, openAdditionalHandle: @escaping () -> Handle?) {
+        self.openAdditionalHandle = openAdditionalHandle
         idle = [primary]
         created = 1
         self.maxCount = max(1, maxCount)
     }
 
     /// Foreground work may take any handle; background work always leaves one handle free for the foreground.
-    func withArchive<T>(isForeground: Bool, _ body: (Archive) -> T) -> T {
-        let archive = acquire(isForeground: isForeground)
-        defer { release(archive) }
-        return body(archive)
+    func withHandle<T>(isForeground: Bool, _ body: (Handle) -> T) -> T {
+        let handle = acquire(isForeground: isForeground)
+        defer { release(handle) }
+        return body(handle)
     }
 
-    private func acquire(isForeground: Bool) -> Archive {
+    private func acquire(isForeground: Bool) -> Handle {
         condition.lock()
         defer { condition.unlock() }
         while true {
             let inUse = created - idle.count
             let limit = isForeground ? maxCount : max(1, maxCount - 1)
             if inUse < limit {
-                if let archive = idle.popLast() {
-                    return archive
+                if let handle = idle.popLast() {
+                    return handle
                 }
                 if created < maxCount {
-                    if let archive = openAdditionalArchive() {
+                    if let handle = openAdditionalHandle() {
                         created += 1
-                        return archive
+                        return handle
                     }
                     // Could not open an additional handle; settle for what exists.
                     maxCount = created
@@ -85,19 +90,24 @@ final class ArchivePool: @unchecked Sendable {
         }
     }
 
-    /// The entry offsets only fit the file `primary` reads, which stays readable after the file at `url` was replaced.
-    private func openAdditionalArchive() -> Archive? {
-        guard let fingerprint, fingerprint == EPUBFileFingerprint(url: url),
-              let archive = try? Archive(url: url, accessMode: .read),
-              fingerprint == EPUBFileFingerprint(url: url) else { return nil }
-        return archive
-    }
-
-    private func release(_ archive: Archive) {
+    private func release(_ handle: Handle) {
         condition.lock()
-        idle.append(archive)
+        idle.append(handle)
         condition.signal()
         condition.unlock()
+    }
+}
+
+extension DocumentHandlePool where Handle == Archive {
+    /// - Parameter fingerprint: The file `primary` was opened from; `nil` = unknown.
+    convenience init(url: URL, primary: Archive, fingerprint: EPUBFileFingerprint?) {
+        self.init(primary: primary, maxCount: 3) {
+            // The entry offsets only fit the file `primary` reads, which stays readable after the file at `url` was replaced.
+            guard let fingerprint, fingerprint == EPUBFileFingerprint(url: url),
+                  let archive = try? Archive(url: url, accessMode: .read),
+                  fingerprint == EPUBFileFingerprint(url: url) else { return nil }
+            return archive
+        }
     }
 }
 

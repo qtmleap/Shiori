@@ -1,11 +1,13 @@
+import JellyfinSDKUI
 import LicenseList
 import QuantumLeap
+import QuantumLeapUI
 import ShioriCore
 import SwiftUI
 
 enum ShioriSupportLinks {
     static let privacyPolicyURL = URL(string: "https://qleap.jp/term/privacy_policy/")!
-    static let supportURL = URL(string: "https://github.com/qtmleap/Shiori/issues")!
+    static let supportURL = URL(string: "https://qleap.jp/support/")!
 }
 
 extension SettingsView {
@@ -118,6 +120,19 @@ extension SettingsView {
         }
     }
 
+    /// Stays hidden while nothing is on sale, so that the row never leads to a dead end.
+    /// `screenBackground` only takes a flat color, so the shelf gradient is applied to the linked screen instead.
+    var supporterSection: some View {
+        TipJarSettingsSection(
+            store: tipJarStore,
+            appName: "Shiori",
+            message: Text("応援は任意です。すべての機能は無料のまま使えます。"),
+            rowBackground: palette.cardRowBackground,
+        ) { tipJar in
+            tipJar.shioriScreenStyle(appearance)
+        }
+    }
+
     /// Version, legal and support links, and licenses in one section.
     var licenseRow: some View {
         QuantumLeap.Version {
@@ -127,11 +142,24 @@ extension SettingsView {
                 LicenseListView()
                     .licenseViewStyle(.withRepositoryAnchorLink)
                     .navigationTitle("ライセンス")
+                    .safeAreaInset(edge: .bottom, spacing: 0) { jellyfinIconCredit }
             } label: {
                 Text("ライセンス")
             }
         }
         .shioriCardRow(appearance)
+    }
+
+    /// The license of the Jellyfin icon asks for this; the list only covers the packages.
+    private var jellyfinIconCredit: some View {
+        Text(verbatim: JellyfinAttribution.iconCredit)
+            .font(.footnote)
+            .foregroundStyle(palette.secondaryText)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(.bar)
     }
 
     func runBatchOptimization(quality: DownloadQuality) {

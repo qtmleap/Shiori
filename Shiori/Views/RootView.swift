@@ -14,11 +14,13 @@ struct RootView: View {
     @State private var selectedTab: Int = 0
     @State private var opener: BookOpener
     @State private var toastCenter = AppToastCenter()
+    @State private var incomingBooks = IncomingBookImporter()
     @State private var showingFirstLaunchLogin: Bool = false
     /// Lock screen / privacy blur, in a window above every presentation (see `AppLockWindowPresenter`).
     @State private var lockWindow = AppLockWindowPresenter()
     /// Foreground = `.active` seen and no `.background` since (transient `.inactive` bounces keep the monitor alive).
     @State private var isInForeground: Bool = false
+    @State private var didReportSkippedRecords: Bool = false
     @State private var autoSync = LibraryAutoSyncCoordinator()
 
     /// - Parameter initialReaderLaunch: Opens the reader right away (hosted UI tests).
@@ -40,6 +42,11 @@ struct RootView: View {
             return nil
         }
         return AutoSyncKey(serverURL: session.serverURL, userId: session.userId, token: token)
+    }
+
+    /// Held back while locked: the lock screen would cover the toast until it is gone.
+    private var skippedRecordCountToReport: Int {
+        lockManager.isLocked ? 0 : libraryStore.skippedLegacyRecordCount
     }
 
     /// Mirrored shelf appearance only — reader-setting changes never invalidate the root.
@@ -80,7 +87,9 @@ struct RootView: View {
                         }
                         .tag(3)
                 }
-                .tint(.accentColor)
+                .background { tabShortcuts }
+                // Screens set their own accent tint, so this one mainly reaches the tab bar (also the iPad's top one).
+                .tint(ShioriPalette(appearance: appearance).tabSelectionTint)
                 .environment(\.readerTransition, ReaderTransitionContext(namespace: readerZoomNamespace, box: transitionBox))
                 .environment(\.bookOpener, opener)
                 .environment(toastCenter)
@@ -133,11 +142,21 @@ struct RootView: View {
                 onSkip: {
                     hasCompletedOnboarding = true
                 },
+                onImported: finishOnboardingWithLocalBooks,
             )
             .environment(toastCenter)
         }
+        .onOpenURL(perform: importIncomingBook)
+        .onChange(of: appearance) { _, newValue in
+            ShioriTabBarAppearance.apply(newValue)
+        }
         .onChange(of: libraryStore.persistenceWriteError, initial: true) { _, reason in
             if let reason { toastCenter.show(PersistenceFeedback.writeFailure(reason), isError: true) }
+        }
+        .onChange(of: skippedRecordCountToReport, initial: true) { _, count in
+            guard count > 0, !didReportSkippedRecords else { return }
+            didReportSkippedRecords = true
+            toastCenter.show(PersistenceFeedback.skippedRecords(count), isError: true)
         }
         .onChange(of: jellyfinClient.isAuthenticationExpired) { _, isExpired in
             if isExpired { toastCenter.show(SyncFeedback.authenticationExpiredMessage, isError: true) }
@@ -157,6 +176,9 @@ struct RootView: View {
             opener.sessionDidChange()
         }
         .onChange(of: libraryStore.persistenceLoadFailed) { _, _ in
+            presentFirstLaunchLoginIfNeeded()
+        }
+        .onChange(of: jellyfinClient.credentialReadError) { _, _ in
             presentFirstLaunchLoginIfNeeded()
         }
         .task(id: autoSyncKey) {
@@ -182,6 +204,19 @@ struct RootView: View {
             // Synchronously, so the app-switcher snapshot is already covered.
             lockWindow.refresh()
         }
+    }
+
+    /// Cmd+1 … Cmd+4 on a hardware keyboard. Invisible buttons, so the shortcuts are also listed while Cmd is held.
+    private var tabShortcuts: some View {
+        ForEach(RootTabShortcut.allCases, id: \.self) { shortcut in
+            Button(shortcut.title) { selectedTab = shortcut.rawValue }
+                .keyboardShortcut(shortcut.key, modifiers: .command)
+        }
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        // The lock screen is in a window of its own, but the keyboard would still reach this one.
+        .disabled(lockManager.isLocked)
     }
 
     /// Keeps the library fresh while connected and foregrounded (see `LibraryAutoSyncCoordinator`).
@@ -213,6 +248,28 @@ struct RootView: View {
         opener.open(bookId: book.id, page: page, sourceID: transitionBox.consumeSourceID())
     }
 
+    /// A book sent by another app.
+    private func importIncomingBook(_ url: URL) {
+        incomingBooks.receive(
+            url,
+            importBooks: { await libraryStore.importLocalBooks(from: $0) },
+            reportUnsupported: { toastCenter.show($0, isError: true) },
+            onFinish: { summary in
+                libraryStore.reportImport(summary, to: toastCenter)
+                if summary.imported.isEmpty {
+                    presentFirstLaunchLoginIfNeeded()
+                } else {
+                    finishOnboardingWithLocalBooks()
+                }
+            },
+        )
+    }
+
+    private func finishOnboardingWithLocalBooks() {
+        hasCompletedOnboarding = true
+        showingFirstLaunchLogin = false
+    }
+
     private func presentFirstLaunchLoginIfNeeded() {
         if jellyfinClient.isConnected {
             if !hasCompletedOnboarding {
@@ -221,7 +278,8 @@ struct RootView: View {
             return
         }
         guard libraryStore.isLoaded, !libraryStore.persistenceLoadFailed, libraryStore.catalog.isEmpty,
-              !hasCompletedOnboarding, !lockManager.isLocked else { return }
+              jellyfinClient.credentialReadError == nil,
+              !hasCompletedOnboarding, !lockManager.isLocked, !incomingBooks.isImporting else { return }
         showingFirstLaunchLogin = true
     }
 
@@ -233,5 +291,23 @@ struct RootView: View {
                 window.tintColor = accent
             }
         }
+    }
+}
+
+/// Tabs that can be selected from a keyboard; the raw value is the tab's tag.
+enum RootTabShortcut: Int, CaseIterable {
+    case bookshelf, discover, bookmarks, settings
+
+    var title: LocalizedStringKey {
+        switch self {
+            case .bookshelf: "本棚"
+            case .discover: "見つける"
+            case .bookmarks: "しおり・履歴"
+            case .settings: "設定"
+        }
+    }
+
+    var key: KeyEquivalent {
+        KeyEquivalent(Character(String(rawValue + 1)))
     }
 }

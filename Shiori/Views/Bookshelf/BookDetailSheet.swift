@@ -85,6 +85,16 @@ struct BookDetailSheet: View {
                             Label(UnsupportedFormatFeedback.message(for: liveBook), systemImage: "icloud.slash")
                         }
                         .disabled(true)
+                    } else if liveBook.source == .jellyfin, !libraryStore.jellyfinClient.canDownloadBooks {
+                        Button {} label: {
+                            Label(
+                                libraryStore.jellyfinClient.isAuthenticationExpired
+                                    ? String(localized: "認証の有効期限が切れました")
+                                    : String(localized: "Jellyfin サーバーに接続していません"),
+                                systemImage: "icloud.slash",
+                            )
+                        }
+                        .disabled(true)
                     } else if liveBook.source == .jellyfin {
                         Button {
                             libraryStore.downloadBook(libraryStore.live(book))
@@ -175,6 +185,7 @@ struct BookDetailSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完了") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
             }
             // A failed re-download keeps the old file readable, so the rows stay as they are.

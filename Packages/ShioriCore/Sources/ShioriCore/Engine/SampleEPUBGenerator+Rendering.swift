@@ -2,11 +2,20 @@ import Foundation
 import UIKit
 
 extension SampleEPUBGenerator {
+    /// Fixed scale and standard range: the device's screen would make every page bitmap several times larger.
+    private static func makeRenderer(size: CGSize) -> UIGraphicsImageRenderer {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        format.opaque = true
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: size, format: format)
+    }
+
     static func renderCoverPage(spec: SampleSpec) -> Data {
         let accent = color(hex: spec.accentHex)
         let secondary = color(hex: spec.secondaryHex)
         let size = CGSize(width: 900, height: 1280)
-        let renderer = UIGraphicsImageRenderer(size: size)
+        let renderer = makeRenderer(size: size)
         let image = renderer.image { ctx in
             let cg = ctx.cgContext
 
@@ -77,7 +86,7 @@ extension SampleEPUBGenerator {
                 .font: UIFont.monospacedSystemFont(ofSize: 24, weight: .bold),
                 .foregroundColor: accent,
             ]
-            ("右開き・固定レイアウト EPUB 3.0 サンプル" as NSString).draw(
+            ("右開き・\(spec.isVerticalText ? "縦書き" : "固定レイアウト") EPUB 3.0 サンプル" as NSString).draw(
                 in: CGRect(x: 90, y: 1122, width: 720, height: 45),
                 withAttributes: badgeAttrs,
             )
@@ -88,7 +97,7 @@ extension SampleEPUBGenerator {
     static func renderMangaInteriorPage(spec: SampleSpec, pageNumber: Int) -> Data {
         let accent = color(hex: spec.accentHex)
         let size = CGSize(width: 900, height: 1280)
-        let renderer = UIGraphicsImageRenderer(size: size)
+        let renderer = makeRenderer(size: size)
         let image = renderer.image { ctx in
             let cg = ctx.cgContext
 
@@ -201,7 +210,7 @@ extension SampleEPUBGenerator {
         let accent = color(hex: spec.accentHex)
         let secondary = color(hex: spec.secondaryHex)
         let size = CGSize(width: 1600, height: 1120)
-        let renderer = UIGraphicsImageRenderer(size: size)
+        let renderer = makeRenderer(size: size)
         let image = renderer.image { ctx in
             let cg = ctx.cgContext
             let colors = [secondary.cgColor, accent.cgColor] as CFArray

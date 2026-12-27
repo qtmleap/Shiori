@@ -6,6 +6,8 @@ enum SyncFeedback {
     /// `nil` when there is nothing to tell: success, a cancelled refresh, or another sync doing the work.
     static func errorMessage(for outcome: JellyfinSyncOutcome, isAuthenticationExpired: Bool = false) -> String? {
         let message: String? = switch outcome {
+            case let .failed(reason) where ConnectionSecurityFeedback.isBlocked(description: reason):
+                ConnectionSecurityFeedback.message
             case let .failed(reason): String(localized: "同期エラー: \(reason)")
             case let .partialSyncFailure(failedOutboundCount, message):
                 String(localized: "一部の変更を同期できませんでした（\(failedOutboundCount) 件）: \(message)")
@@ -20,6 +22,26 @@ enum SyncFeedback {
     static var authenticationExpiredMessage: String {
         String(localized: "認証の有効期限が切れました。再ログインしてください。")
     }
+}
+
+/// A sync that iOS refused because it is not encrypted (`NSURLErrorAppTransportSecurityRequiresSecureConnection`). The
+/// sign-in screen explains `JellyfinAPIError.insecureConnectionBlocked` itself.
+enum ConnectionSecurityFeedback {
+    static var message: String {
+        String(localized: "暗号化されていない接続がブロックされました。https:// で始まるアドレスを使うか、サーバーアドレスを確認してください。")
+    }
+
+    /// A failed sync only survives as the system's text, which names the policy in every language.
+    static func isBlocked(description: String) -> Bool {
+        description.contains("App Transport Security")
+            || (description.contains(NSURLErrorDomain)
+                && description.contains(String(NSURLErrorAppTransportSecurityRequiresSecureConnection)))
+    }
+}
+
+extension JellyfinClient {
+    /// Whether a download button would do anything. A refused login cannot fetch files either.
+    var canDownloadBooks: Bool { isConnected && !isAuthenticationExpired }
 }
 
 /// What the app may claim about the Jellyfin login.
@@ -40,7 +62,11 @@ enum JellyfinConnectionStatus: Equatable {
 
 enum UnsupportedFormatFeedback {
     static func message(for book: MangaItem) -> String {
-        guard let ext = book.normalizedFileExtension, !ext.isEmpty else {
+        message(forExtension: book.normalizedFileExtension)
+    }
+
+    static func message(forExtension fileExtension: String?) -> String {
+        guard let ext = fileExtension, !ext.isEmpty else {
             return String(localized: "この形式には対応していません")
         }
         return String(localized: "この形式には対応していません（\(ext.uppercased())）")
@@ -50,6 +76,11 @@ enum UnsupportedFormatFeedback {
 enum PersistenceFeedback {
     static func writeFailure(_ reason: String) -> String {
         String(localized: "保存に失敗しました: \(reason)")
+    }
+
+    /// Damaged records that the migration of an old library had to leave out.
+    static func skippedRecords(_ count: Int) -> String {
+        String(localized: "破損した\(count)件のデータを読み込めませんでした。元のファイルは残しています")
     }
 
     /// Tells again about a save that is still failing: the reader may have been in front of the first toast.

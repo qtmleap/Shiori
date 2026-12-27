@@ -41,8 +41,9 @@ public final class LibraryStore {
     /// Result of the most recent Jellyfin sync attempt (`nil` until one finishes).
     public internal(set) var lastJellyfinSyncOutcome: JellyfinSyncOutcome?
 
-    /// Jellyfin rows hidden by a verified full reconciliation because the server no longer lists them. They stay
-    /// persisted (with `remoteMissingSince`) and out of `catalog`; bookmarks / history keep referencing them by ID.
+    /// Jellyfin rows of the viewer that are kept out of `catalog`: hidden by a verified full reconciliation because the
+    /// server no longer lists them (`remoteMissingSince`), or not downloaded while signed out with the downloads kept. They
+    /// stay persisted; bookmarks / history keep referencing them by ID.
     @ObservationIgnored public internal(set) var hiddenRemoteBooks: [String: MangaItem] = [:]
 
     // MARK: Accounts (see `LibraryStore+AccountIsolation.swift`)
@@ -82,6 +83,9 @@ public final class LibraryStore {
     /// `retryPendingPersistenceWrites()`.
     public internal(set) var persistenceWriteError: String?
 
+    /// Damaged records that this launch's migration of the legacy JSON library had to leave out. The file itself is kept.
+    public internal(set) var skippedLegacyRecordCount = 0
+
     @ObservationIgnored var writer: ShioriPersistenceWriter?
     @ObservationIgnored let storeSpec: PersistenceStoreSpec
     @ObservationIgnored private(set) var storeOpenError: (any Error)?
@@ -106,9 +110,15 @@ public final class LibraryStore {
     @ObservationIgnored var optimizationTask: Task<BatchOptimizationSummary, Never>?
     /// Marks the downloads of earlier versions after a load (see `DownloadManager.excludeDownloadsFromBackup(of:)`).
     @ObservationIgnored var backupExclusionTask: Task<Void, Never>?
+    /// Reads a login that could not be read before (see `handleAppDidBecomeActive()`).
+    @ObservationIgnored private(set) var sessionRestoreTask: Task<Void, Never>?
     /// Last book whose progress changed; a *different* book becoming active re-sorts derived groupings once.
     @ObservationIgnored var lastActiveBookId: String?
     @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
+    /// The return to the foreground was handled; reset when the app enters the background.
+    @ObservationIgnored private var didHandleForeground = false
+    /// A requested flush that has not begun yet, so it still covers everything that is changed until then.
+    @ObservationIgnored private var upcomingFlush: Task<Void, Never>?
 
     // MARK: Remote outbox (see `LibraryStore+RemoteOutbox.swift`)
 
@@ -244,12 +254,15 @@ public final class LibraryStore {
 
     /// Flushes queued writes + Jellyfin progress when backgrounding and re-scans local files on foreground,
     /// independent of view wiring (so the last page turn is never lost to the write-coalescing delay).
+    /// Views may still call `flushPendingWritesNow()` and `handleAppDidBecomeActive()` for the same transition: that joins
+    /// the flush and does not repeat the re-scan.
     private func observeAppLifecycle() {
         let center = NotificationCenter.default
         lifecycleObservers.append(center.addObserver(
             forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main,
         ) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.didHandleForeground = false
                 self?.flushForBackground()
             }
         })
@@ -271,8 +284,9 @@ public final class LibraryStore {
                 taskId = .invalid
             }
         }
+        let flush = requestFlush()
         Task { @MainActor in
-            await self.flushPendingWrites()
+            await flush.value
             if taskId != .invalid {
                 app.endBackgroundTask(taskId)
                 taskId = .invalid
@@ -308,17 +322,37 @@ public final class LibraryStore {
     public func flushPendingWritesNow() {
         guard !persistenceLoadFailed, let writer, !writer.isReadOnly else { return }
         writer.drainNow()
-        Task { @MainActor [weak self] in
+        requestFlush()
+    }
+
+    /// Runs `flushPendingWrites()` in a task. Requests made before it begins share one.
+    @discardableResult
+    func requestFlush() -> Task<Void, Never> {
+        if let upcomingFlush { return upcomingFlush }
+        let flush = Task { [weak self] in
+            self?.upcomingFlush = nil
             await self?.flushPendingWrites()
         }
+        upcomingFlush = flush
+        return flush
     }
 
     /// Call when the app returns to the foreground: re-scans local files (async) for size / existence changes and
-    /// retries unsent Jellyfin edits.
+    /// retries unsent Jellyfin edits. Does nothing when this return was already handled.
     public func handleAppDidBecomeActive() {
+        guard !didHandleForeground else { return }
+        // Without observers nothing would tell when the app leaves the foreground again.
+        didHandleForeground = !lifecycleObservers.isEmpty
         downloadManager.refreshLocalFileIndex()
         resetOutboxBackoff()
-        flushPendingRemoteMutationsInBackground()
+        guard jellyfinClient.credentialReadError != nil else {
+            flushPendingRemoteMutationsInBackground()
+            return
+        }
+        sessionRestoreTask = Task { [weak self, jellyfinClient] in
+            await jellyfinClient.retryRestoringSessionOffMain()
+            self?.flushPendingRemoteMutationsInBackground()
+        }
     }
 
     public func saveSettings() {

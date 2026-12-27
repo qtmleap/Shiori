@@ -7,18 +7,19 @@ final class BookFormatTests: LibrarySandboxTestCase {
         func book(_ ext: String, file: String? = nil) -> MangaItem {
             MangaItem(title: "Book", localFileName: file, fileExtension: ext)
         }
-        for ext in ["epub", "EPUB", ".cbz", "Zip", " epub ", "", "kepub", "5"] {
+        for ext in ["epub", "EPUB", ".cbz", "Zip", " epub ", "", "kepub", "5", "pdf", "PDF", ".pdf"] {
             XCTAssertTrue(book(ext).isSupportedFormat, ext)
         }
-        for ext in ["pdf", "PDF", ".pdf", "cbr", "cb7", "cbt", "mobi", "azw", "azw3", "fb2", "djvu", "txt"] {
+        for ext in ["CBR", ".cbr", "cbr", "cb7", "cbt", "mobi", "azw", "azw3", "fb2", "djvu", "txt"] {
             XCTAssertFalse(book(ext).isSupportedFormat, ext)
         }
         XCTAssertEqual(book(".CBZ").normalizedFileExtension, "cbz")
         XCTAssertNil(book("").normalizedFileExtension)
         XCTAssertNil(book(".", file: "no extension").normalizedFileExtension)
         XCTAssertEqual(book("", file: "Scan.PDF").normalizedFileExtension, "pdf")
-        XCTAssertFalse(book("", file: "Scan.PDF").isSupportedFormat)
-        XCTAssertFalse(book("pdf", file: "jf-1.epub").isSupportedFormat, "downloads are always named .epub")
+        XCTAssertTrue(book("", file: "Scan.PDF").isSupportedFormat)
+        XCTAssertFalse(book("", file: "Scan.CBR").isSupportedFormat)
+        XCTAssertFalse(book("cbr", file: "jf-1.epub").isSupportedFormat, "downloads are always named .epub")
     }
 
     func testSyncKeepsUnsupportedBooks() async throws {
@@ -31,7 +32,7 @@ final class BookFormatTests: LibrarySandboxTestCase {
             let outcome = await store.applyJellyfinSnapshot(remote, scope: Self.scope("alice"))
             guard case .completed = outcome else { return XCTFail("\(outcome)") }
             let supported = Dictionary(uniqueKeysWithValues: store.books.map { ($0.jellyfinItemId ?? "", $0.isSupportedFormat) })
-            XCTAssertEqual(supported, ["epub": true, "pdf": false, "cbr": false])
+            XCTAssertEqual(supported, ["epub": true, "pdf": true, "cbr": false])
         }
     }
 
@@ -66,6 +67,7 @@ final class BookFormatTests: LibrarySandboxTestCase {
         try await sandbox.seed(.init(books: [
             Self.row("1", user: "alice", file: "jf-1.epub"), MangaItem(id: "local", title: "Local"),
         ]))
+        try sandbox.writeBookFile("jf-1.epub")
         let store = await sandbox.launchAndLoad()
         signIn(store, "alice")
         XCTAssertFalse(store.hasRetainedOfflineLibrary, "signed in")

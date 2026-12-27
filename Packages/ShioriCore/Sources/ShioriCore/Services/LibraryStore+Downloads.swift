@@ -32,6 +32,11 @@ extension LibraryStore {
         downloadManager.onDownloadFailed = { [weak self] bookId, error in
             self?.onDownloadEvent?(.failed(bookId: bookId, message: error.localizedDescription))
         }
+        downloadManager.onLocalFilesRescanned = { [weak self] in
+            // A load that is still running splits the library with the new names itself.
+            guard let self, catalog.isLoaded, !isErasingLibrary else { return }
+            republishRetainedDownloads()
+        }
         downloadManager.onAuthenticationRefused = { [weak self] accessToken in
             self?.jellyfinClient.noteAuthenticationRefusal(ofToken: accessToken)
         }
@@ -41,11 +46,16 @@ extension LibraryStore {
 
     /// Queues a download; the outcome is reported through `onDownloadEvent`.
     public func downloadBook(_ item: MangaItem) {
-        downloadManager.startDownload(
-            item: item,
+        downloadBooks([item])
+    }
+
+    /// Queues several downloads at once, in the given order. Prefer this to a loop over `downloadBook(_:)`, which writes the
+    /// download ledger for every book.
+    public func downloadBooks(_ items: [MangaItem]) {
+        downloadManager.startDownloads(
+            items: items,
             jellyfinClient: jellyfinClient,
             quality: settingsStore.settings.downloadQuality,
-            onComplete: { _ in },
         )
     }
 
@@ -159,6 +169,7 @@ extension LibraryStore {
         catalog.publish(update.impact)
         readingState.existingState(for: bookId)?.apply(update.book)
         let outcome = queue(update.book)
+        republishRetainedDownloads()
         onDownloadEvent?(.completed(bookId: bookId, localURL: localURL))
         return outcome
     }
@@ -198,6 +209,7 @@ extension LibraryStore {
         if let result = catalog.update(id: stored.id, evict) {
             catalog.publish(result.impact)
             writer?.upsertBook(result.book)
+            republishRetainedDownloads()
         } else {
             mutateHiddenRemoteBook(id: stored.id, evict)
         }
@@ -230,9 +242,7 @@ extension LibraryStore {
     public func removeBooks(_ items: [MangaItem]) {
         guard !items.isEmpty else { return }
         let ids = Set(items.map(\.id))
-        for item in items {
-            downloadManager.deleteDownloadedFile(for: item)
-        }
+        downloadManager.deleteDownloadedFiles(for: items)
         catalog.remove(ids: ids)
         for id in ids {
             hiddenRemoteBooks[id] = nil

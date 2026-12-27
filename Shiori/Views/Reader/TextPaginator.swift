@@ -12,18 +12,24 @@ struct TextPageMetrics: Hashable, Sendable {
     let viewportSize: CGSize
     let textRect: CGRect
     let vertical: Bool
+    /// Decides the page breaks as much as the text area does, so it is part of every pagination key.
+    let lineSpacing: TextLineSpacingPreset
 
-    /// Longest horizontal-writing line, in body characters (wide screens center the column).
+    /// Longest horizontal-writing line with standard margins, in body characters (wide screens center the column).
     static let maxHorizontalMeasure: CGFloat = 38
 
-    static func make(viewportSize: CGSize, safeAreaInsets: UIEdgeInsets, style: TextReadingStyle) -> TextPageMetrics {
-        let top = max(safeAreaInsets.top, 28) + 20
-        let bottom = max(safeAreaInsets.bottom, 20) + 24
+    static func make(
+        viewportSize: CGSize, safeAreaInsets: UIEdgeInsets, style: TextReadingStyle, options: TextLayoutOptions = .init(),
+    ) -> TextPageMetrics {
+        let margin = options.margin.pageInsets
+        let top = max(safeAreaInsets.top, 28) + margin.top
+        let bottom = max(safeAreaInsets.bottom, 20) + margin.bottom
         // Symmetric, so facing curl pages line up in landscape.
-        let side = max(safeAreaInsets.left, safeAreaInsets.right, 20) + 12
+        let side = max(safeAreaInsets.left, safeAreaInsets.right, 20) + margin.left
         var width = max(viewportSize.width - side * 2, 0)
         if !style.vertical {
-            width = min(width, CGFloat(TextReadingStyle.clampedSize(style.size)) * maxHorizontalMeasure)
+            let measure = maxHorizontalMeasure * options.margin.measureScale
+            width = min(width, CGFloat(TextReadingStyle.clampedSize(style.size)) * measure)
         }
         let rect = CGRect(
             x: ((viewportSize.width - width) / 2).rounded(.down),
@@ -31,7 +37,9 @@ struct TextPageMetrics: Hashable, Sendable {
             width: width.rounded(.down),
             height: max(viewportSize.height - top - bottom, 0).rounded(.down),
         )
-        return TextPageMetrics(viewportSize: viewportSize, textRect: rect, vertical: style.vertical)
+        return TextPageMetrics(
+            viewportSize: viewportSize, textRect: rect, vertical: style.vertical, lineSpacing: options.lineSpacing,
+        )
     }
 
     /// `textRect` in CoreText's bottom-left-origin coordinates.
@@ -52,6 +60,7 @@ struct TextPageMetrics: Hashable, Sendable {
         hasher.combine(textRect.width)
         hasher.combine(textRect.height)
         hasher.combine(vertical)
+        hasher.combine(lineSpacing)
     }
 }
 
@@ -266,7 +275,7 @@ enum TextPaginator {
         // Room for a page of full-width characters and a quarter more; narrower text grows the window.
         let em = CGFloat(TextReadingStyle.clampedSize(style.size))
         let area = metrics.textRect.width * metrics.textRect.height
-        let capacity = Int(area / (em * em * TextPageTypography.lineHeightMultiple))
+        let capacity = Int(area / (em * em * metrics.lineSpacing.lineHeightMultiple))
         var size = min(max(capacity + capacity / 4 + windowSlack * 2, 512), maximumWindowLength)
         while true {
             let end = min(location + size, length)
@@ -275,7 +284,8 @@ enum TextPaginator {
             )
             let window = NSRange(location: location, length: NSMaxRange(composed) - location)
             let attributed = try TextPageTypography.attributedString(
-                for: content, range: window, style: style, checkCancellation: checkCancellation,
+                for: content, range: window, style: style, lineSpacing: metrics.lineSpacing,
+                checkCancellation: checkCancellation,
             )
             let framesetter = CTFramesetterCreateWithAttributedString(attributed)
             let path = CGPath(rect: metrics.coreTextRect, transform: nil)

@@ -34,17 +34,20 @@ private final class TextLayoutFixture {
 
     /// About 13,000 characters of Japanese text so the chapter spans many screens in both writing modes.
     static let body: String = {
-        let sentences = [
+        let sentences: [String] = [
             "吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。",
             "何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。",
             "国境の長いトンネルを抜けると雪国であった。夜の底が白くなった。",
             "メロスは激怒した。必ず、かの邪智暴虐の王を除かなければならぬと決意した。",
             "月日は百代の過客にして、行きかふ年もまた旅人なり。",
         ]
-        return (1 ... 160).map { index in
-            "第\(index)節。" + sentences[index % sentences.count] + sentences[(index + 2) % sentences.count]
+        // Explicit types and small steps: one chained expression is too much for the type checker of Xcode 26.3.
+        let paragraphs: [String] = (1 ... 160).map { (index: Int) -> String in
+            let first: String = sentences[index % sentences.count]
+            let second: String = sentences[(index + 2) % sentences.count]
+            return "第\(index)節。\(first)\(second)"
         }
-        .joined(separator: "\n")
+        return paragraphs.joined(separator: "\n")
     }()
 
     let window: UIWindow

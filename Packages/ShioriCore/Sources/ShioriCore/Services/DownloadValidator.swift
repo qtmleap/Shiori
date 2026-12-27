@@ -46,7 +46,8 @@ public enum DownloadValidator {
         }
     }
 
-    /// Blocking (ZIP parsing and image decoding): call off the main thread.
+    /// Accepts everything `EPUBParser` can open: EPUBs, image archives and PDFs, told apart by their content.
+    /// Blocking (parsing and image decoding): call off the main thread.
     public static func validateBookFile(at tempURL: URL) throws -> ValidatedBookMetadata {
         let sizeBytes = byteCount(of: tempURL)
         guard sizeBytes > 0 else { throw DownloadValidationError.emptyFile }
@@ -181,7 +182,8 @@ struct DownloadProcessingJob: Sendable {
         try Task.checkCancellation()
         _ = try validate(staged.url)
         try Task.checkCancellation()
-        guard quality != .original else { return original }
+        // There are no image files to re-encode in a PDF.
+        guard quality != .original, !PDFDocumentReader.isPDF(at: staged.url) else { return original }
         do {
             let result = try EPUBCompressor.compress(
                 inputURL: staged.url,

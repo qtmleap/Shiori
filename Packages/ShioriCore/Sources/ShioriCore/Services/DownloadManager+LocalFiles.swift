@@ -14,6 +14,7 @@ extension DownloadManager {
     /// and the states of already-materialized `BookDownloadProgress` objects. Call on foreground return.
     /// A scan overtaken by an import, download or deletion is discarded and repeated.
     public func refreshLocalFileIndex() {
+        ledger.retryFailedSave()
         let directory = booksDirectory
         let scanLocalFiles = scanLocalFiles
         let generation = localMutationGeneration
@@ -25,7 +26,8 @@ extension DownloadManager {
                 refreshLocalFileIndex()
                 return
             }
-            if cachedFileNames != scan.names {
+            let namesChanged = cachedFileNames != scan.names
+            if namesChanged {
                 applyFileNames(scan.names)
                 localFilesRevision &+= 1
             }
@@ -36,6 +38,7 @@ extension DownloadManager {
                     .contains(bookId)
                 progress.set(onDisk ? .downloaded : .notDownloaded)
             }
+            if namesChanged { onLocalFilesRescanned?() }
         }
     }
 
@@ -124,10 +127,14 @@ extension DownloadManager {
     }
 
     private func fileExists(for item: MangaItem) -> Bool {
+        Self.hasFile(for: item, among: cachedFileNames)
+    }
+
+    nonisolated static func hasFile(for item: MangaItem, among names: Set<String>) -> Bool {
         if let fileName = item.localFileName {
-            return cachedFileNames.contains(fileName)
+            return names.contains(fileName)
         }
-        return cachedFileNames.contains("\(item.id).\(item.fileExtension)") || cachedFileNames.contains("\(item.id).epub")
+        return names.contains("\(item.id).\(item.fileExtension)") || names.contains("\(item.id).epub")
     }
 
     /// `true` when the book's file is present locally. Subscribes the caller to `localFilesRevision` only
@@ -188,7 +195,16 @@ extension DownloadManager {
 
     /// Also ends a running download, which would otherwise bring the file back.
     public func deleteDownloadedFile(for item: MangaItem) {
-        cancelDownload(bookId: item.id)
+        deleteDownloadedFiles(for: [item])
+    }
+
+    /// The same for any number of books.
+    func deleteDownloadedFiles(for items: [MangaItem]) {
+        cancelDownloads(bookIds: Set(items.map(\.id)))
+        for item in items { deleteLocalFile(of: item) }
+    }
+
+    private func deleteLocalFile(of item: MangaItem) {
         ledger.discardCompletion(bookId: item.id)
         if let url = localURL(for: item) {
             let name = url.lastPathComponent

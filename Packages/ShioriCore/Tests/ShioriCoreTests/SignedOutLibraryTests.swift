@@ -32,6 +32,8 @@ final class SignedOutLibraryTests: LibrarySandboxTestCase {
             let (name, rows) = (install.name, install.rows)
             let sandbox = try makeSandbox()
             try await sandbox.seed(.init(books: rows + [local]))
+            // Only what is downloaded is offered at all (see `RetainedDownloadsTests`).
+            for row in rows { try sandbox.writeBookFile("\(row.id).epub") }
             let store = await sandbox.launchAndLoad()
             XCTAssertEqual(visible(store), install.visible.union(["local"]), name)
             await store.flushPendingWrites()

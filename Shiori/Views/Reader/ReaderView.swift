@@ -86,6 +86,14 @@ struct ReaderView: View {
     @State var showingSettingsSheet = false
     @State var showingBookmarkSheet = false
     @State var showingThumbnailsSheet = false
+    @State var showingTextSearch = false
+    /// Last search, offered again so that one result after the other can be opened.
+    @State var textSearchQuery = ""
+
+    @AppStorage(TextLineSpacingPreset.storageKey) private var textLineSpacing: TextLineSpacingPreset = .standard
+    @AppStorage(TextMarginPreset.storageKey) private var textMargin: TextMarginPreset = .standard
+
+    var textLayoutOptions: TextLayoutOptions { TextLayoutOptions(lineSpacing: textLineSpacing, margin: textMargin) }
 
     var settings: ReaderSettings { settingsStore.settings }
 
@@ -219,7 +227,9 @@ struct ReaderView: View {
         .statusBarHidden(!showHUD)
         .persistentSystemOverlays(showHUD ? .automatic : .hidden)
         .background(StatusBarHidingBridge(hidden: !showHUD))
-        .background(ReaderKeyboardBridge(isEnabled: !isShowingSheet, onCommand: handleKeyCommand))
+        .background(ReaderKeyboardBridge(
+            isEnabled: !isShowingSheet, focusToken: showHUD, onCommand: handleKeyCommand,
+        ))
         .task {
             await loadBook()
         }
@@ -274,6 +284,9 @@ struct ReaderView: View {
         .onChange(of: settings.textStyle) { _, _ in
             Task { refreshDisplayedChapterProgress() }
         }
+        .onChange(of: textLayoutOptions) { _, _ in
+            Task { refreshDisplayedChapterProgress() }
+        }
         .sheet(isPresented: Binding(
             get: { showingSettingsSheet && !isRegularWidth },
             set: { showingSettingsSheet = $0 },
@@ -284,6 +297,9 @@ struct ReaderView: View {
         }
         .sheet(isPresented: $showingBookmarkSheet) {
             bookmarkEditor
+        }
+        .sheet(isPresented: $showingTextSearch) {
+            textSearchSheet
         }
         .sheet(isPresented: $showingThumbnailsSheet) {
             if let document {

@@ -56,6 +56,16 @@ enum JellyfinRequests {
         var body: (any Encodable & Sendable)? { Body(secret: secret) }
     }
 
+    // MARK: - Signing Out
+
+    /// Invalidates the token it is sent with.
+    struct Logout: RequestType {
+        typealias ResponseType = Empty
+
+        let method = HTTPMethod.post
+        let pathSegments = ["Sessions", "Logout"]
+    }
+
     // MARK: - Library
 
     struct UserViews: RequestType {

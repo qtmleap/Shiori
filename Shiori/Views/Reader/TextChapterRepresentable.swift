@@ -70,6 +70,7 @@ struct TextChapterRepresentable: UIViewRepresentable {
     /// The reader scrolled or paged inside the chapter (never fired by layout alone).
     var onProgressChanged: (() -> Void)?
     var rubyAnnotations: [EPUBRubyAnnotation] = []
+    var layoutOptions: TextLayoutOptions = .init()
     /// An explicit move to a position of this chapter.
     var jumpRequest: ReaderJumpRequest?
 
@@ -118,6 +119,7 @@ struct TextChapterRepresentable: UIViewRepresentable {
     private var content: TextChapterView.Content {
         TextChapterView.Content(
             title: title, body: text, style: style, palette: palette, rubyAnnotations: rubyAnnotations,
+            layoutOptions: layoutOptions,
         )
     }
 }

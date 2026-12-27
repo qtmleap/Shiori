@@ -83,6 +83,10 @@ struct SeriesHeaderCard: View {
                         .font(.caption)
                         .foregroundStyle(palette.secondaryText)
 
+                    SeriesOverallProgressBar(books: books)
+                        .frame(maxWidth: 420)
+                        .accessibilityLabel("シリーズの進捗")
+
                     Spacer(minLength: 4)
 
                     HStack(spacing: 10) {
@@ -91,11 +95,16 @@ struct SeriesHeaderCard: View {
                             onTapBook(primary)
                         } label: {
                             Label(
-                                (primaryState.currentPage > 0 || primaryState.lastReadDate != nil)
-                                    ? String(localized: "続きから読む")
-                                    : String(localized: "1巻から読む"),
+                                SeriesResumeLabel.text(
+                                    volumeNumber: primary.volumeNumber,
+                                    // The primary volume is only a finished one when all of them are.
+                                    isStarted: !primaryState.isCompleted
+                                        && (primaryState.currentPage > 0 || primaryState.lastReadDate != nil),
+                                ),
                                 systemImage: "book.fill",
                             )
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 4)
                         }

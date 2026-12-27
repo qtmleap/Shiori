@@ -6,11 +6,12 @@ import ZIPFoundation
 
 // MARK: - Document
 
-/// Loaded EPUB (or CBZ/ZIP fallback) document backed by MIT-licensed `ZIPFoundation` and `SwiftSoup`.
+/// Loaded EPUB (or CBZ/ZIP fallback) document backed by MIT-licensed `ZIPFoundation` and `SwiftSoup`, or a PDF read
+/// through `PDFKit` whose pages are all image pages.
 ///
 /// Thread-safety model: all stored properties are immutable once `EPUBParser` returns, except the lock-protected
-/// caches (`NSCache`, `wideState`, `aspectState`, `prefetchGeneration`, `loaderBox`). ZIP file handles are
-/// only touched through `ArchivePool`, which hands each `Archive` to exactly one caller at a time.
+/// caches (`NSCache`, `wideState`, `aspectState`, `prefetchGeneration`, `loaderBox`). File handles
+/// are only touched through `DocumentHandlePool`, which hands each one to exactly one caller at a time.
 public final class EPUBDocument: @unchecked Sendable {
     public let url: URL
     public let metadata: EPUBMetadata
@@ -20,8 +21,7 @@ public final class EPUBDocument: @unchecked Sendable {
     public let coverPageIndex: Int?
     private let sortedTOC: [EPUBTOCEntry]
 
-    private let pool: ArchivePool
-    private let entryLookup: [String: Entry]
+    private let source: PageSource
     /// Key of the persistent structure cache; `nil` = never persisted.
     private(set) var fingerprint: EPUBFileFingerprint?
 
@@ -48,7 +48,7 @@ public final class EPUBDocument: @unchecked Sendable {
         set { defaultMaxPixelStore.withLock { $0 = min(max(newValue, 1200), 4096) } }
     }
 
-    init(
+    convenience init(
         url: URL,
         archive: Archive,
         entryLookup: [String: Entry],
@@ -60,9 +60,32 @@ public final class EPUBDocument: @unchecked Sendable {
         wideIndices: Set<Int>? = nil,
         aspectRatios: [Int: CGFloat] = [:],
     ) {
+        self.init(
+            url: url,
+            source: .archive(.init(url: url, primary: archive, fingerprint: fingerprint), entries: entryLookup),
+            metadata: metadata,
+            pages: pages,
+            toc: toc,
+            coverPageIndex: coverPageIndex,
+            fingerprint: fingerprint,
+            wideIndices: wideIndices,
+            aspectRatios: aspectRatios,
+        )
+    }
+
+    init(
+        url: URL,
+        source: PageSource,
+        metadata: EPUBMetadata,
+        pages: [EPUBPage],
+        toc: [EPUBTOCEntry],
+        coverPageIndex: Int? = nil,
+        fingerprint: EPUBFileFingerprint? = nil,
+        wideIndices: Set<Int>? = nil,
+        aspectRatios: [Int: CGFloat] = [:],
+    ) {
         self.url = url
-        pool = ArchivePool(url: url, primary: archive, fingerprint: fingerprint)
-        self.entryLookup = entryLookup
+        self.source = source
         self.metadata = metadata
         self.pages = pages
         self.toc = toc
@@ -130,23 +153,28 @@ public final class EPUBDocument: @unchecked Sendable {
 
     // MARK: Extraction
 
-    private func lookupEntry(_ archivePath: String) -> Entry? {
+    /// `nil` when there is no such entry, or no archive at all.
+    private func withEntry<T>(
+        at archivePath: String,
+        isForeground: Bool,
+        _ body: (Archive, Entry) -> T?,
+    ) -> T? {
+        guard case let .archive(pool, entries) = source else { return nil }
         let normalized = EPUBParser.normalizePath(archivePath)
-        return entryLookup[normalized] ?? entryLookup[normalized.lowercased()]
+        guard let entry = entries[normalized] ?? entries[normalized.lowercased()] else { return nil }
+        return pool.withHandle(isForeground: isForeground) { body($0, entry) }
     }
 
     /// `nil` when the entry is missing, unreadable or inflates beyond `EPUBParser.maxEntryBytes`.
     func extractData(at archivePath: String, isForeground: Bool) -> Data? {
-        guard let entry = lookupEntry(archivePath) else { return nil }
-        return pool.withArchive(isForeground: isForeground) { archive in
+        withEntry(at: archivePath, isForeground: isForeground) { archive, entry in
             try? archive.extractBounded(entry, bufferSize: Self.extractBufferSize, skipCRC32: true)
         }
     }
 
     /// Reads only the first `limit` bytes of an entry (enough for image headers) and aborts extraction early.
     func extractPrefix(at archivePath: String, limit: Int, isForeground: Bool) -> (data: Data, isComplete: Bool)? {
-        guard let entry = lookupEntry(archivePath) else { return nil }
-        return pool.withArchive(isForeground: isForeground) { archive in
+        withEntry(at: archivePath, isForeground: isForeground) { archive, entry in
             var output = Data()
             output.reserveCapacity(limit)
             do {
@@ -291,22 +319,28 @@ public final class EPUBDocument: @unchecked Sendable {
         guard pages.indices.contains(key.index),
               case let .image(archivePath) = pages[key.index].content else { return nil }
         if let hit = cachedImage(for: key) { return hit }
-        guard let data = extractData(at: archivePath, isForeground: isForeground),
-              !Task.isCancelled,
-              let decoded = Self.decodeImage(from: data, maxPixelDimension: CGFloat(key.maxPixel)) else { return nil }
+        let maxPixel = CGFloat(key.maxPixel)
+        let image: UIImage
+        if case let .pdf(reader) = source {
+            guard let page = reader.renderPage(at: key.index, maxPixelDimension: maxPixel, isForeground: isForeground)
+            else { return nil }
+            image = page
+        } else {
+            guard let data = extractData(at: archivePath, isForeground: isForeground),
+                  !Task.isCancelled,
+                  let decoded = Self.decodeImage(from: data, maxPixelDimension: maxPixel) else { return nil }
+            if let size = decoded.sourceSize { noteSourceSize(size, at: key.index) }
+            image = decoded.image
+        }
         if Task.isCancelled { return nil }
 
-        if let source = decoded.sourceSize {
-            noteSourceSize(source, at: key.index)
-        }
-        let cgImage = decoded.image.cgImage
-        let cost = (cgImage?.width ?? Int(decoded.image.size.width)) * (cgImage?.height ?? Int(decoded.image.size.height)) * 4
+        let cost = (image.cgImage?.width ?? Int(image.size.width)) * (image.cgImage?.height ?? Int(image.size.height)) * 4
         cache(for: key.tier).setObject(
-            CachedImage(image: decoded.image, requestedMaxPixel: key.maxPixel),
+            CachedImage(image: image, requestedMaxPixel: key.maxPixel),
             forKey: NSNumber(value: key.index),
             cost: cost,
         )
-        return decoded.image
+        return image
     }
 
     /// Synchronous decode (prefer `loadPageImage`). Blocks the calling thread; never call from the main thread

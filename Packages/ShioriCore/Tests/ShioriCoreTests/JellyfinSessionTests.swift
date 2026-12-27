@@ -184,6 +184,8 @@ final class FakeCredentialStore: JellyfinCredentialStoring, @unchecked Sendable 
     private let state = OSAllocatedUnfairLock(initialState: State())
     /// Called before and after each write (main thread only).
     var onAccess: (() -> Void)?
+    /// Called on the reading thread after each `read(forKey:)`, before it returns.
+    var onRead: (@Sendable () -> Void)?
 
     var values: [String: String] { state.withLock { $0.values } }
 
@@ -206,6 +208,15 @@ final class FakeCredentialStore: JellyfinCredentialStoring, @unchecked Sendable 
 
     func load(forKey key: String) -> String? {
         state.withLock { $0.readsFail ? nil : $0.values[key] }
+    }
+
+    func read(forKey key: String) -> KeychainReadResult {
+        let result: KeychainReadResult = state.withLock { state in
+            guard !state.readsFail else { return .error(errSecInteractionNotAllowed) }
+            return state.values[key].map(KeychainReadResult.found) ?? .notFound
+        }
+        onRead?()
+        return result
     }
 
     func erase(forKey key: String) throws {

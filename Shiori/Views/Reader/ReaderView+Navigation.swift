@@ -65,21 +65,41 @@ extension ReaderView {
         .presentationDetents([.medium, .large])
     }
 
-    /// Opens a bookmark at its exact position, also inside the chapter already on screen.
     func jump(to bookmark: ShioriBookmark) {
-        guard let document, document.pages.indices.contains(bookmark.pageIndex) else { return }
-        let request = ReaderJumpRequest(pageIndex: bookmark.pageIndex, chapterProgress: bookmark.chapterProgress)
+        jump(toPage: bookmark.pageIndex, chapterProgress: bookmark.chapterProgress)
+    }
+
+    /// Opens a page at an exact position, also inside the chapter already on screen.
+    func jump(toPage pageIndex: Int, chapterProgress: Double?) {
+        guard let document, document.pages.indices.contains(pageIndex) else { return }
+        let request = ReaderJumpRequest(pageIndex: pageIndex, chapterProgress: chapterProgress)
         // A jump leaves the previously visible pages behind.
-        maxVisiblePage = bookmark.pageIndex
+        maxVisiblePage = pageIndex
         if settings.layoutMode == .paged {
             controllerBox.controller?.jump(request)
             return
         }
         jumpRequest = request
-        guard isTextPage(bookmark.pageIndex, in: document) else { return }
+        guard isTextPage(pageIndex, in: document) else { return }
         // Written here as well: a jump inside the chapter changes no page, so nothing else would report it.
-        textProgressStore.setProgress(bookmark.chapterProgress ?? 0, forPage: bookmark.pageIndex)
-        if bookmark.pageIndex == currentPage { noteUserProgress() }
+        textProgressStore.setProgress(chapterProgress ?? 0, forPage: pageIndex)
+        if pageIndex == currentPage { noteUserProgress() }
+    }
+
+    // MARK: - Text Search
+
+    @ViewBuilder
+    var textSearchSheet: some View {
+        if let document {
+            TextSearchSheet(
+                document: document,
+                initialQuery: textSearchQuery,
+                appearance: settingsStore.shelfAppearance,
+            ) { match, query in
+                textSearchQuery = query
+                jump(toPage: match.chapterIndex, chapterProgress: match.chapterProgress)
+            }
+        }
     }
 
     // MARK: - Page Turns Without Touch
@@ -95,7 +115,7 @@ extension ReaderView {
     }
 
     var isShowingSheet: Bool {
-        showingSettingsSheet || showingBookmarkSheet || showingThumbnailsSheet
+        showingSettingsSheet || showingBookmarkSheet || showingThumbnailsSheet || showingTextSearch
     }
 
     func handleKeyCommand(_ command: ReaderKeyCommand) {

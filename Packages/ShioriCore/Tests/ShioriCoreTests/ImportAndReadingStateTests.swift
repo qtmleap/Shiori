@@ -278,25 +278,33 @@ final class ReadingStatePersistenceTests: MockDeviceTestCase {
         let id = remote.id
         let device = try await makeDevice(server, books: [remote, book("local")])
         let scope = JellyfinLibraryScope(serverId: "srv-1", userId: "user-1", serverURL: server.url)
+        func relaunchSignedIn() async -> LibraryStore {
+            let store = await relaunch(device)
+            device.signIn()
+            return store
+        }
+        device.signIn()
         device.store.updateReadingProgress(bookId: id, currentPage: 40, totalPages: 100)
         try mark(device.store, id, page: 12, .wisteria)
+        // A downloaded book would stay.
+        device.store.deleteDownloadedFile(for: remote)
 
         await device.store.applyJellyfinSnapshot([], scope: scope)
         XCTAssertNotNil(device.store.hiddenRemoteBook(id: id)?.remoteMissingSince)
 
-        var store = await relaunch(device)
+        var store = await relaunchSignedIn()
         XCTAssertEqual(store.books.map(\.id), ["local"])
         XCTAssertTrue(store.continueReadingBooks.isEmpty)
         XCTAssertEqual(store.hiddenRemoteBook(id: id)?.currentPage, 40)
         // Deleting a shelf reaches hidden rows too.
         store.deleteShelf(id: "shelf-completed")
 
-        store = await relaunch(device)
+        store = await relaunchSignedIn()
         XCTAssertEqual(store.hiddenRemoteBook(id: id)?.shelfIds, ["shelf-tsundoku"])
         let item = JellyfinBaseItem(id: "1", name: "Book 1", type: "Book", seriesName: "Series 1")
         await store.applyJellyfinSnapshot([item], scope: scope)
 
-        for store in await [store, relaunch(device)] {
+        for store in await [store, relaunchSignedIn()] {
             XCTAssertNil(store.hiddenRemoteBook(id: id))
             let restored = try XCTUnwrap(store.book(id: id))
             XCTAssertNil(restored.remoteMissingSince)

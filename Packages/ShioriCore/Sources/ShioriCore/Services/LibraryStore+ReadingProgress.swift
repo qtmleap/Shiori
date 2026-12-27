@@ -233,4 +233,15 @@ extension LibraryStore {
         readingState.removeBookmark(id: id)
         writer?.enqueue { $0.deleteBookmark(id: id) }
     }
+
+    // MARK: - History
+
+    /// Forgets what the current viewer has read recently, also entries beyond `ReadingStateStore.historyLimit`, which would
+    /// otherwise move up. Other accounts' history, reading progress and bookmarks stay.
+    public func clearReadingHistory() {
+        let ownIds = LibraryAccountPartition(allKnownBooks, context: accountContext).annotatedBookIds
+        let cleared = readingState.clearHistory(ofBooks: ownIds)
+        guard !cleared.isEmpty else { return }
+        writer?.enqueue { batch in cleared.forEach { batch.deleteHistory(forBookId: $0) } }
+    }
 }

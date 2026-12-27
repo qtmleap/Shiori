@@ -8,9 +8,17 @@ struct TitlesDirectoryView: View {
     @Environment(SettingsStore.self) private var settingsStore
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var searchText = ""
+    /// `searchText` after a pause in typing; the only one that filters.
+    @State private var query = ""
+    @State private var resultCache = DirectoryQueryCache<ResultKey, [MangaSeriesGroup]>()
     @State private var isSearchRevealed = false
     @FocusState private var isSearchFocused: Bool
     @State private var availableWidth: CGFloat = 0
+
+    private struct ResultKey: Equatable {
+        let generation: Int
+        let query: String
+    }
 
     private var appearance: ShelfAppearance {
         settingsStore.shelfAppearance
@@ -22,9 +30,10 @@ struct TitlesDirectoryView: View {
 
     private var filteredGroups: [MangaSeriesGroup] {
         let all = catalog.discoverTitleGroups
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return all }
-        return all.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        return resultCache.value(for: ResultKey(generation: catalog.snapshot.generation, query: query)) {
+            all.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        }
     }
 
     private var columnCount: Int {
@@ -87,6 +96,7 @@ struct TitlesDirectoryView: View {
             isFocused: isSearchFocused,
             searchText: searchText,
         )
+        .debouncedSearch(searchText, into: $query)
         .navigationTitle("タイトル別")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

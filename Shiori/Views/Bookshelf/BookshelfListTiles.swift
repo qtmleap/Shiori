@@ -23,6 +23,7 @@ struct ContinueReadingCard: View {
                         book: book,
                         readingState: reading,
                         downloadProgress: download,
+                        usesCompactBadge: true,
                     )
                     .frame(width: isRegularWidth ? 60 : 52)
                     .shioriReaderZoomSource(id: sourceID)
@@ -54,15 +55,17 @@ struct ContinueReadingProgress: View {
     var secondaryColor: Color = .secondary
 
     var body: some View {
-        let percent = ReadingProgressMath.displayPercent(progress: state.progress, isCompleted: state.isCompleted)
+        let label = ReadingProgressLabel(state: state)
         HStack {
-            Text("P.\(state.currentPage + 1) / \(max(state.totalPages, 1))")
+            Text(label.text)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(secondaryColor)
             Spacer()
-            Text("\(percent)%")
-                .font(.caption2.monospacedDigit().weight(.semibold))
-                .foregroundStyle(Color.accentColor)
+            if let percent = label.trailingPercentText {
+                Text(percent)
+                    .font(.caption2.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
         }
         ProgressView(value: state.progress)
             .tint(Color.accentColor)
@@ -92,6 +95,7 @@ struct ShelfListRow: View {
                             book: book,
                             readingState: reading,
                             downloadProgress: download,
+                            usesCompactBadge: true,
                         )
                         .frame(width: 52)
                         .shioriReaderZoomSource(id: sourceID)
@@ -150,11 +154,9 @@ struct ShelfListRowStatus: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if reading.totalPages > 0 {
-                Text("P.\(reading.currentPage + 1) / \(reading.totalPages)")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(secondaryColor)
-            }
+            Text(ReadingProgressLabel(state: reading).text)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(secondaryColor)
             if download.state.isDownloaded {
                 Label("DL済", systemImage: "checkmark.circle.fill")
                     .font(.caption2)

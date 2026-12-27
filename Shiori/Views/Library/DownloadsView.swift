@@ -64,7 +64,7 @@ struct DownloadsView: View {
                         }
                         .buttonStyle(.plain)
                         .shioriCardRow(appearance)
-                        .swipeActions {
+                        .swipeActions(allowsFullSwipe: false) {
                             // No destructive role: it would take the row away before anything is confirmed.
                             Button {
                                 requestDeletion(of: book)
@@ -77,6 +77,7 @@ struct DownloadsView: View {
                 }
             }
         }
+        .shioriReadableScrollWidth()
         .navigationTitle("ダウンロード")
         .navigationBarTitleDisplayMode(.inline)
         .shioriScreenStyle(appearance)
@@ -149,6 +150,7 @@ private struct DownloadedBookRow: View {
                     book: book,
                     readingState: reading,
                     downloadProgress: download,
+                    usesCompactBadge: true,
                 )
                 .frame(width: 44)
 

@@ -87,9 +87,12 @@ enum TextChapterRenderer {
         rubyAnnotations: [EPUBRubyAnnotation] = [],
         style: TextReadingStyle,
         palette: TextChapterPalette,
+        options: TextLayoutOptions = .init(),
     ) -> String {
         let size = TextReadingStyle.clampedSize(style.size)
-        let stylesheet = css(fontFamily: TextChapterFonts.cssFamily(for: style.font), size: size, palette: palette)
+        let stylesheet = css(
+            fontFamily: TextChapterFonts.cssFamily(for: style.font), size: size, palette: palette, options: options,
+        )
         var markup = ""
         if let title, !title.isEmpty {
             markup += "<h1>\(inlineMarkup(title, vertical: style.vertical))</h1>\n"
@@ -186,28 +189,35 @@ enum TextChapterRenderer {
         }
     }()
 
-    static func css(fontFamily: String, size: Int, palette: TextChapterPalette) -> String {
+    /// Body text stays selectable (long press: Look Up, Copy); `TextChapterView` keeps selection and taps apart.
+    static func css(
+        fontFamily: String, size: Int, palette: TextChapterPalette, options: TextLayoutOptions = .init(),
+    ) -> String {
         """
+        :root{--margin:\(options.margin.paddingScale);--measure:\(options.margin.measureScale);}
         html{-webkit-text-size-adjust:100%;text-size-adjust:100%;background:\(palette.backgroundHex);\
         color:\(palette.foregroundHex);}
         html,body{margin:0;padding:0;}
-        body{font-family:\(fontFamily);font-size:\(size)px;line-height:1.85;line-break:strict;word-break:normal;\
+        body{font-family:\(fontFamily);font-size:\(size)px;\
+        line-height:\(options.lineSpacing.lineHeightMultiple);line-break:strict;word-break:normal;\
         overflow-wrap:break-word;hanging-punctuation:allow-end last;font-kerning:normal;\
-        -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;\
+        -webkit-user-select:text;user-select:text;\
         -webkit-tap-highlight-color:transparent;}
         p{margin:0;text-indent:0;}
         h1{font-size:1.3em;font-weight:bold;line-height:1.5;margin:0;}
         ruby{ruby-position:over;-webkit-ruby-position:before;}
         rt{font-size:0.5em;}
         html.vertical{writing-mode:vertical-rl;-webkit-writing-mode:vertical-rl;text-orientation:mixed;height:100%;}
-        html.vertical body{height:100%;box-sizing:border-box;padding:calc(2.2em + env(safe-area-inset-top)) \
-        calc(1.8em + env(safe-area-inset-right)) calc(2.4em + env(safe-area-inset-bottom)) \
-        calc(1.8em + env(safe-area-inset-left));}
+        html.vertical body{height:100%;box-sizing:border-box;padding:calc(2.2em*var(--margin) + env(safe-area-inset-top)) \
+        calc(1.8em*var(--margin) + env(safe-area-inset-right)) \
+        calc(2.4em*var(--margin) + env(safe-area-inset-bottom)) \
+        calc(1.8em*var(--margin) + env(safe-area-inset-left));}
         html.vertical h1{margin-left:1.6em;}
         html.vertical .tcy{text-combine-upright:all;-webkit-text-combine:horizontal;}
-        html.horizontal body{max-width:40em;margin:0 auto;padding:calc(2.4em + env(safe-area-inset-top)) \
-        calc(1.4em + env(safe-area-inset-right)) calc(4em + env(safe-area-inset-bottom)) \
-        calc(1.4em + env(safe-area-inset-left));}
+        html.horizontal body{max-width:calc(40em*var(--measure));margin:0 auto;\
+        padding:calc(2.4em*var(--margin) + env(safe-area-inset-top)) \
+        calc(1.4em*var(--margin) + env(safe-area-inset-right)) calc(4em + env(safe-area-inset-bottom)) \
+        calc(1.4em*var(--margin) + env(safe-area-inset-left));}
         html.horizontal h1{margin-bottom:1.2em;}
         """
     }
@@ -228,6 +238,15 @@ struct TextScrollGeometry: Equatable {
         vertical
             ? max(contentSize.width - viewportSize.width, 0)
             : max(contentSize.height - viewportSize.height, 0)
+    }
+
+    /// A chapter scrolls along one axis only; across it, a laid-out document is exactly as large as the viewport.
+    /// The empty page before that is 980 points wide with the viewport's aspect ratio, so on screens wider than 980
+    /// points it is smaller than the viewport.
+    var isLaidOut: Bool {
+        let content = vertical ? contentSize.height : contentSize.width
+        let viewport = vertical ? viewportSize.height : viewportSize.width
+        return content > 0 && abs(content - viewport) <= 1
     }
 
     /// The whole chapter is on screen at once, so there is nothing to scroll (and no progress to report).

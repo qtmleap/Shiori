@@ -1,3 +1,4 @@
+import QuantumLeapUI
 import ShioriCore
 import SwiftUI
 
@@ -11,6 +12,7 @@ struct SettingsView: View {
     @Environment(DownloadManager.self) var downloadManager
     @Environment(AppLockManager.self) var lockManager
     @Environment(AppToastCenter.self) var toastCenter
+    @Environment(TipJarStore.self) var tipJarStore
 
     @State var showingConnectionSheet = false
     @State var showingSignOutConfirm = false
@@ -57,6 +59,7 @@ struct SettingsView: View {
                 readerSection
                 privacySection
                 storageSection
+                supporterSection
                 signOutSection
                 licenseRow
             }
@@ -73,6 +76,7 @@ struct SettingsView: View {
                 // P1-1: re-scan sizes off the main thread instead of stat-ing files during `body`.
                 downloadManager.refreshLocalFileIndex()
             }
+            .tipJarPreload(tipJarStore)
             .sheet(isPresented: $showingConnectionSheet) {
                 ServerConnectionView(onComplete: { showingConnectionSheet = false })
             }

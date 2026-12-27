@@ -252,15 +252,18 @@ extension EPUBParser {
         let pages = imagePaths.enumerated().map { idx, path in
             EPUBPage(id: idx, content: .image(archivePath: path), sourceHref: path, spreadHint: nil)
         }
+        let info = ComicInfo.read(from: archive, lookup: entryLookup, paths: allPaths)
         let metadata = EPUBMetadata(
-            // No metadata to read: callers know the original file name, `url` may be a generated one.
-            title: nil,
-            author: nil,
+            // Often absent: callers know the original file name, `url` may be a generated one.
+            title: info?.title,
+            author: info?.author,
             language: "ja",
             // Unknown, so that the reader falls back to the user's own reading direction.
             pageProgressionDirection: nil,
             isFixedLayout: true,
             coverImagePath: imagePaths.first,
+            series: info?.series,
+            volumeNumber: info?.number,
         )
         return EPUBDocument(
             url: url,

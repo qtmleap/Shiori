@@ -9,6 +9,7 @@ struct WebtoonTextFeed<Cell: View>: View {
     let textPages: Set<Int>
     @Binding var currentPage: Int
     let style: TextReadingStyle
+    var layoutOptions: TextLayoutOptions = .init()
     let progressStore: TextProgressStore?
     let onUserScroll: (() -> Void)?
     let cell: (Int) -> Cell
@@ -40,7 +41,9 @@ struct WebtoonTextFeed<Cell: View>: View {
                 }
                 .overlayPreferenceValue(WebtoonFrames.self) { frames in
                     // Include the viewport even if only its height changed and every cell frame stayed the same.
-                    let layout = WebtoonTextPosition.Layout(style: style, viewport: viewport.size, pageCount: pageCount)
+                    let layout = WebtoonTextPosition.Layout(
+                        style: style, viewport: viewport.size, pageCount: pageCount, options: layoutOptions,
+                    )
                     let sample = Sample(layout: layout, frames: frames)
                     Color.clear
                         .allowsHitTesting(false)

@@ -1,14 +1,5 @@
 import Foundation
 
-private struct PersistedShioriState: Codable {
-    var books: [MangaItem]
-    var bookmarks: [ShioriBookmark]
-    var history: [ReadingHistoryEntry]
-    var shelves: [CustomShelf]
-    var settings: ReaderSettings
-    var didSeedSamples: Bool
-}
-
 extension LibraryStore {
     // MARK: - Launch Load (background)
 
@@ -27,6 +18,7 @@ extension LibraryStore {
         var sanitizedChanges: [MangaItem]
         var legacySettings: ReaderSettings?
         var legacyDidSeed: Bool?
+        var skippedLegacyRecordCount: Int
         var fromLegacy: Bool
     }
 
@@ -84,8 +76,9 @@ extension LibraryStore {
         let storedBooks = allKnownBooks
         backupExclusionTask = Task { [downloadManager] in await downloadManager.excludeDownloadsFromBackup(of: storedBooks) }
 
-        if let legacySettings = loaded.legacySettings {
-            settingsStore.settings = legacySettings
+        skippedLegacyRecordCount = loaded.skippedLegacyRecordCount
+        if loaded.fromLegacy {
+            settingsStore.settings = loaded.legacySettings ?? settingsStore.settings
             settingsStore.didSeedSamples = loaded.legacyDidSeed ?? settingsStore.didSeedSamples
             settingsStore.save()
         }
@@ -186,18 +179,20 @@ extension LibraryStore {
         var shelves = stored.shelves
         var legacySettings: ReaderSettings?
         var legacyDidSeed: Bool?
+        var skippedLegacyRecordCount = 0
         var fromLegacy = false
         var sanitize = needsSanitize
 
         // One-time migration from the legacy JSON file. Without one, an empty library still keeps its stored
         // shelves, bookmarks and history.
-        if books.isEmpty, let state = legacyState(at: legacyURL) {
+        if books.isEmpty, let state = LegacyLibraryState.read(from: legacyURL) {
             books = state.books
             bookmarks = state.bookmarks
             history = state.history
             shelves = state.shelves.filter { $0.id != "shelf-reading" && $0.id != "shelf-favorites" }
             legacySettings = state.settings
             legacyDidSeed = state.didSeedSamples
+            skippedLegacyRecordCount = state.skippedRecordCount
             fromLegacy = true
             sanitize = true
         }
@@ -235,12 +230,8 @@ extension LibraryStore {
             sanitizedChanges: fromLegacy ? books : changes,
             legacySettings: legacySettings,
             legacyDidSeed: legacyDidSeed,
+            skippedLegacyRecordCount: skippedLegacyRecordCount,
             fromLegacy: fromLegacy,
         )
-    }
-
-    private nonisolated static func legacyState(at url: URL?) -> PersistedShioriState? {
-        guard let url, let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(PersistedShioriState.self, from: data)
     }
 }

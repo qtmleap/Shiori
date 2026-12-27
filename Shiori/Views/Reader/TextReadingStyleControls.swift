@@ -5,10 +5,14 @@ import SwiftUI
 ///
 /// Meant to be dropped inside a `Section` of a `Form` — used by both the in-reader settings sheet and the app
 /// Settings screen so the two always stay in sync. Every row writes straight into the bound style; persistence is
-/// the host's job (sheet's debounced `commit()` / `SettingsStore`'s own saving).
+/// the host's job (sheet's debounced `commit()` / `SettingsStore`'s own saving). Line spacing and margins are kept
+/// per device in `UserDefaults` and are saved here.
 struct TextReadingStyleControls: View {
     @Binding var style: TextReadingStyle
     let appearance: ShelfAppearance
+
+    @AppStorage(TextLineSpacingPreset.storageKey) private var lineSpacing: TextLineSpacingPreset = .standard
+    @AppStorage(TextMarginPreset.storageKey) private var margin: TextMarginPreset = .standard
 
     var body: some View {
         Picker("書字方向", selection: $style.vertical) {
@@ -31,8 +35,31 @@ struct TextReadingStyleControls: View {
         sizeRow
             .shioriCardRow(appearance)
 
-        TextReadingStylePreview(style: style)
+        presetRow("行間", selection: $lineSpacing, label: \.label)
+        presetRow("余白", selection: $margin, label: \.label)
+
+        TextReadingStylePreview(style: style, lineSpacing: lineSpacing)
             .shioriCardRow(appearance)
+    }
+
+    /// A segmented picker hides its own title, and both rows offer similar choices.
+    private func presetRow<Preset: CaseIterable & Identifiable & Hashable>(
+        _ title: LocalizedStringKey, selection: Binding<Preset>, label: @escaping (Preset) -> String,
+    ) -> some View where Preset.AllCases: RandomAccessCollection {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.subheadline)
+                .accessibilityHidden(true)
+            Picker(title, selection: selection) {
+                ForEach(Preset.allCases) { preset in
+                    Text(verbatim: label(preset)).tag(preset)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+        .padding(.vertical, 2)
+        .shioriCardRow(appearance)
     }
 
     private var sizeRow: some View {
@@ -72,9 +99,15 @@ struct TextReadingStyleControls: View {
     }
 }
 
-/// Small card rendering a sample passage with the chosen direction / typeface / size.
+/// Small card rendering a sample passage with the chosen direction / typeface / size / line spacing.
 private struct TextReadingStylePreview: View {
     let style: TextReadingStyle
+    let lineSpacing: TextLineSpacingPreset
+
+    /// Room between two lines, relative to the standard preset.
+    private var extraSpacing: CGFloat {
+        CGFloat(style.size) * (lineSpacing.lineHeightMultiple - TextPageTypography.lineHeightMultiple)
+    }
 
     private static let columns = ["吾輩は猫である", "名前はまだ無い"]
 
@@ -83,7 +116,7 @@ private struct TextReadingStylePreview: View {
         Group {
             if style.vertical {
                 // 縦書き: columns flow right → left, glyphs top → bottom.
-                HStack(alignment: .top, spacing: CGFloat(style.size) * 0.6) {
+                HStack(alignment: .top, spacing: CGFloat(style.size) * 0.6 + extraSpacing) {
                     ForEach(Array(Self.columns.reversed().enumerated()), id: \.offset) { _, column in
                         VStack(spacing: 0) {
                             ForEach(Array(column.enumerated()), id: \.offset) { _, char in
@@ -94,7 +127,7 @@ private struct TextReadingStylePreview: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .center)
             } else {
-                VStack(alignment: .leading, spacing: CGFloat(style.size) * 0.4) {
+                VStack(alignment: .leading, spacing: CGFloat(style.size) * 0.4 + extraSpacing) {
                     ForEach(Self.columns, id: \.self) { Text($0) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,6 +140,7 @@ private struct TextReadingStylePreview: View {
         .padding(.vertical, 6)
         .frame(minHeight: 60)
         .animation(.easeOut(duration: 0.15), value: style)
+        .animation(.easeOut(duration: 0.15), value: lineSpacing)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("プレビュー")
         .accessibilityValue(Text(verbatim: Self.columns.joined(separator: " ")))

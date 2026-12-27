@@ -16,6 +16,76 @@ struct PendingProcessingItem {
 extension DownloadManager {
     // MARK: - Queues
 
+    /// Queues any number of downloads in the given order, with a single write of the ledger. Books that are already queued,
+    /// downloading or being processed are skipped. `onComplete` is not called for cancelled downloads.
+    public func startDownloads(
+        items: [MangaItem],
+        jellyfinClient: JellyfinClient,
+        quality: DownloadQuality = .original,
+        onComplete: @escaping (_ bookId: String, _ result: Result<URL, Error>) -> Void = { _, _ in },
+    ) {
+        let scope = jellyfinClient.session.map(JellyfinLibraryScope.init(session:))
+        let now = Date()
+        var inFlight = bookIdsInFlight
+        var accepted: [PersistedDownloadAttempt] = []
+        var invalidIds: [String] = []
+        for item in items {
+            // Also records the name of the book's current file.
+            _ = progress(for: item)
+            // The file is named after the ID.
+            guard let jfItemId = item.jellyfinItemId, (item.id as NSString).lastPathComponent == item.id, item.id != ".." else {
+                invalidIds.append(item.id)
+                continue
+            }
+            guard inFlight.insert(item.id).inserted else { continue }
+            completionHandlers[item.id] = { onComplete(item.id, $0) }
+            accepted.append(PersistedDownloadAttempt(
+                bookId: item.id,
+                scope: scope,
+                quality: quality,
+                // A relaunch restores the order by date.
+                createdAt: now.addingTimeInterval(Double(accepted.count) * 0.000_01),
+                jellyfinItemId: jfItemId,
+                phase: .queued,
+            ))
+        }
+        if !accepted.isEmpty {
+            // A stale signal must not complete the events of a later background launch.
+            if backgroundCompletionHandlers.isEmpty { didFinishBackgroundEvents = false }
+            enqueue(accepted, with: jellyfinClient)
+            refreshActiveDownloadCount()
+            startQueuedDownloads()
+        }
+        for bookId in invalidIds {
+            onComplete(bookId, .failure(JellyfinError.invalidURL))
+            onDownloadFailed?(bookId, JellyfinError.invalidURL)
+        }
+    }
+
+    /// Makes the attempts the current ones of their books. Call `startQueuedDownloads()` afterwards.
+    func enqueue(_ attempts: [PersistedDownloadAttempt], with jellyfinClient: JellyfinClient) {
+        guard !attempts.isEmpty else { return }
+        let scope = jellyfinClient.session.map(JellyfinLibraryScope.init(session:))
+        attempts.forEach(beginAttempt)
+        // On disk before they wait: the app may be terminated long before their turn.
+        ledger.enqueue(attempts)
+        pendingQueue += attempts.map { attempt in
+            QueuedDownload(attempt: attempt) {
+                guard jellyfinClient.session.map(JellyfinLibraryScope.init(session:)) == scope else {
+                    throw JellyfinSnapshotError.sessionChanged
+                }
+                guard let itemId = attempt.jellyfinItemId else { throw JellyfinError.invalidURL }
+                return try jellyfinClient.downloadURLRequest(for: itemId)
+            }
+        }
+    }
+
+    private var bookIdsInFlight: Set<String> {
+        Set(activeTasks.keys).union(activeCompressionTasks.keys)
+            .union(pendingQueue.map(\.attempt.bookId))
+            .union(processingQueue.map(\.attempt.bookId))
+    }
+
     /// `true` from the request until the file is in place, also while the book waits in a queue.
     func isTransferInFlight(bookId: String) -> Bool {
         activeTasks[bookId] != nil || activeCompressionTasks[bookId] != nil
@@ -72,9 +142,36 @@ extension DownloadManager {
     /// when the whole ledger goes away.
     public func cancelAllDownloads(recordTombstones: Bool = true) {
         let bookIds = Set(attempts.keys).union(ledger.activeAttempts.map(\.bookId))
-        // Emptied first so that no cancellation starts the next download.
+        cancelDownloads(bookIds: bookIds, recordTombstones: recordTombstones)
+    }
+
+    /// Cancels the downloads of any number of books. The ledger is written once, and nothing waiting starts before all of
+    /// them have ended.
+    public func cancelDownloads(bookIds: Set<String>) {
+        cancelDownloads(bookIds: bookIds, recordTombstones: true)
+    }
+
+    func cancelDownloads(bookIds: Set<String>, recordTombstones: Bool) {
+        guard !bookIds.isEmpty else { return }
+        for attempt in ledger.cancel(bookIds: bookIds, recordTombstones: recordTombstones) {
+            // Processing cleans up after itself; a file of an earlier launch may not have been taken up yet.
+            guard case let .staged(fileName) = attempt.phase, activeCompressionTasks[attempt.bookId] == nil else { continue }
+            try? FileManager.default.removeItem(at: StagedDownload.directory.appendingPathComponent(fileName))
+        }
         removeFromQueues(bookIds: bookIds)
-        for bookId in bookIds { cancelDownload(bookId: bookId, recordTombstone: recordTombstones) }
+        for bookId in bookIds {
+            advanceGeneration(of: bookId)
+            attempts.removeValue(forKey: bookId)
+            if let task = activeTasks.removeValue(forKey: bookId) {
+                taskToAttempt.removeValue(forKey: task.taskIdentifier)
+                progressThrottle.clear(taskId: task.taskIdentifier)
+                task.cancel()
+            }
+            activeCompressionTasks.removeValue(forKey: bookId)?.cancel()
+            completionHandlers.removeValue(forKey: bookId)
+            restoreLocalState(bookId: bookId)
+        }
+        continueQueues()
     }
 
     /// Cancels the downloads of every other account and from now on accepts only those of `scope` (`nil` = none), also
@@ -82,9 +179,7 @@ extension DownloadManager {
     func cancelDownloads(notMatchingScope scope: JellyfinLibraryScope?) {
         acceptedScope = .some(scope)
         let known = Array(attempts.values) + ledger.activeAttempts
-        let rejected = Set(known.filter { !$0.belongs(to: scope) }.map(\.bookId))
-        removeFromQueues(bookIds: rejected)
-        for bookId in rejected { cancelDownload(bookId: bookId) }
+        cancelDownloads(bookIds: Set(known.filter { !$0.belongs(to: scope) }.map(\.bookId)))
     }
 
     /// Cancels all transfers and deletes every downloaded and imported file. Throws when something could not be deleted.

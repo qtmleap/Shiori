@@ -79,6 +79,70 @@ final class PersistenceMigrationTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: sandbox.legacyURL.path))
     }
 
+    func testOneDamagedLegacyRecordCostsOnlyItself() async throws {
+        let sandbox = try makeSandbox()
+        let books = [MangaItem(id: "first", title: "First"), MangaItem(id: "last", title: "Last")]
+        try write(LegacyLibraryFile(
+            books: books,
+            bookmarks: [ShioriBookmark(id: "mark", bookId: "first", bookTitle: "First", pageIndex: 1, totalPages: 9)],
+            history: [ReadingHistoryEntry(id: "entry", bookId: "last", bookTitle: "Last", pageIndex: 2, totalPages: 9)],
+            shelves: [CustomShelf(id: "mine", name: "Mine")],
+        ), to: sandbox)
+        try editLegacyFile(of: sandbox) { json in
+            for key in ["books", "bookmarks", "history", "shelves"] {
+                let records = try XCTUnwrap(json[key] as? [Any])
+                json[key] = [["id": 42]] + records + [NSNull(), "text"]
+            }
+        }
+
+        let first = try await launch(sandbox)
+        XCTAssertEqual(first.books.map(\.id), ["first", "last"])
+        XCTAssertEqual(first.bookmarks.map(\.id), ["mark"])
+        XCTAssertEqual(first.history.map(\.id), ["entry"])
+        XCTAssertEqual(first.shelves.map(\.id), ["mine"])
+        XCTAssertEqual(first.skippedLegacyRecordCount, 12)
+
+        let second = try await launch(sandbox)
+        XCTAssertEqual(Set(second.books.map(\.id)), ["first", "last"], "saved")
+        XCTAssertEqual(second.skippedLegacyRecordCount, 0, "not migrated again")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sandbox.legacyURL.path), "kept for a later repair")
+    }
+
+    func testLegacyLibraryWithoutAnyReadableBookIsNotMarkedAsMigrated() async throws {
+        let sandbox = try makeSandbox()
+        try write(LegacyLibraryFile(books: [MangaItem(id: "legacy-1", title: "Legacy")]), to: sandbox)
+        let intact = try Data(contentsOf: sandbox.legacyURL)
+        try editLegacyFile(of: sandbox) { $0["books"] = [["unknown": 1]] }
+        let first = try await launch(sandbox)
+        XCTAssertTrue(first.books.isEmpty)
+
+        try intact.write(to: sandbox.legacyURL)
+        let second = try await launch(sandbox)
+        XCTAssertEqual(second.books.map(\.id), ["legacy-1"])
+    }
+
+    func testUnreadableLegacySettingsDoNotBlockTheBooksOrReplaceCurrentSettings() async throws {
+        let sandbox = try makeSandbox()
+        let settings = SettingsStore(defaults: sandbox.defaults)
+        settings.settings.loupeMagnification = 3.5
+        settings.save()
+        try write(LegacyLibraryFile(books: [MangaItem(id: "legacy-1", title: "Legacy")]), to: sandbox)
+        try editLegacyFile(of: sandbox) { json in
+            json["settings"] = "damaged"
+            json["history"] = nil
+        }
+        let store = try await launch(sandbox)
+        XCTAssertEqual(store.books.map(\.id), ["legacy-1"])
+        XCTAssertEqual(store.settings.loupeMagnification, 3.5)
+    }
+
+    private func editLegacyFile(of sandbox: Sandbox, _ edit: (inout [String: Any]) throws -> Void) throws {
+        let data = try Data(contentsOf: sandbox.legacyURL)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        try edit(&json)
+        try JSONSerialization.data(withJSONObject: json).write(to: sandbox.legacyURL)
+    }
+
     /// Installs that migrated before the marker existed already have rows in the store.
     func testStoreWithBooksButNoMarkerNeverImportsLegacyLibrary() async throws {
         let sandbox = try makeSandbox()

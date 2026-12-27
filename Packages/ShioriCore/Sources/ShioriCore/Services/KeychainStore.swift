@@ -1,5 +1,19 @@
 import Foundation
 import JellyfinSDK
+import Security
+
+/// Outcome of reading one Keychain entry. Only `notFound` means that there is no value: after `error` (e.g.
+/// `errSecInteractionNotAllowed` before the first unlock) it may still be there.
+public enum KeychainReadResult: Equatable, Sendable {
+    case found(String)
+    case notFound
+    case error(OSStatus)
+
+    public var value: String? {
+        if case let .found(value) = self { return value }
+        return nil
+    }
+}
 
 /// The app's Keychain entries, kept by the SDK's `SecureKeychainSecretStore.shiori`: service
 /// `jp.qleap.shiori.keychain`, readable after the first unlock, this device only. Both are what earlier versions used,
@@ -17,8 +31,23 @@ public enum KeychainStore {
         }
     }
 
+    /// `nil` also when the entry could not be read; `read(forKey:)` tells the two apart.
     public static func load(forKey key: String) -> String? {
-        try? secrets.string(forKey: key)
+        read(forKey: key).value
+    }
+
+    public static func read(forKey key: String) -> KeychainReadResult {
+        readResult { try secrets.string(forKey: key) }
+    }
+
+    /// The Keychain errors of the SDK carry their `OSStatus` as the error code.
+    static func readResult(of read: () throws -> String?) -> KeychainReadResult {
+        do {
+            return try read().map(KeychainReadResult.found) ?? .notFound
+        } catch {
+            let status = OSStatus(truncatingIfNeeded: (error as NSError).code)
+            return status == errSecItemNotFound ? .notFound : .error(status)
+        }
     }
 
     @discardableResult

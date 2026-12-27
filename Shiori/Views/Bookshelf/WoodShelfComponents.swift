@@ -108,6 +108,8 @@ struct BookCoverView: View {
     var downloadProgress: BookDownloadProgress?
     var aspectRatio: CGFloat = 0.70
     var showCloudBadge: Bool = true
+    /// Set for covers up to about 60 pt wide.
+    var usesCompactBadge: Bool = false
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -124,8 +126,9 @@ struct BookCoverView: View {
                     progress: downloadProgress,
                     showCloudBadge: showCloudBadge && book.source == .jellyfin,
                     isSupported: book.isSupportedFormat,
+                    isCompact: usesCompactBadge,
                 )
-                .padding(5)
+                .padding(usesCompactBadge ? 3 : 5)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
         }
@@ -155,7 +158,7 @@ private struct BookCoverArtworkView: View {
                         .frame(width: geo.size.width, height: geo.size.height)
                         .clipped()
                 } else {
-                    placeholderCover
+                    placeholderCover(width: geo.size.width)
                 }
 
                 // Subtle paper spine crease on the right (RTL Japanese book binding)
@@ -198,8 +201,12 @@ private struct BookCoverArtworkView: View {
         }
     }
 
-    private var placeholderCover: some View {
+    /// Narrower covers are list thumbnails with the title next to them.
+    private static let minimumBadgeWidth: CGFloat = 64
+
+    private func placeholderCover(width: CGFloat) -> some View {
         let palette = ShioriPalette(appearance: screenAppearance ?? settingsStore?.shelfAppearance ?? .system)
+        let caption = PlaceholderCoverCaption(bookTitle: cover.title)
         return ZStack {
             LinearGradient(
                 colors: [palette.placeholderTop, palette.placeholderBottom],
@@ -210,12 +217,22 @@ private struct BookCoverArtworkView: View {
                 Image(systemName: "book.closed.fill")
                     .font(.title2)
                     .foregroundStyle(palette.primaryText.opacity(0.45))
-                Text(MangaItem.stripPublisherSuffixes(from: cover.title))
+                Text(caption.title)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(palette.primaryText)
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
+                    .minimumScaleFactor(0.85)
                     .padding(.horizontal, 6)
+                if let volume = caption.volume, width >= Self.minimumBadgeWidth {
+                    Text("\(volume)巻")
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(palette.primaryText)
+                        .lineLimit(1)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(palette.primaryText.opacity(0.12), in: Capsule())
+                }
             }
         }
     }

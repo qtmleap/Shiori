@@ -97,9 +97,12 @@ extension JellyfinClient {
             case .decodingError: JellyfinError.decodingFailed
             case .quickConnectDisabled: JellyfinError.quickConnectDisabled
             case .cancelled: CancellationError()
-            case .networkUnavailable: URLError(.notConnectedToInternet)
+            // The system has no code of its own for a refused local network; it reports the device as offline.
+            case .networkUnavailable, .localNetworkDenied: URLError(.notConnectedToInternet)
             case .timeout: URLError(.timedOut)
             case .sslError: URLError(.secureConnectionFailed)
+            case .untrustedCertificate: URLError(.serverCertificateUntrusted)
+            case .insecureConnectionBlocked: URLError(.appTransportSecurityRequiresSecureConnection)
             default: URLError(.cannotConnectToHost)
         }
     }

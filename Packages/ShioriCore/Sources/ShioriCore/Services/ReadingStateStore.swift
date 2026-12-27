@@ -155,6 +155,15 @@ public final class ReadingStateStore {
         history = updated
     }
 
+    /// Removes the visible history and every other entry of `bookIds`. Returns the books that had one.
+    func clearHistory(ofBooks bookIds: Set<String>) -> Set<String> {
+        let targets = bookIds.union(history.map(\.bookId))
+        let cleared = Set(allPersistedHistory.map(\.bookId)).intersection(targets)
+        allPersistedHistory.removeAll { cleared.contains($0.bookId) }
+        if !history.isEmpty { history = [] }
+        return cleared
+    }
+
     // MARK: Bookmarks
 
     /// Bookmarks of one book sorted by position (O(1) dictionary lookup).

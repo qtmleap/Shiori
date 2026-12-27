@@ -47,10 +47,19 @@ public protocol JellyfinCredentialStoring: Sendable {
     /// Returns `false` when the value was not stored; an older value may then still be present.
     func save(_ value: String, forKey key: String) -> Bool
     func load(forKey key: String) -> String?
+    /// Like `load(forKey:)`, but tells a missing value from one that could not be read.
+    func read(forKey key: String) -> KeychainReadResult
     @discardableResult
     func delete(forKey key: String) -> Bool
     /// Deletes the value and confirms that it is gone. Throws whenever that is not certain.
     func erase(forKey key: String) throws
+}
+
+extension JellyfinCredentialStoring {
+    /// For stores that cannot tell the difference.
+    public func read(forKey key: String) -> KeychainReadResult {
+        load(forKey: key).map(KeychainReadResult.found) ?? .notFound
+    }
 }
 
 public struct KeychainCredentialStore: JellyfinCredentialStoring {
@@ -58,6 +67,7 @@ public struct KeychainCredentialStore: JellyfinCredentialStoring {
 
     public func save(_ value: String, forKey key: String) -> Bool { KeychainStore.save(value, forKey: key) }
     public func load(forKey key: String) -> String? { KeychainStore.load(forKey: key) }
+    public func read(forKey key: String) -> KeychainReadResult { KeychainStore.read(forKey: key) }
     public func delete(forKey key: String) -> Bool { KeychainStore.delete(forKey: key) }
     public func erase(forKey key: String) throws { try KeychainStore.erase(forKey: key) }
 }
@@ -79,6 +89,9 @@ public final class JellyfinClient {
     /// `true` once the server refused the current login (HTTP 401), until a request succeeds or the user signs in
     /// again or out.
     public private(set) var isAuthenticationExpired: Bool = false
+    /// Set while a saved login exists whose token the Keychain could not read (e.g. before the first unlock). Nobody is
+    /// signed in then, but nobody signed out either; see `retryRestoringSession()`.
+    public private(set) var credentialReadError: OSStatus?
     /// Incremented whenever the session or token changes, so requests built for an earlier login are recognizable
     /// even after switching back to the same account.
     @ObservationIgnored public private(set) var sessionEpoch: Int64 = 0
@@ -144,16 +157,63 @@ public final class JellyfinClient {
         if restorePersistedSession { restoreSession() }
     }
 
+    private var storedSession: JellyfinServerSession? {
+        defaults.data(forKey: Self.sessionStorageKey)
+            .flatMap { try? JSONDecoder().decode(JellyfinServerSession.self, from: $0) }
+    }
+
     private func restoreSession() {
-        guard let data = defaults.data(forKey: Self.sessionStorageKey),
-              let savedSession = try? JSONDecoder().decode(JellyfinServerSession.self, from: data),
-              let token = credentialStore.load(forKey: Self.tokenKeychainKey),
-              !token.isEmpty
-        else {
+        guard let storedSession else {
+            credentialReadError = nil
             return
         }
-        session = savedSession
-        accessToken = token
+        restore(storedSession, reading: credentialStore.read(forKey: Self.tokenKeychainKey))
+    }
+
+    private func restore(_ savedSession: JellyfinServerSession, reading token: KeychainReadResult) {
+        switch token {
+            case let .found(token) where !token.isEmpty:
+                credentialReadError = nil
+                session = savedSession
+                accessToken = token
+            case .found, .notFound:
+                credentialReadError = nil
+            case let .error(status):
+                credentialReadError = status
+        }
+    }
+
+    /// Restores the saved login that could not be read before (`credentialReadError`). Call once the device may have been
+    /// unlocked. Returns whether somebody is signed in afterwards.
+    @discardableResult
+    public func retryRestoringSession() -> Bool {
+        guard credentialReadError != nil, session == nil else { return isConnected }
+        restoreSession()
+        return announceRestoredSession()
+    }
+
+    /// `retryRestoringSession()` with the Keychain read off the main thread. The result is dropped when somebody signed in
+    /// or out, or the stored login was erased, in the meantime.
+    @discardableResult
+    func retryRestoringSessionOffMain() async -> Bool {
+        guard credentialReadError != nil, session == nil else { return isConnected }
+        let epoch = sessionEpoch
+        let (store, key) = (credentialStore, Self.tokenKeychainKey)
+        let token = await Task.detached(priority: .userInitiated) { store.read(forKey: key) }.value
+        guard epoch == sessionEpoch, credentialReadError != nil, session == nil else { return isConnected }
+        guard let storedSession else {
+            credentialReadError = nil
+            return false
+        }
+        restore(storedSession, reading: token)
+        return announceRestoredSession()
+    }
+
+    private func announceRestoredSession() -> Bool {
+        guard isConnected else { return false }
+        sessionEpoch += 1
+        notifySessionChangeObservers()
+        return true
     }
 
     /// Stores the login and makes it the active one.
@@ -168,6 +228,7 @@ public final class JellyfinClient {
         session = newSession
         accessToken = token
         isAuthenticationExpired = false
+        credentialReadError = nil
         notifySessionChangeObservers()
     }
 
@@ -198,12 +259,17 @@ public final class JellyfinClient {
         throw JellyfinStorageError.credentialsNotSaved
     }
 
+    /// Signs out at once, also offline. The server is told in the background, so that the token stops working there too.
     public func signOut() {
+        if let session, let accessToken, !isAuthenticationExpired {
+            revokeInBackground(accessToken, serverURL: session.serverURL)
+        }
         sessionCache.removeAll()
         authHeaderCache.removeAll()
         session = nil
         accessToken = nil
         isAuthenticationExpired = false
+        credentialReadError = nil
         sessionEpoch += 1
         if persistsSession {
             defaults.removeObject(forKey: Self.sessionStorageKey)
@@ -221,6 +287,7 @@ public final class JellyfinClient {
     /// Removes the stored login without touching the active session, and confirms that nothing is left of it.
     func eraseStoredCredentials() throws {
         guard persistsSession else { return }
+        credentialReadError = nil
         defaults.removeObject(forKey: Self.sessionStorageKey)
         do {
             try credentialStore.erase(forKey: Self.tokenKeychainKey)
@@ -290,6 +357,14 @@ public final class JellyfinClient {
             header += ", Token=\"\(token)\""
         }
         return header
+    }
+
+    /// The token of a header made by `authorizationHeader(deviceId:deviceName:token:)`.
+    nonisolated static func accessToken(inAuthorizationHeader header: String?) -> String? {
+        guard let header, header.hasSuffix("\""),
+              let start = header.range(of: ", Token=\"", options: .backwards)?.upperBound else { return nil }
+        let token = header[start...].dropLast()
+        return token.isEmpty ? nil : String(token)
     }
 
     func authHeader(token: String?) -> String {
