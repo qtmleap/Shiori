@@ -1,4 +1,5 @@
 import Alamofire
+import enum JellyfinSDK.JellyfinAPIError
 @testable import ShioriCore
 import XCTest
 
@@ -239,6 +240,37 @@ final class JellyfinTransportTests: TransportProbeTestCase {
             } catch {
                 XCTAssertEqual((error as? URLError)?.code, code, "\(error)")
             }
+        }
+    }
+}
+
+/// What the sign-in screen and `JellyfinClient` report when the device refuses to talk to a server.
+@MainActor
+final class JellyfinRefusedConnectionTests: TransportProbeTestCase {
+    func testTheSignInScreenLearnsWhyAConnectionWasRefused() async {
+        let probe = makeProbe()
+        let provider = makeClient().loginProvider
+        let expectations: [(URLError.Code, JellyfinAPIError)] = [
+            (.appTransportSecurityRequiresSecureConnection, .insecureConnectionBlocked),
+            (.serverCertificateUntrusted, .untrustedCertificate),
+            (.secureConnectionFailed, .sslError),
+        ]
+        for (code, expected) in expectations {
+            probe.answer(.failure(code))
+            await assertThrows(expected) { try await provider.discoverServer(rawInput: probe.url) }
+        }
+    }
+
+    func testRefusedConnectionsKeepTheirCauseAsURLErrors() {
+        let expectations: [(JellyfinAPIError, URLError.Code)] = [
+            (.insecureConnectionBlocked, .appTransportSecurityRequiresSecureConnection),
+            (.untrustedCertificate, .serverCertificateUntrusted),
+            (.sslError, .secureConnectionFailed),
+            (.localNetworkDenied, .notConnectedToInternet),
+            (.transportError(code: "x"), .cannotConnectToHost),
+        ]
+        for (error, code) in expectations {
+            XCTAssertEqual((JellyfinClient.shioriError(for: error) as? URLError)?.code, code, "\(error)")
         }
     }
 }

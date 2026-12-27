@@ -34,7 +34,7 @@ struct ServerConnectionView: View {
     }
 
     var body: some View {
-        JellyfinLoginView(configuration: configuration, provider: loginProvider) {
+        JellyfinLoginView(configuration: configuration, provider: jellyfinClient.loginProvider) {
             Image("ShioriLogo")
                 .resizable()
                 .scaledToFit()
@@ -49,19 +49,13 @@ struct ServerConnectionView: View {
         .appToastOverlay(visibleToasts, bottomPadding: mode == .onboarding ? 136 : 16)
     }
 
-    private var loginProvider: any JellyfinAuthProvider {
-        let toasts = visibleToasts
-        return ConnectionSecurityReportingProvider(base: jellyfinClient.loginProvider) {
-            toasts.show(ConnectionSecurityFeedback.message, isError: true)
-        }
-    }
-
     private var configuration: JellyfinLoginConfiguration {
         let signIn = signIn
         return JellyfinLoginConfiguration(
             appName: "Shiori",
             accentColor: .accentColor,
             onAccentColor: .white,
+            theme: JellyfinLoginTheme(appearance: settingsStore.shelfAppearance),
             dismissButton: dismissButton,
             mode: ServerSignIn.loginMode(
                 session: jellyfinClient.session,

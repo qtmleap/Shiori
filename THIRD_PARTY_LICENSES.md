@@ -11,7 +11,7 @@ All third-party Swift packages resolved for Shiori are **MIT-licensed**. The rem
 | **Alamofire** | https://github.com/Alamofire/Alamofire | MIT | HTTP transport of the Jellyfin REST & Quick Connect APIs (typed `RequestType` endpoints) and of the sign-in requests |
 | **Nuke** | https://github.com/kean/Nuke | MIT | Book cover downloading, decoding, memory cache, and disk `DataCache` |
 | **LicenseList** | https://github.com/cybozu/LicenseList | MIT | In-app license list |
-| **JellyfinSDK** (`JellyfinSDK`, `JellyfinSDKUI`) | https://github.com/qtmleap/JellyfinSDK | First-party (`qtmleap`) | Jellyfin sign-in requests, server address rules, Keychain store & sign-in screens |
+| **JellyfinSDK** (`JellyfinSDK`, `JellyfinSDKUI`) | https://github.com/qtmleap/JellyfinSDK | MIT, first-party (`qtmleap`) | Jellyfin sign-in requests, server address rules, Keychain store & sign-in screens |
 | **QuantumLeap** (`QuantumLeap`, `QuantumLeapUI`, `QuantumLeapUpdates`, `QuantumLeapKeychain`) | https://github.com/qtmleap/QuantumLeap (private) | MIT, first-party (`qtmleap`) | Shared settings UI, tip jar, app update prompt, and the Keychain wrapper used by JellyfinSDK |
 
 ## Transitive dependencies
@@ -29,5 +29,5 @@ All third-party Swift packages resolved for Shiori are **MIT-licensed**. The rem
 
 ## Branding Assets
 
-- **Jellyfin Official SVG Logo** (`icon-transparent.svg`) from [jellyfin/jellyfin-ux](https://github.com/jellyfin/jellyfin-ux), licensed under [CC-BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+- **Jellyfin Official SVG Logo** (`icon-transparent.svg`) from [jellyfin/jellyfin-ux](https://github.com/jellyfin/jellyfin-ux), licensed under [CC-BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Also bundled by `JellyfinSDKUI` for its sign-in screens. The app shows the credit (`JellyfinAttribution.iconCredit`) below its license list.
 

@@ -1,3 +1,4 @@
+import JellyfinSDKUI
 import LicenseList
 import QuantumLeap
 import QuantumLeapUI
@@ -141,11 +142,24 @@ extension SettingsView {
                 LicenseListView()
                     .licenseViewStyle(.withRepositoryAnchorLink)
                     .navigationTitle("ライセンス")
+                    .safeAreaInset(edge: .bottom, spacing: 0) { jellyfinIconCredit }
             } label: {
                 Text("ライセンス")
             }
         }
         .shioriCardRow(appearance)
+    }
+
+    /// The license of the Jellyfin icon asks for this; the list only covers the packages.
+    private var jellyfinIconCredit: some View {
+        Text(verbatim: JellyfinAttribution.iconCredit)
+            .font(.footnote)
+            .foregroundStyle(palette.secondaryText)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(.bar)
     }
 
     func runBatchOptimization(quality: DownloadQuality) {

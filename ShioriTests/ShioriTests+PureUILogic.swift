@@ -1,3 +1,4 @@
+import JellyfinSDKUI
 @testable import Shiori
 import ShioriCore
 import SwiftUI
@@ -35,6 +36,33 @@ final class PureUILogicTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(
             wcagContrast(UIColor(maple.tabSelectionTint), UIColor(maple.tabBarBackground)), 4.5,
         )
+    }
+
+    func testSignInScreensWearTheActiveShelf() {
+        for appearance in ShelfAppearance.allCases {
+            let palette = ShioriPalette(appearance: appearance)
+            let theme = JellyfinLoginTheme(appearance: appearance)
+            XCTAssertEqual(theme.screenBackground, .clear, "The shelf gradient shows through")
+            XCTAssertEqual(theme.sheetBackground, palette.backgroundTop)
+            XCTAssertEqual(theme.surface, palette.surface)
+            XCTAssertEqual(theme.fieldBorder, palette.fieldBorder)
+            XCTAssertEqual(theme.primaryText, palette.primaryText)
+            XCTAssertEqual(theme.secondaryText, palette.secondaryText)
+        }
+        XCTAssertNil(ShioriPalette(appearance: .system).fieldBorder)
+    }
+
+    func testSignInTextAndFieldOutlinesAreVisibleOnWoodShelves() throws {
+        for appearance in [ShelfAppearance.maple, .walnut] {
+            let palette = ShioriPalette(appearance: appearance)
+            let border = try UIColor(XCTUnwrap(palette.fieldBorder))
+            for background in [palette.backgroundTop, palette.backgroundBottom, palette.surface].map({ UIColor($0) }) {
+                XCTAssertGreaterThanOrEqual(wcagContrast(border, background), 3, "\(appearance)")
+                for ink in [palette.primaryText, palette.secondaryText] {
+                    XCTAssertGreaterThanOrEqual(wcagContrast(UIColor(ink), background), 4.5, "\(appearance)")
+                }
+            }
+        }
     }
 
     private func rgba(_ color: UIColor) -> [CGFloat] {

@@ -255,25 +255,21 @@ extension ShioriTests {
         XCTAssertEqual(superseded.events.last, "finish")
     }
 
-    func testABlockedInsecureConnectionIsReportedOnceAndStillFails() async throws {
-        var reports = 0
-        let provider = ConnectionSecurityReportingProvider(
-            base: FailingAuthProvider(error: URLError(.appTransportSecurityRequiresSecureConnection)),
-            reportBlocked: { reports += 1 },
-        )
-        do {
-            _ = try await provider.discoverServer(rawInput: "http://100.64.0.1:8096")
-            XCTFail("The error must reach the sign-in screen")
-        } catch {
-            XCTAssertEqual((error as? URLError)?.code, .appTransportSecurityRequiresSecureConnection)
+    /// Shiori adds no message of its own, so the screen has to name each of these causes.
+    func testTheScreenItselfTellsBlockedConnectionsApart() async throws {
+        let errors: [JellyfinAPIError] = [
+            .transportError(code: "x"), .insecureConnectionBlocked, .untrustedCertificate, .localNetworkDenied,
+        ]
+        var messages: Set<String> = []
+        for error in errors {
+            let harness = SignInHarness()
+            let model = try harness.makeModel(provider: FailingAuthProvider(error: error))
+            model.username = "reader"
+            await model.signIn()?.value
+            try messages.insert(XCTUnwrap(model.errorMessage, "\(error)"))
+            XCTAssertNil(harness.client.session)
         }
-        XCTAssertEqual(reports, 1)
-
-        let other = ConnectionSecurityReportingProvider(
-            base: FailingAuthProvider(), reportBlocked: { reports += 1 },
-        )
-        _ = try? await other.discoverServer(rawInput: "x")
-        XCTAssertEqual(reports, 1)
+        XCTAssertEqual(messages.count, errors.count, "\(messages)")
     }
 
     func testSignInFlowStartsAtTheCurrentServerAndReauthenticatesAnExpiredLogin() {

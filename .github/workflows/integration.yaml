@@ -5,8 +5,8 @@
 # Secrets (optional, repo/org level — integration has no `environment:`):
 #   QTMLEAP_APP_CLIENT_ID / QTMLEAP_APP_PRIVATE_KEY  GitHub App (contents:read on qtmleap/QuantumLeap)
 #   QUANTUMLEAP_READ_TOKEN                           fallback fine-grained PAT (contents:read)
-# Runner:  `macos-15` (GitHub-hosted). To use the qtmleap self-hosted Mac, switch `runs-on` to
-#          `[self-hosted, macos-latest]` — the fork-PR guard below MUST stay in place in that case.
+# Runner:  `macos-15` (GitHub-hosted). To use the qtmleap self-hosted Mac, add this repo to the runner group
+#          first and switch `runs-on` to `[self-hosted, macos, arm64, xcode-27]` (keeping the fork-PR guard).
 # CI gates (all 5 are mandatory in every integration.yaml): 1) linter  2) formatter check  3) max file length
 # (400 lines)  4) tests  5) commitlint. See README.md in this directory.
 name: Integration
@@ -180,12 +180,14 @@ jobs:
   unit-tests:
     name: Unit Tests
     runs-on: macos-15
-    # runs-on: [self-hosted, macos-latest]   # qtmleap self-hosted Mac (keep the fork-PR guard below!)
     timeout-minutes: 45
     # Fork-PR guard: fork PRs get no secrets and must never execute on self-hosted runners.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     env:
       HAS_QL_APP: ${{ secrets.QTMLEAP_APP_CLIENT_ID != '' && secrets.QTMLEAP_APP_PRIVATE_KEY != '' }}
+      # Shared by both test steps, so packages are checked out once. Modules are still compiled once per step,
+      # because Xcode does not reuse build products between the package's workspace and the app project.
+      DERIVED_DATA: ${{ github.workspace }}/.build/DerivedData
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -273,16 +275,8 @@ jobs:
             echo "GIT_TERMINAL_PROMPT=0"
           } >> "$GITHUB_ENV"
 
-      - name: Cache SwiftPM
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/Library/Caches/org.swift.swiftpm
-            Packages/*/.build
-            .build/DerivedData/SourcePackages
-          key: spm-unit-${{ runner.os }}-${{ hashFiles('Packages/ShioriCore/Package.resolved', 'Packages/ShioriCore/Package.swift', 'Shiori.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: |
-            spm-unit-${{ runner.os }}-
+      # No `actions/cache` here: SwiftPM checkouts include the private QuantumLeap, and the caches of a public
+      # repository can be read by pull requests from forks.
 
       # Both test steps share one simulator and run one after the other, so this job never boots two.
       # `SIM_TO_SHUTDOWN` is exported only when the job is the one booting it; the last step shuts it down.
@@ -295,7 +289,8 @@ jobs:
           for runtime, devices in sorted(data.items(), reverse=True):
               if 'iOS' not in runtime:
                   continue
-              for d in devices:
+              # Shut-down devices first: a booted one may be in use by someone else.
+              for d in sorted(devices, key=lambda d: d.get('state') == 'Booted'):
                   if 'iPhone' in d['name'] and d.get('isAvailable'):
                       print(f\"{d['udid']}\t{d.get('state', '')}\t{d['name']}\")
                       sys.exit(0)
@@ -339,7 +334,7 @@ jobs:
           xcodebuild test \
             -scheme "ShioriCore" \
             -destination "id=$SIM_ID" \
-            -derivedDataPath "$PWD/.build/DerivedData" \
+            -derivedDataPath "$DERIVED_DATA" \
             -resultBundlePath "$RESULT" \
             -onlyUsePackageVersionsFromResolvedFile \
             -parallel-testing-enabled NO \
@@ -364,7 +359,7 @@ jobs:
             -project Shiori.xcodeproj \
             -scheme "Shiori" \
             -destination "id=$SIM_ID" \
-            -derivedDataPath "$PWD/.build/DerivedData" \
+            -derivedDataPath "$DERIVED_DATA" \
             -resultBundlePath "$RESULT" \
             -only-testing:ShioriTests \
             -skip-testing:ShioriTests/AppLockUITests \

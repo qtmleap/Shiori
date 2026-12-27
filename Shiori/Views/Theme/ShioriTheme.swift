@@ -50,6 +50,16 @@ struct ShioriPalette {
         isCustomWarmTheme ? surface : nil
     }
 
+    /// Outline of input fields, at least 3:1 on the background and `surface` (WCAG 1.4.11); `nil` keeps the system's
+    /// look, which has none.
+    var fieldBorder: Color? {
+        switch appearance {
+            case .walnut: Color(red: 0.53, green: 0.46, blue: 0.38)
+            case .maple: Color(red: 0.55, green: 0.45, blue: 0.34)
+            case .system: nil
+        }
+    }
+
     var tabBarBackground: Color {
         switch appearance {
             case .walnut: Color(red: 0.11, green: 0.08, blue: 0.05)

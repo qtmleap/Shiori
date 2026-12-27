@@ -49,13 +49,6 @@ extension ShioriTests {
 
     func testConnectionsBlockedByAppTransportSecurityAreExplained() {
         let blocked = URLError(.appTransportSecurityRequiresSecureConnection)
-        XCTAssertTrue(ConnectionSecurityFeedback.isBlocked(blocked))
-        XCTAssertTrue(ConnectionSecurityFeedback.isBlocked(
-            NSError(domain: "wrapper", code: 1, userInfo: [NSUnderlyingErrorKey: blocked]),
-        ))
-        XCTAssertFalse(ConnectionSecurityFeedback.isBlocked(URLError(.cannotConnectToHost)))
-        XCTAssertFalse(ConnectionSecurityFeedback.isBlocked(CancellationError()))
-
         for reason in [
             blocked.localizedDescription,
             "The resource could not be loaded because the App Transport Security policy requires the use of a secure connection.",
@@ -64,7 +57,9 @@ extension ShioriTests {
         ] {
             XCTAssertEqual(SyncFeedback.errorMessage(for: .failed(reason)), ConnectionSecurityFeedback.message, reason)
         }
-        XCTAssertNotEqual(SyncFeedback.errorMessage(for: .failed("offline")), ConnectionSecurityFeedback.message)
+        for reason in ["offline", URLError(.cannotConnectToHost).localizedDescription] {
+            XCTAssertNotEqual(SyncFeedback.errorMessage(for: .failed(reason)), ConnectionSecurityFeedback.message, reason)
+        }
     }
 
     func testPlainHTTPServersAreAllowedEverywhere() throws {
