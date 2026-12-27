@@ -20,7 +20,7 @@ let package = Package(
         .package(url: "https://github.com/kean/Nuke.git", from: "13.0.0"),
         .package(url: "https://github.com/Alamofire/Alamofire.git", from: "5.10.0"),
         // Sign-in and Keychain access shared by the qtmleap Jellyfin apps.
-        .package(url: "https://github.com/qtmleap/JellyfinSDK.git", from: "0.4.0"),
+        .package(url: "https://github.com/qtmleap/JellyfinSDK.git", from: "0.4.1"),
     ],
     targets: [
         .target(

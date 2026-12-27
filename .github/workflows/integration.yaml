@@ -5,8 +5,8 @@
 # Secrets (optional, repo/org level — integration has no `environment:`):
 #   QTMLEAP_APP_CLIENT_ID / QTMLEAP_APP_PRIVATE_KEY  GitHub App (contents:read on qtmleap/QuantumLeap)
 #   QUANTUMLEAP_READ_TOKEN                           fallback fine-grained PAT (contents:read)
-# Runner:  `macos-15` (GitHub-hosted). To use the qtmleap self-hosted Mac, add this repo to the runner group
-#          first and switch `runs-on` to `[self-hosted, macos, arm64, xcode-27]` (keeping the fork-PR guard).
+# Runner:  `Unit Tests` runs on the qtmleap self-hosted Mac (`[self-hosted, macos, arm64, xcode-27]`), so it
+#          MUST keep its fork-PR guard. The Linux jobs run on GitHub-hosted `ubuntu-latest`.
 # CI gates (all 5 are mandatory in every integration.yaml): 1) linter  2) formatter check  3) max file length
 # (400 lines)  4) tests  5) commitlint. See README.md in this directory.
 name: Integration
@@ -111,13 +111,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # `xcode-27` is the self-hosted Mac's custom runner label, which actionlint cannot know about.
       - name: Lint workflows (actionlint)
         run: |
           docker run --rm \
             --volume "$PWD:/work:ro" \
             --workdir /work \
             rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
-            -verbose
+            -verbose -ignore 'label "xcode-27" is unknown'
 
       - name: Validate Fastlane Ruby syntax
         run: |
@@ -179,7 +180,7 @@ jobs:
 
   unit-tests:
     name: Unit Tests
-    runs-on: macos-15
+    runs-on: [self-hosted, macos, arm64, xcode-27]
     timeout-minutes: 45
     # Fork-PR guard: fork PRs get no secrets and must never execute on self-hosted runners.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -215,31 +216,9 @@ jobs:
           command -v swiftlint >/dev/null 2>&1 || brew install swiftlint
           swiftlint lint --strict --reporter github-actions-logging
 
-      - name: Select latest Xcode
+      # The runner label pins Xcode 27; never `xcode-select` a shared machine.
+      - name: Show toolchain
         run: |
-          set -euo pipefail
-          shopt -s nullglob nocasematch
-          CANDIDATES=()
-          for app in /Applications/Xcode_27*.app; do
-            [[ "$app" == *beta* ]] && continue
-            CANDIDATES+=("$app")
-          done
-          if [ "${#CANDIDATES[@]}" -eq 0 ]; then
-            for app in /Applications/Xcode_*.app; do
-              [[ "$app" == *beta* ]] && continue
-              CANDIDATES+=("$app")
-            done
-          fi
-          if [ "${#CANDIDATES[@]}" -eq 0 ] && [ -d /Applications/Xcode.app ]; then
-            CANDIDATES=(/Applications/Xcode.app)
-          fi
-          if [ "${#CANDIDATES[@]}" -eq 0 ]; then
-            echo "::error::No Xcode installation found under /Applications."
-            exit 1
-          fi
-          XCODE_APP=$(printf '%s\n' "${CANDIDATES[@]}" | sort -V | tail -n 1)
-          echo "Selected Xcode: $XCODE_APP"
-          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
           swift --version
 
