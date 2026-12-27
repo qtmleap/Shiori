@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 200 200">
+  <rect width="200" height="200" fill="#121b49"/>
+  <!-- shelf -->
+  <rect x="20.5" y="140" width="161" height="8.5" fill="#f8f3e1"/>
+  <!-- book 1 -->
+  <rect x="27.5" y="54.3" width="17.9" height="83.5" fill="#da3325"/>
+  <rect x="27.5" y="64.5" width="17.9" height="3.8" fill="#f8f3e1"/>
+  <rect x="27.5" y="121.2" width="17.9" height="4" fill="#f8f3e1"/>
+  <!-- book 2 -->
+  <rect x="49.1" y="47.8" width="18.7" height="89.9" fill="#f8f3e1"/>
+  <rect x="49.1" y="115.4" width="18.7" height="3.5" fill="#da3325"/>
+  <rect x="49.1" y="125" width="18.7" height="9.1" fill="#da3325"/>
+  <!-- book 3 -->
+  <rect x="73.9" y="44" width="15.6" height="93.6" fill="#f8f3e1"/>
+  <rect x="73.9" y="44" width="15.6" height="32.4" fill="#da3325"/>
+  <rect x="73.9" y="81.5" width="15.6" height="1.5" fill="#da3325"/>
+  <!-- book 4, leaning -->
+  <g transform="translate(115.35 99.3) rotate(22.8)">
+    <rect x="-8.9" y="-37.6" width="17.8" height="75.2" fill="#f8f3e1"/>
+    <rect x="-8.9" y="-21.9" width="17.8" height="49" fill="#da3325"/>
+  </g>
+  <!-- book 5 -->
+  <rect x="141.4" y="44.3" width="15.7" height="93.3" fill="#f8f3e1"/>
+  <rect x="141.4" y="110.4" width="15.7" height="7" fill="#da3325"/>
+  <!-- book 6 -->
+  <rect x="161" y="52.3" width="16.7" height="85.2" fill="#da3325"/>
+  <rect x="161" y="64.7" width="16.7" height="3.5" fill="#f8f3e1"/>
+  <rect x="161" y="76.2" width="16.7" height="3.6" fill="#f8f3e1"/>
+</svg>

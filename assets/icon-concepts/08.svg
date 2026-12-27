@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 200 200">
+  <rect width="200" height="200" fill="#121b49"/>
+  <!-- ribbon -->
+  <polygon points="99.7,121.7 114.1,129.8 115.1,169.7 105.9,159.8 98.7,166.6" fill="#d62e22"/>
+  <g fill="#f8f3e0">
+    <!-- head and neck -->
+    <polygon points="68.4,39.8 95,87.2 72.4,130.3 71.4,132.2 66.3,51.1 37.3,57.6"/>
+    <!-- raised wing -->
+    <polygon points="131,23.5 132.8,84.9 115.4,92.8 103.9,81.4 117.1,54.3"/>
+    <!-- body -->
+    <polygon points="101,82.5 111.6,93.8 97.7,100.1 96.8,119.9 72.1,135.4 95.8,90.3"/>
+    <!-- lower body fold -->
+    <polygon points="100,104.9 116.6,129.6 99.4,120.1"/>
+    <!-- spread wing -->
+    <polygon points="180.9,66.4 119.8,131.4 100.2,101.6"/>
+  </g>
+</svg>
