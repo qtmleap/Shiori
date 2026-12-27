@@ -10,8 +10,12 @@ extension ReaderSlotViewController {
         singleTap.numberOfTapsRequired = 1
         singleTap.delegate = self
         view.addGestureRecognizer(singleTap)
-        // Text pages have no zoom or long-press loupe, so their taps need not wait for a possible double tap.
-        guard !isTextSlot else { return }
+        // Text pages have no zoom or long-press loupe, so their taps need not wait for a possible double tap. A long
+        // press looks a word up; it fails as soon as the finger lifts and never delays a tap.
+        guard !isTextSlot else {
+            if let textPageView { singleTap.require(toFail: textPageView.lookUp.longPress) }
+            return
+        }
 
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
         doubleTap.numberOfTapsRequired = 2
@@ -33,6 +37,7 @@ extension ReaderSlotViewController {
     }
 
     @objc func handleSingleTap(_ gesture: UITapGestureRecognizer) {
+        guard textPageView?.lookUp.consumesTap != true else { return }
         guard configuration.tapZonesEnabled else {
             onTapAction?(.toggleHUD)
             return

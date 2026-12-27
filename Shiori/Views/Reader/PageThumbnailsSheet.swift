@@ -63,6 +63,7 @@ struct PageThumbnailsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完了") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
             }
         }

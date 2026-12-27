@@ -31,6 +31,8 @@ struct PageCurlContainer: UIViewControllerRepresentable {
     let interactionMode: ReaderInteractionMode
     /// Typography for text-only chapters (vertical / font / size), applied live to text slots.
     var textStyle: TextReadingStyle = .init()
+    /// Line spacing and margins of text-only chapters.
+    var textLayoutOptions: TextLayoutOptions = .init()
     /// In-chapter reading positions, shared across slot rebuilds and container re-creation.
     var textProgressStore: TextProgressStore?
     /// Expected page area, used to paginate text until the container has been laid out in its window.
@@ -133,7 +135,7 @@ struct PageCurlContainer: UIViewControllerRepresentable {
         }
         coord.lastConfiguration = configuration
 
-        // 3. Navigation. Page turns move the coordinator first, so an index that differs here is an external jump.
+        // 3. Navigation.
         // Nothing to move while the first page still waits for the viewport.
         guard !coord.awaitsViewport else { return }
         let target = min(max(currentSlotIndex, 0), max(0, slots.count - 1))
@@ -143,9 +145,7 @@ struct PageCurlContainer: UIViewControllerRepresentable {
             coord.refreshDisplayedEndState()
         } else {
             coord.reflowTextIfNeeded()
-            if coord.displayedSlotIndex != target, slots.indices.contains(target) {
-                coord.jump(toSlot: target)
-            }
+            coord.slotIndexDelivered(target)
         }
     }
 

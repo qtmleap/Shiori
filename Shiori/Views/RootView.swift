@@ -81,6 +81,7 @@ struct RootView: View {
                         }
                         .tag(3)
                 }
+                .background { tabShortcuts }
                 .tint(.accentColor)
                 .environment(\.readerTransition, ReaderTransitionContext(namespace: readerZoomNamespace, box: transitionBox))
                 .environment(\.bookOpener, opener)
@@ -193,6 +194,19 @@ struct RootView: View {
         }
     }
 
+    /// Cmd+1 … Cmd+4 on a hardware keyboard. Invisible buttons, so the shortcuts are also listed while Cmd is held.
+    private var tabShortcuts: some View {
+        ForEach(RootTabShortcut.allCases, id: \.self) { shortcut in
+            Button(shortcut.title) { selectedTab = shortcut.rawValue }
+                .keyboardShortcut(shortcut.key, modifiers: .command)
+        }
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        // The lock screen is in a window of its own, but the keyboard would still reach this one.
+        .disabled(lockManager.isLocked)
+    }
+
     /// Keeps the library fresh while connected and foregrounded (see `LibraryAutoSyncCoordinator`).
     /// Cancelled by `.task(id:)` on background, sign-out, or account/server change.
     private func runLibraryAutoSync() async {
@@ -265,5 +279,23 @@ struct RootView: View {
                 window.tintColor = accent
             }
         }
+    }
+}
+
+/// Tabs that can be selected from a keyboard; the raw value is the tab's tag.
+enum RootTabShortcut: Int, CaseIterable {
+    case bookshelf, discover, bookmarks, settings
+
+    var title: LocalizedStringKey {
+        switch self {
+            case .bookshelf: "本棚"
+            case .discover: "見つける"
+            case .bookmarks: "しおり・履歴"
+            case .settings: "設定"
+        }
+    }
+
+    var key: KeyEquivalent {
+        KeyEquivalent(Character(String(rawValue + 1)))
     }
 }

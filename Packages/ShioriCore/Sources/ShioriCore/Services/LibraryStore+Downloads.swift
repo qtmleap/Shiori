@@ -46,11 +46,16 @@ extension LibraryStore {
 
     /// Queues a download; the outcome is reported through `onDownloadEvent`.
     public func downloadBook(_ item: MangaItem) {
-        downloadManager.startDownload(
-            item: item,
+        downloadBooks([item])
+    }
+
+    /// Queues several downloads at once, in the given order. Prefer this to a loop over `downloadBook(_:)`, which writes the
+    /// download ledger for every book.
+    public func downloadBooks(_ items: [MangaItem]) {
+        downloadManager.startDownloads(
+            items: items,
             jellyfinClient: jellyfinClient,
             quality: settingsStore.settings.downloadQuality,
-            onComplete: { _ in },
         )
     }
 
@@ -237,9 +242,7 @@ extension LibraryStore {
     public func removeBooks(_ items: [MangaItem]) {
         guard !items.isEmpty else { return }
         let ids = Set(items.map(\.id))
-        for item in items {
-            downloadManager.deleteDownloadedFile(for: item)
-        }
+        downloadManager.deleteDownloadedFiles(for: items)
         catalog.remove(ids: ids)
         for id in ids {
             hiddenRemoteBooks[id] = nil

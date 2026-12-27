@@ -72,8 +72,7 @@ struct SeriesVolumeTile: View {
                 return trimmed
             }
         }
-        if let vol = book.volumeNumber {
-            let formatted = vol.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(vol))" : "\(vol)"
+        if let formatted = VolumeNumberText.string(book.volumeNumber) {
             return String(localized: "\(formatted)巻")
         }
         if totalVolumes > 1 && full == seriesName {

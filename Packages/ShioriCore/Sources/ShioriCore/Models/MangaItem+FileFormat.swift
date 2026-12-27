@@ -3,8 +3,11 @@ import Foundation
 extension MangaItem {
     /// Book formats a Jellyfin library commonly holds that the reader cannot open.
     private static let unsupportedExtensions: Set<String> = [
-        "pdf", "cbr", "rar", "cb7", "7z", "cbt", "tar", "mobi", "azw", "azw3", "kfx", "fb2", "djvu", "txt", "doc", "docx", "rtf",
+        "cbr", "rar", "cb7", "7z", "cbt", "tar", "mobi", "azw", "azw3", "kfx", "fb2", "djvu", "txt", "doc", "docx", "rtf",
     ]
+
+    /// `true` for PDFs that say so. Others are only recognized by their content (`PDFDocumentReader.isPDF(at:)`).
+    var isPDF: Bool { normalizedFileExtension == "pdf" }
 
     /// Lowercased extension without its leading dot; `nil` when neither the book nor its local file has one.
     ///

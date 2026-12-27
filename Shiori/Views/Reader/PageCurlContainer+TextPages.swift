@@ -119,7 +119,9 @@ extension PageCurlContainer.Coordinator {
     @discardableResult
     func updateTextLayoutKey() -> Bool {
         let style = parent.textStyle
-        let metrics = TextPageMetrics.make(viewportSize: viewportSize, safeAreaInsets: viewportInsets, style: style)
+        let metrics = TextPageMetrics.make(
+            viewportSize: viewportSize, safeAreaInsets: viewportInsets, style: style, options: parent.textLayoutOptions,
+        )
         let key = TextLayoutKey(style: style, metrics: metrics)
         guard key != textLayoutKey else { return false }
         textLayoutKey = key
@@ -170,7 +172,7 @@ extension PageCurlContainer.Coordinator {
             jump(toSlot: index, progress: progress)
         }
         if parent.currentSlotIndex != index {
-            parent.currentSlotIndex = index
+            writeSlotIndex(index)
         } else if isSameSlot, progress != nil, !awaitsViewport {
             parent.onTextPageTurned?()
         }

@@ -89,15 +89,17 @@ public enum SampleEPUBGenerator {
             let imgFile = String(format: "images/page_%03d.jpg", pageIndex + 1)
             let xhtmlFile = String(format: "text/page_%03d.xhtml", pageIndex + 1)
 
-            let imageData: Data = if isCover {
-                renderCoverPage(spec: spec)
-            } else if isWideSpread {
-                renderWideSpreadPage(spec: spec, pageNumber: pageIndex + 1)
-            } else {
-                renderMangaInteriorPage(spec: spec, pageNumber: pageIndex + 1)
+            // Releases each page's bitmap and JPEG before the next one is drawn.
+            try autoreleasepool {
+                let imageData: Data = if isCover {
+                    renderCoverPage(spec: spec)
+                } else if isWideSpread {
+                    renderWideSpreadPage(spec: spec, pageNumber: pageIndex + 1)
+                } else {
+                    renderMangaInteriorPage(spec: spec, pageNumber: pageIndex + 1)
+                }
+                try addEntry(path: "OEBPS/\(imgFile)", data: imageData, compress: false)
             }
-
-            try addEntry(path: "OEBPS/\(imgFile)", data: imageData, compress: false)
 
             let xhtml = """
             <?xml version="1.0" encoding="UTF-8"?>

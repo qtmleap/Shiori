@@ -19,8 +19,8 @@ struct DownloadCancellationFallback {
 
     var bookIds: Set<String> { Set(defaults.stringArray(forKey: key) ?? []) }
 
-    func insert(_ bookId: String) {
-        defaults.set(Array(bookIds.union([bookId])), forKey: key)
+    func insert(_ cancelled: Set<String>) {
+        defaults.set(Array(bookIds.union(cancelled)), forKey: key)
     }
 
     func clear() {

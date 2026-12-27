@@ -2,6 +2,82 @@ import CoreText
 import ShioriCore
 import UIKit
 
+/// Line pitch of text chapters. Persisted on its own, next to the synced `TextReadingStyle`.
+enum TextLineSpacingPreset: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case compact, standard, relaxed
+
+    static let storageKey = "reader.text.lineSpacing"
+
+    var id: String { rawValue }
+
+    /// Line (or column) pitch in em. Ruby needs half an em between two lines, so no preset goes below 1.5.
+    var lineHeightMultiple: CGFloat {
+        switch self {
+            case .compact: 1.6
+            case .standard: 1.85
+            case .relaxed: 2.2
+        }
+    }
+
+    var label: String {
+        switch self {
+            case .compact: String(localized: "詰める")
+            case .standard: String(localized: "標準")
+            case .relaxed: String(localized: "ゆったり")
+        }
+    }
+}
+
+/// Space around the text of a chapter.
+enum TextMarginPreset: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case narrow, standard, wide
+
+    static let storageKey = "reader.text.margin"
+
+    var id: String { rawValue }
+
+    /// Points between the text and the safe area. The bottom never shrinks: the page number is shown there.
+    var pageInsets: UIEdgeInsets {
+        switch self {
+            case .narrow: UIEdgeInsets(top: 12, left: 2, bottom: 24, right: 2)
+            case .standard: UIEdgeInsets(top: 20, left: 12, bottom: 24, right: 12)
+            case .wide: UIEdgeInsets(top: 36, left: 36, bottom: 40, right: 36)
+        }
+    }
+
+    /// Multiplies the longest horizontal line, which is what sets the margins of a wide screen.
+    var measureScale: CGFloat {
+        switch self {
+            case .narrow: 1.2
+            case .standard: 1
+            case .wide: 0.8
+        }
+    }
+
+    /// Multiplies the padding of scrolling chapters.
+    var paddingScale: CGFloat {
+        switch self {
+            case .narrow: 0.6
+            case .standard: 1
+            case .wide: 1.7
+        }
+    }
+
+    var label: String {
+        switch self {
+            case .narrow: String(localized: "狭い")
+            case .standard: String(localized: "標準")
+            case .wide: String(localized: "広い")
+        }
+    }
+}
+
+/// The spacing choices every text surface is laid out with.
+struct TextLayoutOptions: Hashable, Sendable {
+    var lineSpacing: TextLineSpacingPreset = .standard
+    var margin: TextMarginPreset = .standard
+}
+
 /// Builds the CoreText attributed string of a paginated text chapter.
 ///
 /// No colour is baked in: glyphs take the context fill colour at draw time, so theme and warmth changes repaint
@@ -12,7 +88,8 @@ import UIKit
 /// Everything here is free of actor isolation: the paginator builds page windows off the main thread, and the main
 /// actor rebuilds only the window of the page it draws.
 enum TextPageTypography {
-    static let lineHeightMultiple: CGFloat = 1.85
+    /// Pitch of the standard preset.
+    static let lineHeightMultiple = TextLineSpacingPreset.standard.lineHeightMultiple
     static let titleScale: CGFloat = 1.3
     static let rubySizeFactor: CGFloat = 0.5
 
@@ -33,23 +110,25 @@ enum TextPageTypography {
         body: String,
         style: TextReadingStyle,
         rubyAnnotations: [EPUBRubyAnnotation] = [],
+        lineSpacing: TextLineSpacingPreset = .standard,
     ) -> NSAttributedString {
         let content = TextChapterContent(title: title, body: body, rubyAnnotations: rubyAnnotations)
         // Never throws without `checkCancellation`.
-        return (try? attributedString(for: content, style: style, checkCancellation: false))
+        return (try? attributedString(for: content, style: style, lineSpacing: lineSpacing, checkCancellation: false))
             ?? NSAttributedString(string: content.text)
     }
 
     static func attributedString(
         for content: TextChapterContent,
         style: TextReadingStyle,
+        lineSpacing: TextLineSpacingPreset = .standard,
         checkCancellation: Bool,
     ) throws -> NSMutableAttributedString {
         let size = CGFloat(TextReadingStyle.clampedSize(style.size))
         let font = TextChapterFonts.uiFont(for: style.font, size: size)
         let result = NSMutableAttributedString(string: content.text, attributes: [
             .font: font,
-            .paragraphStyle: paragraphStyle(font: font, spacing: 0),
+            .paragraphStyle: paragraphStyle(font: font, spacing: 0, lineSpacing: lineSpacing),
             languageKey: "ja",
             contextColorKey: true,
         ])
@@ -58,7 +137,7 @@ enum TextPageTypography {
             let headingFont = titleFont(for: style.font, size: size * titleScale)
             result.addAttributes([
                 .font: headingFont,
-                .paragraphStyle: paragraphStyle(font: headingFont, spacing: size),
+                .paragraphStyle: paragraphStyle(font: headingFont, spacing: size, lineSpacing: lineSpacing),
             ], range: NSRange(location: 0, length: headingLength))
         }
         result.beginEditing()
@@ -74,7 +153,8 @@ enum TextPageTypography {
     /// The attributed substring of `range`, built from the surrounding characters only. Its attributes equal those
     /// of the same range in the attributed string of the whole chapter.
     static func attributedString(
-        for content: TextChapterContent, range: NSRange, style: TextReadingStyle, checkCancellation: Bool,
+        for content: TextChapterContent, range: NSRange, style: TextReadingStyle,
+        lineSpacing: TextLineSpacingPreset = .standard, checkCancellation: Bool,
     ) throws -> NSAttributedString {
         let string = content.text as NSString
         let lower = max(range.location - windowPadding, 0)
@@ -91,7 +171,9 @@ enum TextPageTypography {
             headingLengthUTF16: max(content.headingLengthUTF16 - window.location, 0),
             rubyAnnotations: ruby,
         )
-        let built = try attributedString(for: part, style: style, checkCancellation: checkCancellation)
+        let built = try attributedString(
+            for: part, style: style, lineSpacing: lineSpacing, checkCancellation: checkCancellation,
+        )
         return built.attributedSubstring(from: NSRange(location: range.location - window.location, length: range.length))
     }
 
@@ -123,11 +205,13 @@ enum TextPageTypography {
         return sorted[low ..< end]
     }
 
-    /// Line (or column) pitch is `lineHeightMultiple` em. CoreText adds the font's leading (0.5 em for Hiragino) on
+    /// Line (or column) pitch follows the preset. CoreText adds the font's leading (0.5 em for Hiragino) on
     /// top of the line height, so it is taken out here.
-    private static func paragraphStyle(font: UIFont, spacing: CGFloat) -> NSParagraphStyle {
+    private static func paragraphStyle(
+        font: UIFont, spacing: CGFloat, lineSpacing: TextLineSpacingPreset,
+    ) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
-        let height = font.pointSize * lineHeightMultiple - max(font.leading, 0)
+        let height = font.pointSize * lineSpacing.lineHeightMultiple - max(font.leading, 0)
         style.minimumLineHeight = height
         style.maximumLineHeight = height
         style.paragraphSpacing = spacing

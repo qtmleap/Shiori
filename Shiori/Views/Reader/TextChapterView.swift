@@ -16,10 +16,14 @@ final class TextChapterView: UIView, WKNavigationDelegate, UIGestureRecognizerDe
         var style: TextReadingStyle
         var palette: TextChapterPalette
         var rubyAnnotations: [EPUBRubyAnnotation] = []
+        var layoutOptions: TextLayoutOptions = .init()
     }
 
     /// Distance past the chapter edge that turns into a chapter change when the drag ends.
     static let overscrollThreshold: CGFloat = 64
+    private static let firstLayoutTimeout: Duration = .seconds(2)
+    /// Slightly shorter than WebKit's own long press, so a touch that selects never counts as a tap.
+    private static let selectionPressDuration: TimeInterval = 0.4
 
     /// Single tap at a point in this view.
     var onTap: ((CGPoint) -> Void)?
@@ -41,9 +45,15 @@ final class TextChapterView: UIView, WKNavigationDelegate, UIGestureRecognizerDe
     private(set) var progress: Double = 0
     /// Progress to re-apply while WebKit settles the layout (load, resize, style change). Cleared by user drags.
     private var pendingProgress: Double?
+    /// The chapter is loaded, laid out and visible.
     private var isLoaded = false
+    /// WebKit reports the end of loading before its first layout reaches the scroll view.
+    private var awaitsFirstLayout = false
     private var lastBoundsSize: CGSize = .zero
     private var observations: [NSKeyValueObservation] = []
+    private var tapRecognizer: UITapGestureRecognizer?
+    /// Whether text was selected when the latest touch began.
+    private var selectionQuery: Task<Bool, Never>?
 
     override init(frame: CGRect) {
         webView = WKWebView(frame: .zero, configuration: Self.makeConfiguration())
@@ -52,6 +62,14 @@ final class TextChapterView: UIView, WKNavigationDelegate, UIGestureRecognizerDe
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tap.delegate = self
         addGestureRecognizer(tap)
+        // WebKit selects a word on a long press. A shorter touch fails this at once, so taps are never delayed.
+        let hold = UILongPressGestureRecognizer(target: nil, action: nil)
+        hold.minimumPressDuration = Self.selectionPressDuration
+        hold.cancelsTouchesInView = false
+        hold.delegate = self
+        addGestureRecognizer(hold)
+        tap.require(toFail: hold)
+        tapRecognizer = tap
     }
 
     @available(*, unavailable)
@@ -116,6 +134,7 @@ final class TextChapterView: UIView, WKNavigationDelegate, UIGestureRecognizerDe
         configureScrollAxis(vertical: content.style.vertical)
         pendingProgress = progress
         isLoaded = false
+        awaitsFirstLayout = false
         isAtEnd = nil
         webView.alpha = 0
         let html = TextChapterRenderer.html(
@@ -124,6 +143,7 @@ final class TextChapterView: UIView, WKNavigationDelegate, UIGestureRecognizerDe
             rubyAnnotations: content.rubyAnnotations,
             style: content.style,
             palette: content.palette,
+            options: content.layoutOptions,
         )
         webView.loadHTMLString(html, baseURL: nil)
     }
@@ -173,6 +193,7 @@ final class TextChapterView: UIView, WKNavigationDelegate, UIGestureRecognizerDe
             applyPendingProgress()
         }
         updateEndState()
+        revealIfLaidOut()
     }
 
     private func contentOffsetChanged() {
@@ -186,6 +207,7 @@ final class TextChapterView: UIView, WKNavigationDelegate, UIGestureRecognizerDe
 
     /// Reflow (fonts settling, safe-area / HUD changes) keeps the proportional position unless the user is scrolling.
     private func contentSizeChanged() {
+        revealIfLaidOut()
         let scroll = webView.scrollView
         if isLoaded, pendingProgress == nil, !scroll.isTracking, !scroll.isDecelerating {
             pendingProgress = progress
@@ -248,7 +270,24 @@ final class TextChapterView: UIView, WKNavigationDelegate, UIGestureRecognizerDe
 
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
         guard gesture.state == .ended else { return }
-        onTap?(gesture.location(in: self))
+        let location = gesture.location(in: self)
+        let query = selectionQuery
+        Task { [weak self] in
+            if await query?.value == true { return }
+            self?.onTap?(location)
+        }
+    }
+
+    /// A tap that starts while text is selected only ends the selection (WebKit does that itself).
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if gestureRecognizer === tapRecognizer {
+            // Asked as the finger lands: by the time the tap is recognized WebKit has dropped the selection.
+            selectionQuery = Task { [webView] in
+                let hasSelection = try? await webView.evaluateJavaScript("!getSelection().isCollapsed")
+                return hasSelection as? Bool ?? false
+            }
+        }
+        return true
     }
 
     /// WebKit installs its own tap recognizers; never let them swallow ours.
@@ -278,10 +317,31 @@ final class TextChapterView: UIView, WKNavigationDelegate, UIGestureRecognizerDe
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
+        awaitsFirstLayout = true
+        revealIfLaidOut()
+        guard awaitsFirstLayout else { return }
+        // Never keeps a chapter hidden because of an unexpected size.
+        let content = content
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.firstLayoutTimeout)
+            guard let self, awaitsFirstLayout, content == self.content else { return }
+            reveal()
+        }
+    }
+
+    /// Until the first layout arrives the scroll view has the size of an empty page, 980 points wide. Showing that would
+    /// flash a blank page and restore the reading position in the wrong place.
+    private func revealIfLaidOut() {
+        guard awaitsFirstLayout, geometry.isLaidOut else { return }
+        reveal()
+    }
+
+    private func reveal() {
+        awaitsFirstLayout = false
         isLoaded = true
         applyPendingProgress()
         updateEndState()
-        UIView.animate(withDuration: 0.12) { webView.alpha = 1 }
+        UIView.animate(withDuration: 0.12) { self.webView.alpha = 1 }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

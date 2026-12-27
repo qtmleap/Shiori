@@ -144,6 +144,8 @@ final class DownloadTransferLedger {
     private var contents: Contents
     /// Why the file is older than what is in memory; `nil` once it is up to date.
     private(set) var writeError: (any Error)?
+    /// How often the file was written, or should have been. For tests.
+    private(set) var writeCount = 0
 
     init(fileURL: URL?, now: Date = Date()) {
         self.fileURL = fileURL
@@ -187,18 +189,23 @@ final class DownloadTransferLedger {
 
     /// Records an attempt that waits for a free slot. Replaces an older attempt for the same book.
     func enqueue(_ attempt: PersistedDownloadAttempt) {
-        record(attempt, phase: .queued)
+        enqueue([attempt])
+    }
+
+    /// Records any number of waiting attempts with a single write.
+    func enqueue(_ attempts: [PersistedDownloadAttempt]) {
+        record(attempts, phase: .queued)
     }
 
     /// Must be called before the transfer starts. Replaces an older attempt for the same book.
     func begin(_ attempt: PersistedDownloadAttempt) {
-        record(attempt, phase: .transferring)
+        record([attempt], phase: .transferring)
     }
 
     /// The transfer of a current attempt is complete; `fileName` in `StagedDownload.directory` is still to be processed.
     func stage(bookId: String, token: UUID, fileName: String) {
         guard let attempt = currentAttempt(bookId: bookId, token: token) else { return }
-        record(attempt, phase: .staged(fileName: fileName))
+        record([attempt], phase: .staged(fileName: fileName))
     }
 
     /// Whether the file in `StagedDownload.directory` is still to be processed.
@@ -206,10 +213,12 @@ final class DownloadTransferLedger {
         contents.activeAttempts.values.contains { $0.phase == .staged(fileName: fileName) }
     }
 
-    private func record(_ attempt: PersistedDownloadAttempt, phase: PersistedDownloadAttempt.Phase) {
-        var attempt = attempt
-        attempt.phase = phase
-        contents.activeAttempts[attempt.bookId] = attempt
+    private func record(_ attempts: [PersistedDownloadAttempt], phase: PersistedDownloadAttempt.Phase) {
+        guard !attempts.isEmpty else { return }
+        for var attempt in attempts {
+            attempt.phase = phase
+            contents.activeAttempts[attempt.bookId] = attempt
+        }
         save()
     }
 
@@ -232,13 +241,21 @@ final class DownloadTransferLedger {
     /// Ends the book's attempt for good and returns it.
     @discardableResult
     func cancel(bookId: String, recordTombstone: Bool = true, now: Date = Date()) -> PersistedDownloadAttempt? {
-        let attempt = contents.activeAttempts.removeValue(forKey: bookId)
+        cancel(bookIds: [bookId], recordTombstones: recordTombstone, now: now).first
+    }
+
+    /// Ends the attempts of any number of books with a single write and returns them.
+    @discardableResult
+    func cancel(bookIds: Set<String>, recordTombstones: Bool = true, now: Date = Date()) -> [PersistedDownloadAttempt] {
+        let attempts = bookIds.compactMap { contents.activeAttempts.removeValue(forKey: $0) }
         // While the file is behind, it may still hold an attempt that is already over here.
-        guard attempt != nil || writeError != nil else { return nil }
-        if recordTombstone, let attempt { contents.cancelledTokens[attempt.token.uuidString] = now }
+        guard !attempts.isEmpty || (writeError != nil && !bookIds.isEmpty) else { return [] }
+        if recordTombstones {
+            for attempt in attempts { contents.cancelledTokens[attempt.token.uuidString] = now }
+        }
         save()
-        if writeError != nil { fallback?.insert(bookId) }
-        return attempt
+        if writeError != nil { fallback?.insert(bookIds) }
+        return attempts
     }
 
     func eraseAll() throws {
@@ -257,6 +274,7 @@ final class DownloadTransferLedger {
 
     private func save() {
         guard let fileURL else { return }
+        writeCount += 1
         do {
             try FileManager.default.createDirectory(
                 at: fileURL.deletingLastPathComponent(),

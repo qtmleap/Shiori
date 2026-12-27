@@ -81,6 +81,7 @@ extension PageCurlContainer.Coordinator {
             style: parent.textStyle,
             metrics: TextPageMetrics.make(
                 viewportSize: viewportSize, safeAreaInsets: viewportInsets, style: parent.textStyle,
+                options: parent.textLayoutOptions,
             ),
         )
     }

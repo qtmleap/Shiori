@@ -57,6 +57,7 @@ struct SettingsView: View {
                 readerSection
                 privacySection
                 storageSection
+                supporterSection
                 signOutSection
                 licenseRow
             }

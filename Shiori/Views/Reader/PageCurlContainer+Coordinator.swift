@@ -58,6 +58,9 @@ extension PageCurlContainer {
         private let ownProgressStore = TextProgressStore()
         var progressStore: TextProgressStore { parent.textProgressStore ?? ownProgressStore }
 
+        /// A slot written to SwiftUI has not come back in an update yet.
+        private var awaitsSlotEcho = false
+
         // Page-turn animation
 
         /// Replaceable in tests; the system setting is read-only.
@@ -83,6 +86,35 @@ extension PageCurlContainer {
             pan.delegate = self
             pvc.view.addGestureRecognizer(pan)
             dismissPanGesture = pan
+        }
+
+        // MARK: Slot index
+
+        /// Tells SwiftUI which slot the reader turned to.
+        func writeSlotIndex(_ index: Int) {
+            awaitsSlotEcho = true
+            parent.currentSlotIndex = index
+        }
+
+        /// SwiftUI delivered `index`. Page turns move the cursor first, so a different index is a jump from outside.
+        /// Not while a written index is still on its way: an update prepared before the write carries the previous slot,
+        /// and following it would turn back during the page turn, which makes `UIPageViewController` throw.
+        func slotIndexDelivered(_ index: Int) {
+            guard index != displayedSlotIndex else {
+                awaitsSlotEcho = false
+                return
+            }
+            guard parent.slots.indices.contains(index) else { return }
+            guard awaitsSlotEcho else { return jump(toSlot: index) }
+            // Outside the update the binding holds the latest value, which tells a late update from a jump.
+            DispatchQueue.main.async { [weak self] in self?.followLatestSlotIndex() }
+        }
+
+        private func followLatestSlotIndex() {
+            let index = parent.currentSlotIndex
+            guard !awaitsViewport, index != displayedSlotIndex, parent.slots.indices.contains(index) else { return }
+            awaitsSlotEcho = false
+            jump(toSlot: index)
         }
 
         // MARK: Swipe-down to dismiss

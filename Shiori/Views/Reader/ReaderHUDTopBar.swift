@@ -67,6 +67,8 @@ struct ReaderTopBar<PopoverContent: View>: View {
     let onToggleSpreadShift: () -> Void
     let onToggleLoupe: () -> Void
     let onBookmark: () -> Void
+    /// Searches the text of the book; `nil` for books made of images only.
+    let onSearch: (() -> Void)?
     @ViewBuilder let popoverContent: () -> PopoverContent
 
     private var distinctChapterSubtitle: String? {
@@ -121,9 +123,14 @@ struct ReaderTopBar<PopoverContent: View>: View {
                         popoverContent()
                     }
 
+                    if let onSearch {
+                        glassCapsuleIcon(systemName: "magnifyingglass", label: "本文を検索", action: onSearch)
+                    }
+
                     if showLoupeButton {
                         glassCapsuleIcon(
-                            systemName: "magnifyingglass",
+                            // Next to the search button the plain glass would be ambiguous.
+                            systemName: onSearch == nil ? "magnifyingglass" : "plus.magnifyingglass",
                             isActive: loupeModeActive,
                             label: "ルーペ",
                             action: onToggleLoupe,
@@ -208,6 +215,8 @@ struct ReaderTopBar<PopoverContent: View>: View {
                 .help("見開きズレ補正")
             }
 
+            searchButton
+
             HUDIconButton(systemName: "textformat.size", label: "リーダー設定") {
                 showingSettings = true
             }
@@ -262,6 +271,8 @@ struct ReaderTopBar<PopoverContent: View>: View {
                 .help("見開きズレ補正")
             }
 
+            searchButton
+
             if showLoupeButton {
                 HUDIconButton(
                     systemName: "plus.magnifyingglass",
@@ -292,6 +303,13 @@ struct ReaderTopBar<PopoverContent: View>: View {
         .padding(.vertical, 4)
         .background {
             barBackground
+        }
+    }
+
+    @ViewBuilder
+    private var searchButton: some View {
+        if let onSearch {
+            HUDIconButton(systemName: "magnifyingglass", label: "本文を検索", action: onSearch)
         }
     }
 

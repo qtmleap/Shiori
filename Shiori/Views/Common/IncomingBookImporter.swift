@@ -9,7 +9,7 @@ enum IncomingFileRoute: Equatable {
     /// Not a file.
     case ignore
 
-    static let supportedExtensions: Set<String> = ["epub", "cbz", "zip"]
+    static let supportedExtensions: Set<String> = ["epub", "cbz", "zip", "pdf"]
 
     init(url: URL) {
         guard url.isFileURL else {

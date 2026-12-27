@@ -31,6 +31,9 @@ struct ShioriApp: App {
         if !isTestHost { ShioriAppDelegate.downloadManager = dm }
         let ls = LibraryStore(jellyfinClient: jf, downloadManager: dm, inMemoryStore: isTestHost)
         let lm = isTestHost ? Self.inertLockManager() : AppLockManager()
+        if !isTestHost {
+            Task { await AppStoreTipService.finishTransactionUpdates() }
+        }
         ShioriTabBarAppearance.apply(ls.settingsStore.shelfAppearance)
         _jellyfinClient = State(initialValue: jf)
         _downloadManager = State(initialValue: dm)

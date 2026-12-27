@@ -23,6 +23,7 @@ struct BookmarksHistoryView: View {
     @State private var segment: Segment = .bookmarks
     @State private var colorFilter: BookmarkRibbonColor?
     @State private var pendingRemoval: ShioriBookmark?
+    @State private var confirmingClearHistory = false
 
     private var appearance: ShelfAppearance {
         settingsStore.shelfAppearance
@@ -67,6 +68,25 @@ struct BookmarksHistoryView: View {
                 }
             }
             .navigationTitle("しおり・履歴")
+            .toolbar {
+                if segment == .history, !readingStore.history.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("履歴をクリア", role: .destructive) {
+                            confirmingClearHistory = true
+                        }
+                        .tint(.red)
+                        .accessibilityIdentifier("history.clear")
+                    }
+                }
+            }
+            .confirmationDialog("履歴をクリアしますか？", isPresented: $confirmingClearHistory, titleVisibility: .visible) {
+                Button("履歴をクリア", role: .destructive) {
+                    libraryStore.clearReadingHistory()
+                }
+                Button("キャンセル", role: .cancel) {}
+            } message: {
+                Text("しおりと読書の進捗は残ります。この操作は取り消せません。")
+            }
             .shioriScreenStyle(appearance)
         }
     }
@@ -125,7 +145,10 @@ struct BookmarksHistoryView: View {
             }
 
             if filteredBookmarks.isEmpty {
-                ContentUnavailableView("しおりなし", systemImage: "bookmark")
+                ContentUnavailableView(
+                    "しおりなし", systemImage: "bookmark",
+                    description: Text("読書中に挟んだしおりがここに並びます。"),
+                )
             } else {
                 List {
                     ForEach(filteredBookmarks) { mark in
@@ -222,7 +245,10 @@ struct BookmarksHistoryView: View {
     @ViewBuilder
     private var historyContent: some View {
         if readingStore.history.isEmpty {
-            ContentUnavailableView("履歴なし", systemImage: "clock.arrow.circlepath")
+            ContentUnavailableView(
+                "履歴なし", systemImage: "clock.arrow.circlepath",
+                description: Text("読んだ本がここに並びます。"),
+            )
         } else {
             List {
                 ForEach(groupedHistory, id: \.0) { sectionTitle, entries in

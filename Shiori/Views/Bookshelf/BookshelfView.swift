@@ -125,7 +125,7 @@ struct BookshelfView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        if isSearchRevealed || !searchText.isEmpty {
+                        if !catalog.isEmpty, isSearchRevealed || !searchText.isEmpty {
                             ShioriPullToSearchBar(
                                 prompt: "検索",
                                 palette: palette,
@@ -145,10 +145,12 @@ struct BookshelfView: View {
                         }
 
                         // 1. Single-row Custom Shelves bar (status filters live in the top-right filter menu)
-                        customShelvesBar
+                        if !catalog.isEmpty {
+                            customShelvesBar
+                        }
 
                         // Active status filter indicator badge (only shown when non-all filter is active)
-                        if selectedFilter != .all {
+                        if selectedFilter != .all, !catalog.isEmpty {
                             HStack(spacing: 8) {
                                 Button {
                                     selectedFilter = .all
@@ -215,6 +217,13 @@ struct BookshelfView: View {
                 try? await Task.sleep(for: .milliseconds(150))
                 guard !Task.isCancelled else { return }
                 debouncedSearchText = text
+            }
+            // Search and filters have no controls on an empty library, so they must not outlast it.
+            .onChange(of: catalog.isEmpty) { _, _ in
+                isSearchRevealed = false
+                searchText = ""
+                selectedFilter = .all
+                selectedShelfId = nil
             }
             .navigationTitle("本棚")
             .toolbar { bookshelfToolbar }

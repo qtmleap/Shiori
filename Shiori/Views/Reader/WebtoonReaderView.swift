@@ -15,6 +15,7 @@ struct WebtoonReaderView: View {
     let colorAdjustment: ColorAdjustment
     let darkBackground: Bool
     var textStyle: TextReadingStyle = .init()
+    var textLayoutOptions: TextLayoutOptions = .init()
     var textProgressStore: TextProgressStore?
     let onToggleHUD: () -> Void
     var onUserScroll: (() -> Void)?
@@ -41,6 +42,7 @@ struct WebtoonReaderView: View {
                         textPages: textPages,
                         currentPage: $currentPage,
                         style: textStyle,
+                        layoutOptions: textLayoutOptions,
                         progressStore: textProgressStore,
                         onUserScroll: onUserScroll,
                         cell: cell,
@@ -72,6 +74,7 @@ struct WebtoonReaderView: View {
             colorAdjustment: colorAdjustment,
             darkBackground: darkBackground,
             textStyle: textStyle,
+            textLayoutOptions: textLayoutOptions,
             textProgressStore: textProgressStore,
             onToggleHUD: onToggleHUD,
             onTextProgressChanged: onTextProgressChanged,
@@ -141,6 +144,7 @@ private struct WebtoonPageCell: View {
     let colorAdjustment: ColorAdjustment
     let darkBackground: Bool
     let textStyle: TextReadingStyle
+    let textLayoutOptions: TextLayoutOptions
     let textProgressStore: TextProgressStore?
     let onToggleHUD: () -> Void
     let onTextProgressChanged: (() -> Void)?
@@ -210,6 +214,7 @@ private struct WebtoonPageCell: View {
                 onTap: onToggleHUD,
                 onProgressChanged: onTextProgressChanged,
                 rubyAnnotations: rubyAnnotations,
+                layoutOptions: textLayoutOptions,
                 jumpRequest: jumpRequest,
             )
             .containerRelativeFrame(.vertical)
@@ -222,6 +227,7 @@ private struct WebtoonPageCell: View {
                 isScrollable: false,
                 onCenterTap: onToggleHUD,
                 rubyAnnotations: rubyAnnotations,
+                layoutOptions: textLayoutOptions,
             )
             .frame(minHeight: 420)
         }

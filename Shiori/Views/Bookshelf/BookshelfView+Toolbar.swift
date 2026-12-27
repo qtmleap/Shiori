@@ -2,8 +2,16 @@ import ShioriCore
 import SwiftUI
 
 extension BookshelfView {
+    /// Nothing to search, filter or add to yet: the empty state has all the actions of an empty library.
     @ToolbarContentBuilder
     var bookshelfToolbar: some ToolbarContent {
+        if !catalog.isEmpty {
+            libraryToolbar
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var libraryToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button {
                 withAnimation(.snappy(duration: 0.22)) {

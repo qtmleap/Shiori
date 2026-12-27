@@ -111,7 +111,7 @@ extension PageCurlContainer.Coordinator {
             recordProgress(at: target, progress: progress)
         }
         if parent.currentSlotIndex != target.slotIndex {
-            parent.currentSlotIndex = target.slotIndex
+            writeSlotIndex(target.slotIndex)
             parent.onSlotChanged?(target.slotIndex)
         } else if moved {
             parent.onTextPageTurned?()

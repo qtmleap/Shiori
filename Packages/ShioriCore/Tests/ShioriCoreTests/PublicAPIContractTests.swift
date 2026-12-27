@@ -26,6 +26,9 @@ final class PublicAPIContractTests: XCTestCase {
         let summary: LocalImportSummary = await store.importLocalBooks(from: [])
         XCTAssertTrue(summary.imported.isEmpty)
         XCTAssertNil(summary.firstErrorMessage)
+        store.clearReadingHistory()
+        let skipped: Int = store.skippedLegacyRecordCount
+        XCTAssertEqual(skipped, 0)
     }
 
     func testDownloads() async throws {
@@ -41,6 +44,9 @@ final class PublicAPIContractTests: XCTestCase {
         downloads.registerBackgroundSessionCompletionHandler(identifier: "other", completionHandler: { calls += 1 })
         XCTAssertEqual(calls, 1, "another session's events are none of its business")
         XCTAssertEqual(downloads.lastCommittedQuality(for: "book"), .original)
+        store.downloadBooks([])
+        downloads.startDownloads(items: [], jellyfinClient: client)
+        downloads.cancelDownloads(bookIds: [])
         downloads.cancelAllDownloads()
         downloads.cancelAllDownloads(recordTombstones: false)
         try await downloads.wipeAllDownloadsAndState()

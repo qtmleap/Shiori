@@ -5,7 +5,7 @@ import SwiftUI
 
 enum ShioriSupportLinks {
     static let privacyPolicyURL = URL(string: "https://qleap.jp/term/privacy_policy/")!
-    static let supportURL = URL(string: "https://github.com/qtmleap/Shiori/issues")!
+    static let supportURL = URL(string: "https://qleap.jp/support/")!
 }
 
 extension SettingsView {
@@ -115,6 +115,18 @@ extension SettingsView {
                 }
                 .shioriCardRow(appearance)
             }
+        }
+    }
+
+    var supporterSection: some View {
+        Section {
+            NavigationLink {
+                TipJarView()
+            } label: {
+                settingsLabel("Shiori を応援する", systemImage: "heart")
+            }
+            .shioriCardRow(appearance)
+            .accessibilityIdentifier("settings.tipJar")
         }
     }
 

@@ -89,7 +89,7 @@ struct SeriesDetailView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
-                            for book in downloadable { libraryStore.downloadBook(book) }
+                            libraryStore.downloadBooks(downloadable)
                         } label: {
                             Label("全\(downloadable.count)巻をダウンロード", systemImage: "arrow.down.circle")
                         }

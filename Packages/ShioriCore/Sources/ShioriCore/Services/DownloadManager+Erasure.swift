@@ -16,7 +16,7 @@ extension DownloadManager {
     ///
     /// Also ends their downloads. Unlike `deleteDownloadedFile(for:)` this blocks and never hides a failure.
     func eraseLocalFiles(of items: [MangaItem]) throws {
-        for item in items { cancelDownload(bookId: item.id) }
+        cancelDownloads(bookIds: Set(items.map(\.id)))
 
         var failures: [String: any Error] = [:]
         var leftoverError: (any Error)?

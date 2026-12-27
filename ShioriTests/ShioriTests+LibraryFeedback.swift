@@ -25,19 +25,19 @@ extension ShioriTests {
 
     func testOpeningAnUnsupportedCloudBookNeverStartsADownload() {
         let store = makeFeedbackStore()
-        let pdf = cloudBook("pdf")
+        let cbr = cloudBook("cbr")
         let epub = cloudBook("epub")
-        store.books = [pdf, epub]
+        store.books = [cbr, epub]
         let opener = BookOpener()
         let toasts = AppToastCenter()
         opener.attach(library: store, toasts: toasts)
 
-        opener.open(bookId: pdf.id)
-        XCTAssertEqual(toasts.toast?.message, UnsupportedFormatFeedback.message(for: pdf))
+        opener.open(bookId: cbr.id)
+        XCTAssertEqual(toasts.toast?.message, UnsupportedFormatFeedback.message(for: cbr))
         XCTAssertEqual(toasts.toast?.isError, true)
         XCTAssertNil(opener.pendingOpen)
         XCTAssertNil(opener.readerLaunch)
-        XCTAssertFalse(store.downloadManager.progress(for: pdf).isDownloading)
+        XCTAssertFalse(store.downloadManager.progress(for: cbr).isDownloading)
 
         // A supported book gets past the format gate and stops at the missing login instead.
         opener.open(bookId: epub.id)

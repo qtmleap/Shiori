@@ -26,11 +26,21 @@ struct AuthorsDirectoryView: View {
     @Environment(SettingsStore.self) private var settingsStore
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var searchText = ""
+    /// `searchText` after a pause in typing; the only one that filters.
+    @State private var query = ""
+    @State private var resultCache = DirectoryQueryCache<ResultKey, [MangaSeriesGroup]>()
     @State private var isSearchRevealed = false
     @FocusState private var isSearchFocused: Bool
     @State private var sortOrder: AuthorSortOrder = .bookCountDescending
     @State private var randomSeed: UInt64 = .init(Date().timeIntervalSince1970)
     @State private var availableWidth: CGFloat = 0
+
+    private struct ResultKey: Equatable {
+        let generation: Int
+        let query: String
+        let sortOrder: AuthorSortOrder
+        let randomSeed: UInt64
+    }
 
     private var authorColumnCount: Int {
         availableWidth >= 1000 ? 3 : 2
@@ -45,9 +55,15 @@ struct AuthorsDirectoryView: View {
     }
 
     private var filteredAuthors: [MangaSeriesGroup] {
+        let key = ResultKey(
+            generation: catalog.snapshot.generation, query: query, sortOrder: sortOrder, randomSeed: randomSeed,
+        )
+        return resultCache.value(for: key, compute: computeAuthors)
+    }
+
+    private func computeAuthors() -> [MangaSeriesGroup] {
         let unknownAuthor = ShioriL10n.text("作者不明")
         var list = catalog.allAuthorGroups
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty && sortOrder == .bookCountDescending {
             return list
         }
@@ -205,6 +221,7 @@ struct AuthorsDirectoryView: View {
                 searchText: searchText,
             )
         }
+        .debouncedSearch(searchText, into: $query)
         .navigationTitle("著者")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

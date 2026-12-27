@@ -9,10 +9,10 @@ extension ShioriTests {
     }
 
     func testOnlyReadableBookFilesAreRoutedToTheImport() throws {
-        for name in ["a.epub", "b.CBZ", "c.Zip", "日本語 第1巻.epub"] {
+        for name in ["a.epub", "b.CBZ", "c.Zip", "d.PDF", "日本語 第1巻.epub"] {
             XCTAssertEqual(IncomingFileRoute(url: file(name)), .importBook, name)
         }
-        XCTAssertEqual(IncomingFileRoute(url: file("a.PDF")), .unsupported(fileExtension: "pdf"))
+        XCTAssertEqual(IncomingFileRoute(url: file("a.CBR")), .unsupported(fileExtension: "cbr"))
         XCTAssertEqual(IncomingFileRoute(url: file("noextension")), .unsupported(fileExtension: ""))
         for text in ["https://example.com/a.epub", "shiori://open/a.epub"] {
             XCTAssertEqual(try IncomingFileRoute(url: XCTUnwrap(URL(string: text))), .ignore, text)
@@ -54,9 +54,9 @@ extension ShioriTests {
         receive("a.epub")
         receive("broken.epub")
         receive("b.cbz")
-        receive("c.pdf")
+        receive("c.cbr")
         XCTAssertTrue(importer.isImporting)
-        XCTAssertEqual(unsupported, [UnsupportedFormatFeedback.message(forExtension: "pdf")])
+        XCTAssertEqual(unsupported, [UnsupportedFormatFeedback.message(forExtension: "cbr")])
 
         try await waitUntil("import") { !importer.isImporting }
         XCTAssertEqual(received, [["a.epub"], ["broken.epub"], ["b.cbz"]])
@@ -94,7 +94,9 @@ extension ShioriTests {
     func testTheAppDeclaresTheFilesItCanOpen() throws {
         let types = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleDocumentTypes") as? [[String: Any]])
         let identifiers = Set(types.flatMap { $0["LSItemContentTypes"] as? [String] ?? [] })
-        XCTAssertTrue(identifiers.isSuperset(of: ["org.idpf.epub-container", "public.cbz", "public.zip-archive"]))
+        XCTAssertTrue(identifiers.isSuperset(of: [
+            "org.idpf.epub-container", "public.cbz", "public.zip-archive", "com.adobe.pdf",
+        ]))
         for type in LocalBookImportTypes.allowedContentTypes {
             XCTAssertTrue(identifiers.contains(type.identifier), type.identifier)
         }

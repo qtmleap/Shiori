@@ -1,7 +1,8 @@
 import ShioriCore
 import SwiftUI
 
-/// The way into the app without a server: imports book files right from the first-launch screen.
+/// The ways into the app without a server: imports book files or adds the sample books right from the first-launch
+/// screen.
 struct LocalImportCallToAction: View {
     let toasts: AppToastCenter
     let onImported: @MainActor () -> Void
@@ -10,13 +11,14 @@ struct LocalImportCallToAction: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showingFileImporter = false
     @State private var isImporting = false
+    @State private var isAddingSamples = false
     @State private var isKeyboardVisible = false
 
     var body: some View {
-        // The keyboard would push the button over the form.
+        // The keyboard would push the buttons over the form.
         VStack {
             if !isKeyboardVisible {
-                button
+                buttons
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
                     .padding(.bottom, sizeClass == .regular ? 40 : 12)
@@ -37,27 +39,51 @@ struct LocalImportCallToAction: View {
         )
     }
 
-    private var button: some View {
-        Button {
-            showingFileImporter = true
-        } label: {
-            Label {
-                Text("ファイルを取り込む")
-            } icon: {
-                if isImporting {
-                    ProgressView()
-                } else {
-                    Image(systemName: "doc.badge.plus")
-                }
+    private var buttons: some View {
+        VStack(spacing: 4) {
+            Button {
+                showingFileImporter = true
+            } label: {
+                label("ファイルを取り込む", systemImage: "doc.badge.plus", isBusy: isImporting)
+                    .frame(maxWidth: 440, minHeight: 36)
             }
-            .font(.body.weight(.semibold))
-            .frame(maxWidth: 440, minHeight: 36)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .accessibilityIdentifier("onboarding.importFiles")
+
+            Button(action: addSampleBooks) {
+                label("サンプル本を試す", systemImage: "sparkles", isBusy: isAddingSamples)
+                    .frame(maxWidth: 440, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("onboarding.trySamples")
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .controlSize(.large)
-        .disabled(isImporting)
-        .accessibilityIdentifier("onboarding.importFiles")
+        .disabled(isImporting || isAddingSamples)
+    }
+
+    private func label(_ title: LocalizedStringKey, systemImage: String, isBusy: Bool) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            if isBusy {
+                ProgressView()
+            } else {
+                Image(systemName: systemImage)
+            }
+        }
+        .font(.body.weight(.semibold))
+    }
+
+    private func addSampleBooks() {
+        guard !isImporting, !isAddingSamples else { return }
+        isAddingSamples = true
+        Task {
+            let isAvailable = await libraryStore.addSampleBooks(reportingTo: toasts)
+            isAddingSamples = false
+            if isAvailable { onImported() }
+        }
     }
 
     private func handleImport(_ result: Result<[URL], any Error>) {

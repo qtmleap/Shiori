@@ -279,7 +279,7 @@ jobs:
           path: |
             ~/Library/Caches/org.swift.swiftpm
             Packages/*/.build
-            .build/SourcePackages
+            .build/DerivedData/SourcePackages
           key: spm-unit-${{ runner.os }}-${{ hashFiles('Packages/ShioriCore/Package.resolved', 'Packages/ShioriCore/Package.swift', 'Shiori.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
             spm-unit-${{ runner.os }}-
@@ -335,7 +335,7 @@ jobs:
           xcodebuild test \
             -scheme "ShioriCore" \
             -destination "id=$SIM_ID" \
-            -clonedSourcePackagesDirPath "$PWD/.build/SourcePackages" \
+            -derivedDataPath "$PWD/.build/DerivedData" \
             -resultBundlePath "$RESULT" \
             -onlyUsePackageVersionsFromResolvedFile \
             -parallel-testing-enabled NO \
@@ -360,7 +360,7 @@ jobs:
             -project Shiori.xcodeproj \
             -scheme "Shiori" \
             -destination "id=$SIM_ID" \
-            -clonedSourcePackagesDirPath "$PWD/.build/SourcePackages" \
+            -derivedDataPath "$PWD/.build/DerivedData" \
             -resultBundlePath "$RESULT" \
             -only-testing:ShioriTests \
             -skip-testing:ShioriTests/AppLockUITests \

@@ -99,8 +99,9 @@ extension LibraryStore {
     // MARK: - Download Optimization
 
     /// Only files that can be downloaded again are ever re-compressed: an imported file or sample is the user's original.
+    /// A PDF has no image files that could be re-encoded.
     private func isOptimizable(_ book: MangaItem) -> Bool {
-        book.source == .jellyfin && downloadManager.hasLocalFile(book)
+        book.source == .jellyfin && !book.isPDF && downloadManager.hasLocalFile(book)
     }
 
     /// Downloaded Jellyfin books that have not yet been optimized to at least `target`.
@@ -303,7 +304,12 @@ extension LibraryStore {
 
     /// Default `compressDownloadedBook`.
     nonisolated static let compressWithEPUBCompressor: DownloadedBookCompressor = { input, output, quality, profile, report in
-        try EPUBCompressor.compress(
+        // The server did not say that it is one.
+        if PDFDocumentReader.isPDF(at: input) {
+            let size = DownloadValidator.byteCount(of: input)
+            return .init(originalBytes: size, compressedBytes: size, processedImageCount: 0, reencodedImageCount: 0)
+        }
+        return try EPUBCompressor.compress(
             inputURL: input,
             outputURL: output,
             quality: quality,

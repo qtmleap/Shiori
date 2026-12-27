@@ -16,7 +16,7 @@ struct ServerConnectionView: View {
     /// Quick Connect sheet on top.
     var onComplete: (@MainActor () -> Void)?
     var onSkip: (@MainActor () -> Void)?
-    /// Onboarding only: books were imported instead of signing in.
+    /// Onboarding only: books were imported, or the samples added, instead of signing in.
     var onImported: (@MainActor () -> Void)?
 
     @Environment(ShioriCore.JellyfinClient.self) private var jellyfinClient
@@ -46,7 +46,7 @@ struct ServerConnectionView: View {
         }
         .shioriSheetStyle(settingsStore.shelfAppearance)
         .tint(Color.accentColor)
-        .appToastOverlay(visibleToasts, bottomPadding: mode == .onboarding ? 88 : 16)
+        .appToastOverlay(visibleToasts, bottomPadding: mode == .onboarding ? 136 : 16)
     }
 
     private var loginProvider: any JellyfinAuthProvider {

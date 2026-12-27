@@ -195,7 +195,16 @@ extension DownloadManager {
 
     /// Also ends a running download, which would otherwise bring the file back.
     public func deleteDownloadedFile(for item: MangaItem) {
-        cancelDownload(bookId: item.id)
+        deleteDownloadedFiles(for: [item])
+    }
+
+    /// The same for any number of books.
+    func deleteDownloadedFiles(for items: [MangaItem]) {
+        cancelDownloads(bookIds: Set(items.map(\.id)))
+        for item in items { deleteLocalFile(of: item) }
+    }
+
+    private func deleteLocalFile(of item: MangaItem) {
         ledger.discardCompletion(bookId: item.id)
         if let url = localURL(for: item) {
             let name = url.lastPathComponent

@@ -8,7 +8,12 @@ extension EPUBParser {
 
     /// Extracts only the cover image: reads `container.xml` -> OPF -> cover entry (or the first image of a CBZ) and
     /// decodes it with ImageIO at no more than `maxPixelDimension`. Parses no spine XHTML, uses no document cache.
+    /// The cover of a PDF is its first page.
     public static func extractCoverImageFast(from url: URL, maxPixelDimension: CGFloat = 600) -> UIImage? {
+        if PDFDocumentReader.isPDF(at: url) {
+            return (try? PDFDocumentReader(url: url))?
+                .renderPage(at: 0, maxPixelDimension: maxPixelDimension, isForeground: true)
+        }
         guard let archive = try? Archive(url: url, accessMode: .read) else { return nil }
 
         var entryLookup: [String: Entry] = [:]

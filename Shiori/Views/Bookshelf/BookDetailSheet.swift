@@ -185,6 +185,7 @@ struct BookDetailSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完了") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
             }
             // A failed re-download keeps the old file readable, so the rows stay as they are.

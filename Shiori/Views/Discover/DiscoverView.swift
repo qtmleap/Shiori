@@ -13,6 +13,9 @@ struct DiscoverView: View {
 
     @State private var randomSeed: UInt64 = .init(Date().timeIntervalSince1970)
     @State private var detailBook: MangaItem?
+    @State private var showingConnectionSheet = false
+    @State private var showingFileImporter = false
+    @State private var isAddingBooks = false
 
     private var isRegularWidth: Bool {
         sizeClass == .regular
@@ -40,7 +43,7 @@ struct DiscoverView: View {
                 WoodShelfBackdrop(appearance: appearance)
 
                 if catalog.isEmpty {
-                    ContentUnavailableView("本がありません", systemImage: "sparkles")
+                    emptyLibraryView
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 22) {
@@ -113,6 +116,54 @@ struct DiscoverView: View {
             .sheet(item: $detailBook) { book in
                 BookDetailSheet(book: book)
             }
+            .sheet(isPresented: $showingConnectionSheet) {
+                ServerConnectionView(onComplete: { showingConnectionSheet = false })
+            }
+            .fileImporter(
+                isPresented: $showingFileImporter,
+                allowedContentTypes: LocalBookImportTypes.allowedContentTypes,
+                allowsMultipleSelection: true,
+                onCompletion: handleImport,
+            )
+        }
+    }
+
+    // MARK: - Empty Library
+
+    private var emptyLibraryView: some View {
+        ContentUnavailableView {
+            Label("本がありません", systemImage: "sparkles")
+        } description: {
+            Text("本を追加すると、おすすめや著者別の一覧が表示されます。")
+        } actions: {
+            EmptyLibraryActions(
+                isBusy: isAddingBooks,
+                onConnect: { showingConnectionSheet = true },
+                onImport: { showingFileImporter = true },
+                onAddSamples: { addBooks { await libraryStore.addSampleBooks(reportingTo: toastCenter) } },
+            )
+        }
+    }
+
+    private func handleImport(_ result: Result<[URL], any Error>) {
+        switch result {
+            case let .success(urls):
+                guard !urls.isEmpty else { return }
+                addBooks {
+                    let summary = await libraryStore.importLocalBooks(from: urls)
+                    libraryStore.reportImport(summary, to: toastCenter)
+                }
+            case let .failure(error):
+                toastCenter?.show(error.localizedDescription, isError: true)
+        }
+    }
+
+    private func addBooks(_ operation: @escaping @MainActor () async -> Void) {
+        guard !isAddingBooks else { return }
+        isAddingBooks = true
+        Task {
+            await operation()
+            isAddingBooks = false
         }
     }
 

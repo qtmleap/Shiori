@@ -38,9 +38,11 @@ extension DownloadManager {
         }
         guard !lost.isEmpty else { return }
         let names = Self.stagedFileNames()
+        var rejected: Set<String> = []
+        var requeued: [PersistedDownloadAttempt] = []
         for attempt in lost {
             if let acceptedScope, !attempt.belongs(to: acceptedScope) {
-                cancelDownload(bookId: attempt.bookId)
+                rejected.insert(attempt.bookId)
                 continue
             }
             let files = Self.stagedFiles(of: attempt.token, among: names)
@@ -49,9 +51,11 @@ extension DownloadManager {
             } else if !awaited.contains(attempt.token) {
                 // It may have been adopted for an event that arrived earlier.
                 attempts[attempt.bookId] = nil
-                ledger.enqueue(attempt.requeued())
+                requeued.append(attempt.requeued())
             }
         }
+        ledger.enqueue(requeued)
+        cancelDownloads(bookIds: rejected)
         if let resumingClient { resumeWaitingDownloads(with: resumingClient) }
         continueQueues()
     }
@@ -85,18 +89,20 @@ extension DownloadManager {
         let waiting = ledger.activeAttempts
             .filter { $0.phase != .transferring && attempts[$0.bookId] == nil && $0.belongs(to: scope) }
             .sorted { $0.createdAt < $1.createdAt }
+        var requeued: [PersistedDownloadAttempt] = []
         for attempt in waiting {
             switch attempt.phase {
                 case let .staged(fileName) where resumeProcessing(of: attempt, fileName: fileName):
                     break
                 case .queued, .staged:
                     // A staged file can be gone when the app ended right after installing it.
-                    enqueue(attempt.requeued(), with: jellyfinClient)
+                    requeued.append(attempt.requeued())
                 case .transferring:
                     break
             }
         }
         guard !waiting.isEmpty else { return }
+        enqueue(requeued, with: jellyfinClient)
         continueQueues()
     }
 

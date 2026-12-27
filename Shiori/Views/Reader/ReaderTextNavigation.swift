@@ -163,6 +163,7 @@ extension WebtoonTextPosition {
         let style: TextReadingStyle
         let viewport: CGSize
         let pageCount: Int
+        var options: TextLayoutOptions = .init()
     }
 
     enum Action: Equatable {

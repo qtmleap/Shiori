@@ -2,7 +2,7 @@ import Foundation
 import os
 import ZIPFoundation
 
-/// EPUB 2/3 & image-archive parser powered by `ZIPFoundation` (MIT) and `SwiftSoup` (MIT).
+/// EPUB 2/3 & image-archive parser powered by `ZIPFoundation` (MIT) and `SwiftSoup` (MIT). Also opens PDF files.
 public enum EPUBParser {
     private static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "webp", "gif", "bmp", "heic"]
     private static let documentCache: NSCache<NSString, EPUBDocument> = {
@@ -77,6 +77,8 @@ public enum EPUBParser {
 
     /// - Parameter didOpenArchive: Runs between opening and parsing (used by tests to replace the file meanwhile).
     static func open(url: URL, persistMeta: Bool, didOpenArchive: () throws -> Void) throws -> EPUBDocument {
+        if PDFDocumentReader.isPDF(at: url) { return try openPDF(url: url) }
+
         // Taken before the file is opened and compared again afterwards: unless both agree, it is unknown which
         // version of the file `archive` reads, and the structure cache must not be used.
         // A `nil` fingerprint also turns every later `persistMeta()` on the returned document into a no-op.

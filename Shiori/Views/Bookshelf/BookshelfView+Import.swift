@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 enum LocalBookImportTypes {
     static let allowedContentTypes: [UTType] = {
         var types: [UTType] = []
-        for type in [.epub, UTType(filenameExtension: "cbz") ?? .zip, .zip] where !types.contains(type) {
+        for type in [.epub, UTType(filenameExtension: "cbz") ?? .zip, .zip, .pdf] where !types.contains(type) {
             types.append(type)
         }
         return types
@@ -29,6 +29,15 @@ extension BookshelfView {
                 importBooks(from: urls)
             case let .failure(error):
                 toastCenter?.show(error.localizedDescription, isError: true)
+        }
+    }
+
+    func addSampleBooks() {
+        guard !isImporting else { return }
+        isImporting = true
+        Task {
+            await libraryStore.addSampleBooks(reportingTo: toastCenter)
+            isImporting = false
         }
     }
 
