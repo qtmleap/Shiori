@@ -31,7 +31,9 @@ public final class ReadingStateStore {
 
     /// Live state for a book. Returns a detached placeholder (not registered) for unknown IDs.
     public func state(for bookId: String) -> BookReadingState {
-        if let existing = states[bookId] { return existing }
+        if let existing = states[bookId] {
+            return existing
+        }
         if let book = catalog?.peek(id: bookId) {
             return register(book)
         }
@@ -89,17 +91,23 @@ public final class ReadingStateStore {
             }
         }
         states = newStates
-        for book in books { refreshBookmarkColor(bookId: book.id) }
+        for book in books {
+            refreshBookmarkColor(bookId: book.id)
+        }
         rebuildContinueReading(from: books)
     }
 
     func seed(_ books: [MangaItem]) {
-        for book in books { register(book) }
+        for book in books {
+            register(book)
+        }
     }
 
     func remove(bookIds: Set<String>) {
         guard !bookIds.isEmpty else { return }
-        for id in bookIds { states.removeValue(forKey: id) }
+        for id in bookIds {
+            states.removeValue(forKey: id)
+        }
         allPersistedHistory.removeAll { bookIds.contains($0.bookId) }
         allPersistedBookmarks.removeAll { bookIds.contains($0.bookId) }
         if history.contains(where: { bookIds.contains($0.bookId) }) {
@@ -125,7 +133,9 @@ public final class ReadingStateStore {
             .filter { $0.lastReadDate != nil && !$0.isCompleted }
             .sorted { ($0.lastReadDate ?? .distantPast) > ($1.lastReadDate ?? .distantPast) }
             .map(\.id)
-        if ids != continueReadingBookIds { continueReadingBookIds = ids }
+        if ids != continueReadingBookIds {
+            continueReadingBookIds = ids
+        }
     }
 
     func noteReadingActivity(bookId: String, isCompleted: Bool, hasLastRead: Bool) {
@@ -160,7 +170,9 @@ public final class ReadingStateStore {
         let targets = bookIds.union(history.map(\.bookId))
         let cleared = Set(allPersistedHistory.map(\.bookId)).intersection(targets)
         allPersistedHistory.removeAll { cleared.contains($0.bookId) }
-        if !history.isEmpty { history = [] }
+        if !history.isEmpty {
+            history = []
+        }
         return cleared
     }
 
@@ -194,19 +206,25 @@ public final class ReadingStateStore {
     private func replaceBookmarks(_ marks: [ShioriBookmark]) {
         bookmarks = marks
         var grouped: [String: [ShioriBookmark]] = [:]
-        for mark in marks { grouped[mark.bookId, default: []].append(mark) }
+        for mark in marks {
+            grouped[mark.bookId, default: []].append(mark)
+        }
         var lookup: [String: [Int: ShioriBookmark]] = [:]
         for (bookId, list) in grouped {
             let sorted = list.sorted(by: Self.isInPositionOrder)
             grouped[bookId] = sorted
             var pages: [Int: ShioriBookmark] = [:]
-            for mark in sorted where pages[mark.pageIndex] == nil { pages[mark.pageIndex] = mark }
+            for mark in sorted where pages[mark.pageIndex] == nil {
+                pages[mark.pageIndex] = mark
+            }
             lookup[bookId] = pages
         }
         let affected = Set(bookmarksByBookId.keys).union(grouped.keys)
         bookmarksByBookId = grouped
         bookmarkPageLookup = lookup
-        for bookId in affected { refreshBookmarkColor(bookId: bookId) }
+        for bookId in affected {
+            refreshBookmarkColor(bookId: bookId)
+        }
     }
 
     /// Inserts or replaces (by `id`) a bookmark.
@@ -243,7 +261,9 @@ public final class ReadingStateStore {
         } else {
             bookmarksByBookId[bookId] = sorted
             var pages: [Int: ShioriBookmark] = [:]
-            for mark in sorted where pages[mark.pageIndex] == nil { pages[mark.pageIndex] = mark }
+            for mark in sorted where pages[mark.pageIndex] == nil {
+                pages[mark.pageIndex] = mark
+            }
             bookmarkPageLookup[bookId] = pages
         }
         refreshBookmarkColor(bookId: bookId)
@@ -252,6 +272,8 @@ public final class ReadingStateStore {
     private func refreshBookmarkColor(bookId: String) {
         guard let state = states[bookId] else { return }
         let color = bookmarksByBookId[bookId]?.first?.ribbonColor
-        if state.bookmarkColor != color { state.bookmarkColor = color }
+        if state.bookmarkColor != color {
+            state.bookmarkColor = color
+        }
     }
 }

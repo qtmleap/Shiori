@@ -65,7 +65,9 @@ enum ShioriTabBarAppearance {
     }
 
     private static func tabBarControllers(in controller: UIViewController) -> [UITabBarController] {
-        if let tabBarController = controller as? UITabBarController { return [tabBarController] }
+        if let tabBarController = controller as? UITabBarController {
+            return [tabBarController]
+        }
         return controller.children.flatMap(tabBarControllers(in:))
     }
 

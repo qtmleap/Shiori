@@ -33,7 +33,9 @@ struct ShioriApp: App {
         let jf = JellyfinClient(restorePersistedSession: !isTestHost)
         let testBooks = FileManager.default.temporaryDirectory.appendingPathComponent("unit-test-host-books")
         let dm = DownloadManager(booksDirectory: isTestHost ? testBooks : nil)
-        if !isTestHost { ShioriAppDelegate.downloadManager = dm }
+        if !isTestHost {
+            ShioriAppDelegate.downloadManager = dm
+        }
         let ls = LibraryStore(jellyfinClient: jf, downloadManager: dm, inMemoryStore: isTestHost)
         let lm = isTestHost ? Self.inertLockManager() : AppLockManager()
         let tipJar = TipJarStore(options: ShioriTipJar.options)

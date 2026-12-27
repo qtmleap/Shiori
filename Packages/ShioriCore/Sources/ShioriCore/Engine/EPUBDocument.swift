@@ -21,7 +21,7 @@ public final class EPUBDocument: @unchecked Sendable {
     public let coverPageIndex: Int?
     private let sortedTOC: [EPUBTOCEntry]
 
-    private let source: PageSource
+    let source: PageSource
     /// Key of the persistent structure cache; `nil` = never persisted.
     private(set) var fingerprint: EPUBFileFingerprint?
 
@@ -37,7 +37,6 @@ public final class EPUBDocument: @unchecked Sendable {
     /// Pages wider than `height * threshold` are treated as single-page spreads (見開き).
     public static let wideAspectThreshold: CGFloat = 1.15
 
-    private static let extractBufferSize = 262_144
     static let headerReadSteps = [65_536, 524_288]
     private static let defaultMaxPixelStore = OSAllocatedUnfairLock<CGFloat>(initialState: 2600)
 
@@ -120,12 +119,16 @@ public final class EPUBDocument: @unchecked Sendable {
         fingerprint = nil
     }
 
-    public var pageCount: Int { pages.count }
+    public var pageCount: Int {
+        pages.count
+    }
 
     /// `true` when *any* page is an image. Use `isImageOnly` to decide whether chapter progress applies.
     public var isImageBasedManga: Bool {
         pages.contains {
-            if case .image = $0.content { return true }
+            if case .image = $0.content {
+                return true
+            }
             return false
         }
     }
@@ -133,74 +136,28 @@ public final class EPUBDocument: @unchecked Sendable {
     /// `true` when at least one page is reflowable text (also for books that mix text chapters with image pages).
     public var hasTextPages: Bool {
         pages.contains {
-            if case .text = $0.content { return true }
+            if case .text = $0.content {
+                return true
+            }
             return false
         }
     }
 
     /// `true` when no page has a position within itself, i.e. `chapterProgress` is meaningless for the whole book.
     /// Unlike `isImageBasedManga`, an illustrated novel (image cover + text chapters) is *not* image-only.
-    public var isImageOnly: Bool { !hasTextPages }
+    public var isImageOnly: Bool {
+        !hasTextPages
+    }
 
     private var loader: PageImageLoader {
         loaderBox.withLock { box in
-            if let box { return box }
+            if let box {
+                return box
+            }
             let created = PageImageLoader(document: self)
             box = created
             return created
         }
-    }
-
-    // MARK: Extraction
-
-    /// `nil` when there is no such entry, or no archive at all.
-    private func withEntry<T>(
-        at archivePath: String,
-        isForeground: Bool,
-        _ body: (Archive, Entry) -> T?,
-    ) -> T? {
-        guard case let .archive(pool, entries) = source else { return nil }
-        let normalized = EPUBParser.normalizePath(archivePath)
-        guard let entry = entries[normalized] ?? entries[normalized.lowercased()] else { return nil }
-        return pool.withHandle(isForeground: isForeground) { body($0, entry) }
-    }
-
-    /// `nil` when the entry is missing, unreadable or inflates beyond `EPUBParser.maxEntryBytes`.
-    func extractData(at archivePath: String, isForeground: Bool) -> Data? {
-        withEntry(at: archivePath, isForeground: isForeground) { archive, entry in
-            try? archive.extractBounded(entry, bufferSize: Self.extractBufferSize, skipCRC32: true)
-        }
-    }
-
-    /// Reads only the first `limit` bytes of an entry (enough for image headers) and aborts extraction early.
-    func extractPrefix(at archivePath: String, limit: Int, isForeground: Bool) -> (data: Data, isComplete: Bool)? {
-        withEntry(at: archivePath, isForeground: isForeground) { archive, entry in
-            var output = Data()
-            output.reserveCapacity(limit)
-            do {
-                _ = try archive.extract(entry, bufferSize: 65_536, skipCRC32: true) { chunk in
-                    output.append(chunk)
-                    if output.count >= limit { throw PrefixReadComplete() }
-                }
-                return (output, true)
-            } catch is PrefixReadComplete {
-                return (output, output.count >= Int(clamping: entry.uncompressedSize))
-            } catch {
-                return nil
-            }
-        }
-    }
-
-    // MARK: Cover
-
-    public func coverImage() -> UIImage? {
-        if let coverPath = metadata.coverImagePath,
-           let data = extractData(at: coverPath, isForeground: true),
-           let decoded = Self.decodeImage(from: data, maxPixelDimension: Self.defaultPageMaxPixelDimension)
-        {
-            return decoded.image
-        }
-        return pageImage(at: 0)
     }
 
     // MARK: Page images
@@ -252,7 +209,9 @@ public final class EPUBDocument: @unchecked Sendable {
     ) async -> UIImage? {
         guard pages.indices.contains(index), case .image = pages[index].content else { return nil }
         let key = pageKey(index: index, maxPixelDimension: maxPixelDimension)
-        if let hit = cachedImage(for: key) { return hit }
+        if let hit = cachedImage(for: key) {
+            return hit
+        }
         return await loader.load(key, isForeground: isForeground)
     }
 
@@ -260,7 +219,9 @@ public final class EPUBDocument: @unchecked Sendable {
     public func loadThumbnail(at index: Int, maxDimension: CGFloat = 240) async -> UIImage? {
         guard pages.indices.contains(index), case .image = pages[index].content else { return nil }
         let key = LoadKey(index: index, maxPixel: Int(max(maxDimension, 1).rounded(.up)), tier: .thumbnail)
-        if let hit = cachedImage(for: key) { return hit }
+        if let hit = cachedImage(for: key) {
+            return hit
+        }
         return await loader.load(key, isForeground: false)
     }
 
@@ -272,7 +233,9 @@ public final class EPUBDocument: @unchecked Sendable {
             return
         }
         var ordered: [Int] = []
-        if index + 1 <= upper { ordered.append(contentsOf: (index + 1) ... upper) }
+        if index + 1 <= upper {
+            ordered.append(contentsOf: (index + 1) ... upper)
+        }
         ordered.append(contentsOf: (lower ... min(index, upper)).reversed())
         prefetchPages(ordered)
     }
@@ -315,10 +278,14 @@ public final class EPUBDocument: @unchecked Sendable {
 
     /// Blocking decode used by the loader and by the legacy synchronous API.
     func decodeBlocking(key: LoadKey, isForeground: Bool) -> UIImage? {
-        if Task.isCancelled { return nil }
+        if Task.isCancelled {
+            return nil
+        }
         guard pages.indices.contains(key.index),
               case let .image(archivePath) = pages[key.index].content else { return nil }
-        if let hit = cachedImage(for: key) { return hit }
+        if let hit = cachedImage(for: key) {
+            return hit
+        }
         let maxPixel = CGFloat(key.maxPixel)
         let image: UIImage
         if case let .pdf(reader) = source {
@@ -329,10 +296,14 @@ public final class EPUBDocument: @unchecked Sendable {
             guard let data = extractData(at: archivePath, isForeground: isForeground),
                   !Task.isCancelled,
                   let decoded = Self.decodeImage(from: data, maxPixelDimension: maxPixel) else { return nil }
-            if let size = decoded.sourceSize { noteSourceSize(size, at: key.index) }
+            if let size = decoded.sourceSize {
+                noteSourceSize(size, at: key.index)
+            }
             image = decoded.image
         }
-        if Task.isCancelled { return nil }
+        if Task.isCancelled {
+            return nil
+        }
 
         let cost = (image.cgImage?.width ?? Int(image.size.width)) * (image.cgImage?.height ?? Int(image.size.height)) * 4
         cache(for: key.tier).setObject(
@@ -356,7 +327,9 @@ public final class EPUBDocument: @unchecked Sendable {
     public func thumbnailImage(at index: Int, maxDimension: CGFloat = 240) -> UIImage? {
         guard pages.indices.contains(index) else { return nil }
         let key = LoadKey(index: index, maxPixel: Int(max(maxDimension, 1).rounded(.up)), tier: .thumbnail)
-        if let hit = cachedImage(for: key) { return hit }
+        if let hit = cachedImage(for: key) {
+            return hit
+        }
         return decodeBlocking(key: key, isForeground: false)
     }
 

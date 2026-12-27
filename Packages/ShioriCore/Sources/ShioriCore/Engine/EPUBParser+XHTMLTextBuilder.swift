@@ -18,7 +18,9 @@ struct XHTMLTextBuilder {
         /// Relative to the start of the line.
         var rubies: [EPUBRubyAnnotation] = []
 
-        var isBlank: Bool { text.allSatisfy(XHTMLTextBuilder.isBlankCharacter) }
+        var isBlank: Bool {
+            text.allSatisfy(XHTMLTextBuilder.isBlankCharacter)
+        }
 
         mutating func append(_ char: Character) {
             text.append(char)
@@ -35,9 +37,13 @@ struct XHTMLTextBuilder {
     }
 
     /// `true` when the line being built already holds visible text.
-    var currentLineHasText: Bool { !current.isBlank }
+    var currentLineHasText: Bool {
+        !current.isBlank
+    }
 
-    var position: Position { Position(line: lines.count, utf16Offset: current.utf16Length) }
+    var position: Position {
+        Position(line: lines.count, utf16Offset: current.utf16Length)
+    }
 
     /// Puts `reading` over the text between two positions of the line being built, without surrounding whitespace.
     /// Bases broken over several lines keep their text but lose the reading.
@@ -49,8 +55,12 @@ struct XHTMLTextBuilder {
             utf16Offset: end.utf16Offset,
             in: text,
         )]
-        while let first = base.first, Self.isBlankCharacter(first) { base.removeFirst() }
-        while let last = base.last, Self.isBlankCharacter(last) { base.removeLast() }
+        while let first = base.first, Self.isBlankCharacter(first) {
+            base.removeFirst()
+        }
+        while let last = base.last, Self.isBlankCharacter(last) {
+            base.removeLast()
+        }
         guard !base.isEmpty else { return }
         let location = base.startIndex.utf16Offset(in: text)
         current.rubies.append(EPUBRubyAnnotation(
@@ -64,7 +74,9 @@ struct XHTMLTextBuilder {
         if preserveWhitespace {
             let pieces = raw.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false)
             for (index, piece) in pieces.enumerated() {
-                if index > 0 { endLine(trimming: false) }
+                if index > 0 {
+                    endLine(trimming: false)
+                }
                 piece.forEach { current.append($0) }
             }
             return
@@ -74,7 +86,9 @@ struct XHTMLTextBuilder {
         for char in raw {
             if Self.isCollapsibleWhitespace(char) {
                 pendingSpace = true
-                if Self.isSourceNewline(char) { pendingNewline = true }
+                if Self.isSourceNewline(char) {
+                    pendingNewline = true
+                }
                 continue
             }
             if pendingSpace {
@@ -104,7 +118,9 @@ struct XHTMLTextBuilder {
     }
 
     private mutating func endLine(trimming: Bool) {
-        if trimming { current.text = Self.trimTrailingASCII(current.text) }
+        if trimming {
+            current.text = Self.trimTrailingASCII(current.text)
+        }
         lines.append(current)
         current = Line()
     }
@@ -124,9 +140,13 @@ struct XHTMLTextBuilder {
         var blankRun = 0
         for line in all {
             if line.isBlank {
-                if result.isEmpty { continue }
+                if result.isEmpty {
+                    continue
+                }
                 blankRun += 1
-                if blankRun > 2 { continue }
+                if blankRun > 2 {
+                    continue
+                }
                 result.append("")
                 offset += 1
             } else {
@@ -147,7 +167,9 @@ struct XHTMLTextBuilder {
 
     private mutating func emitCollapsedSpace(before next: Character?, containsNewline: Bool) {
         guard let previous = current.text.last, previous != " " else { return }
-        if containsNewline, Self.isCJK(previous) || next.map(Self.isCJK) == true { return }
+        if containsNewline, Self.isCJK(previous) || next.map(Self.isCJK) == true {
+            return
+        }
         current.append(" ")
     }
 
@@ -164,7 +186,9 @@ struct XHTMLTextBuilder {
 
     /// Whitespace that carries no visible content (incl. NBSP, ideographic space and zero-width characters).
     static func isBlankCharacter(_ char: Character) -> Bool {
-        if char.isWhitespace { return true }
+        if char.isWhitespace {
+            return true
+        }
         return char == "\u{200B}" || char == "\u{FEFF}" || char == "\u{2060}"
     }
 

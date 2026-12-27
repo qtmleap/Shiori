@@ -14,7 +14,9 @@ final class FakeAuthenticator: BiometricAuthEvaluating {
 
     let biometryType: LABiometryType = .faceID
 
-    func unavailableReason() -> String? { nil }
+    func unavailableReason() -> String? {
+        nil
+    }
 
     func evaluate(reason _: String) async throws -> Bool {
         evaluations += 1
@@ -122,7 +124,9 @@ final class LockHostFixture {
     ) async -> Bool {
         let deadline = ContinuousClock.now + .seconds(20)
         while ContinuousClock.now < deadline {
-            if condition() { return true }
+            if condition() {
+                return true
+            }
             try? await Task.sleep(for: .milliseconds(30))
         }
         XCTFail("Timed out waiting for \(what)", file: file, line: line)
@@ -131,7 +135,9 @@ final class LockHostFixture {
 }
 
 private func pageContainer(in controller: UIViewController) -> UIPageViewController? {
-    if let pages = controller as? UIPageViewController { return pages }
+    if let pages = controller as? UIPageViewController {
+        return pages
+    }
     return controller.children.lazy.compactMap { pageContainer(in: $0) }.first
 }
 

@@ -50,11 +50,15 @@ final class ReaderKeyCommandView: UIView {
 
     var focusToken = false {
         didSet {
-            if focusToken != oldValue { updateFirstResponder() }
+            if focusToken != oldValue {
+                updateFirstResponder()
+            }
         }
     }
 
-    override var canBecomeFirstResponder: Bool { isEnabled }
+    override var canBecomeFirstResponder: Bool {
+        isEnabled
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -66,7 +70,9 @@ final class ReaderKeyCommandView: UIView {
         DispatchQueue.main.async { [weak self] in
             guard let self, window != nil else { return }
             if isEnabled {
-                if !isFirstResponder { becomeFirstResponder() }
+                if !isFirstResponder {
+                    becomeFirstResponder()
+                }
             } else if isFirstResponder {
                 resignFirstResponder()
             }
@@ -90,7 +96,9 @@ final class ReaderKeyCommandView: UIView {
     @objc private func handle(_ command: UIKeyCommand) {
         // A definition has no Close shortcut of its own, and the page below must not move meanwhile.
         if let definition = TextLookUpInteraction.presentedDefinition {
-            if command.input == UIKeyCommand.inputEscape { definition.dismiss(animated: true) }
+            if command.input == UIKeyCommand.inputEscape {
+                definition.dismiss(animated: true)
+            }
             return
         }
         guard let input = command.input,

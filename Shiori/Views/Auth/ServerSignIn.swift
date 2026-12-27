@@ -18,7 +18,9 @@ struct ServerSignIn {
     func complete(_ login: AuthenticatedSession) async throws {
         try client.installSession(login)
         let outcome = await syncLibrary()
-        if let message = SyncFeedback.errorMessage(for: outcome) { reportSyncFailure(message) }
+        if let message = SyncFeedback.errorMessage(for: outcome) {
+            reportSyncFailure(message)
+        }
         finish()
     }
 

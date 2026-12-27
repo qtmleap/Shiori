@@ -27,7 +27,9 @@ struct DownloadStateBadge: View {
     /// For thumbnails, which the regular badge would cover too much of.
     var isCompact: Bool = false
 
-    private var diameter: CGFloat { isCompact ? 15 : 22 }
+    private var diameter: CGFloat {
+        isCompact ? 15 : 22
+    }
 
     var body: some View {
         switch progress.state {
@@ -166,7 +168,11 @@ extension View {
     ) -> some View {
         let isPresented = Binding(
             get: { pending.wrappedValue != nil },
-            set: { if !$0 { pending.wrappedValue = nil } },
+            set: {
+                if !$0 {
+                    pending.wrappedValue = nil
+                }
+            },
         )
         return confirmationDialog(
             "しおりを外しますか？", isPresented: isPresented, titleVisibility: .visible, presenting: pending.wrappedValue,

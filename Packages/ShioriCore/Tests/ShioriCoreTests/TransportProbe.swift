@@ -37,18 +37,36 @@ final class TransportProbe: Sendable {
     let host = "probe-\(UUID().uuidString.lowercased()).test"
     private let state = OSAllocatedUnfairLock(initialState: State())
 
-    var url: String { "https://\(host)/jellyfin" }
-    var requests: [Recorded] { state.withLock { $0.requests } }
+    var url: String {
+        "https://\(host)/jellyfin"
+    }
+
+    var requests: [Recorded] {
+        state.withLock { $0.requests }
+    }
+
     /// Loads that `URLSession` ended, whether finished or cancelled.
-    var stopped: Int { state.withLock { $0.stopped } }
+    var stopped: Int {
+        state.withLock { $0.stopped }
+    }
 
-    init() { Self.probes.withLock { $0[host] = self } }
+    init() {
+        Self.probes.withLock { $0[host] = self }
+    }
 
-    func remove() { Self.probes.withLock { $0[host] = nil } }
-    func answer(_ answer: Answer) { state.withLock { $0.answer = answer } }
+    func remove() {
+        Self.probes.withLock { $0[host] = nil }
+    }
+
+    func answer(_ answer: Answer) {
+        state.withLock { $0.answer = answer }
+    }
 
     /// Withholds every answer until `release()`.
-    func hold() { state.withLock { $0.isHolding = true } }
+    func hold() {
+        state.withLock { $0.isHolding = true }
+    }
+
     func release() {
         let held = state.withLock { state in
             defer { (state.held, state.isHolding) = ([], false) }
@@ -87,16 +105,28 @@ final class TransportProbe: Sendable {
             state.held.append { respond(answer) }
             return nil
         }
-        if let answer { respond(answer) }
+        if let answer {
+            respond(answer)
+        }
     }
 
-    fileprivate func noteStopped() { state.withLock { $0.stopped += 1 } }
+    fileprivate func noteStopped() {
+        state.withLock { $0.stopped += 1 }
+    }
 }
 
 private final class TransportProbeProtocol: URLProtocol {
-    override static func canInit(with _: URLRequest) -> Bool { true }
-    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() { TransportProbe.probe(for: request)?.noteStopped() }
+    override static func canInit(with _: URLRequest) -> Bool {
+        true
+    }
+
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func stopLoading() {
+        TransportProbe.probe(for: request)?.noteStopped()
+    }
 
     override func startLoading() {
         guard let probe = TransportProbe.probe(for: request) else {
@@ -116,7 +146,9 @@ private final class TransportProbeProtocol: URLProtocol {
         switch answer {
             case let .status(status, data):
                 client?.urlProtocol(self, didReceive: response(status), cacheStoragePolicy: .notAllowed)
-                if !data.isEmpty { client?.urlProtocol(self, didLoad: data) }
+                if !data.isEmpty {
+                    client?.urlProtocol(self, didLoad: data)
+                }
             case let .redirect(target, _):
                 guard let targetURL = URL(string: target) else { return }
                 var next = request

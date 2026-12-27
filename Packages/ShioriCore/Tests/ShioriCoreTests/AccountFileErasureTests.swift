@@ -23,7 +23,9 @@ final class AccountFileErasureTests: LibrarySandboxTestCase {
         let (sandbox, store) = try await makeLibrary()
         // A custom name, another extension, an interrupted replacement and an interrupted deletion.
         let hers = ["jf-1.epub", "jf-3.cbz", ".jf-1.\(UUID().uuidString).tmp", ".\(UUID().uuidString).deleted"]
-        for name in hers + kept { try sandbox.writeBookFile(name) }
+        for name in hers + kept {
+            try sandbox.writeBookFile(name)
+        }
         XCTAssertFalse(store.downloadManager.cachedFileNames.contains("jf-1.epub"), "the index is outdated")
 
         try await store.signOutAndClearRemoteAccountData()
@@ -36,7 +38,9 @@ final class AccountFileErasureTests: LibrarySandboxTestCase {
     func testIndexAndSizesFollowTheErasure() async throws {
         let (sandbox, store) = try await makeLibrary()
         let manager = store.downloadManager
-        for name in ["jf-1.epub", "local.epub"] { try sandbox.writeBookFile(name) }
+        for name in ["jf-1.epub", "local.epub"] {
+            try sandbox.writeBookFile(name)
+        }
         manager.refreshLocalFileIndex()
         await manager.refreshTask?.value
         XCTAssertEqual(manager.downloadedBytes, 8)
@@ -75,7 +79,9 @@ final class AccountFileErasureTests: LibrarySandboxTestCase {
 
     func testUndeletableFilesAreReportedAndCanBeErasedLater() async throws {
         let (sandbox, store) = try await makeLibrary()
-        for name in ["jf-1.epub"] + kept { try sandbox.writeBookFile(name) }
+        for name in ["jf-1.epub"] + kept {
+            try sandbox.writeBookFile(name)
+        }
         let manager = FileManager.default
         try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: sandbox.booksDirectory.path)
         defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: sandbox.booksDirectory.path) }

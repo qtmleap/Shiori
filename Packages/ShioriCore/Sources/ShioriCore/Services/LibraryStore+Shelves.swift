@@ -8,7 +8,9 @@ public enum ShelfFilter: String, CaseIterable, Identifiable, Sendable {
     case favorites
     case downloaded
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 
     public var label: String {
         switch self {
@@ -29,7 +31,9 @@ public enum ShelfGrouping: String, CaseIterable, Identifiable, Sendable {
     case year
     case none
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 
     public var label: String {
         switch self {
@@ -61,7 +65,9 @@ public enum ShelfSortOrder: String, CaseIterable, Identifiable, Sendable {
     case yearOldest
     case dateAddedNewest
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 
     public var label: String {
         switch self {

@@ -48,7 +48,9 @@ public final class BookReadingState: Identifiable {
         bookmarkColor = nil
     }
 
-    public var bookId: String { id }
+    public var bookId: String {
+        id
+    }
 
     public var progress: Double {
         ReadingProgressMath.progressRatio(ReadingProgressSnapshot(
@@ -67,25 +69,57 @@ public final class BookReadingState: Identifiable {
             !isCompleted && lastReadDate == nil
     }
 
-    public var isReading: Bool { !isUnread && !isCompleted }
+    public var isReading: Bool {
+        !isUnread && !isCompleted
+    }
 
     /// Copies reading-state fields from `book`, assigning only values that actually changed.
     func apply(_ book: MangaItem) { // swiftlint:disable:this cyclomatic_complexity
-        if currentPage != book.currentPage { currentPage = book.currentPage }
-        if totalPages != book.totalPages { totalPages = book.totalPages }
-        if lastReadDate != book.lastReadDate { lastReadDate = book.lastReadDate }
-        if isCompleted != book.isCompleted { isCompleted = book.isCompleted }
-        if isFavorite != book.isFavorite { isFavorite = book.isFavorite }
-        if preferredDirection != book.preferredDirection { preferredDirection = book.preferredDirection }
-        if singleCoverOverride != book.singleCoverOverride { singleCoverOverride = book.singleCoverOverride }
-        if spreadShiftOverride != book.spreadShiftOverride { spreadShiftOverride = book.spreadShiftOverride }
-        if preferredSpreadMode != book.preferredSpreadMode { preferredSpreadMode = book.preferredSpreadMode }
-        if preferredVerticalMode != book.preferredVerticalMode { preferredVerticalMode = book.preferredVerticalMode }
-        if preferredMarginCrop != book.preferredMarginCrop { preferredMarginCrop = book.preferredMarginCrop }
-        if chapterProgress != book.chapterProgress { chapterProgress = book.chapterProgress }
-        if syncedProgressRatio != book.syncedProgressRatio { syncedProgressRatio = book.syncedProgressRatio }
-        if syncedPositionTicks != book.syncedPositionTicks { syncedPositionTicks = book.syncedPositionTicks }
-        if remoteRunTimeTicks != book.remoteRunTimeTicks { remoteRunTimeTicks = book.remoteRunTimeTicks }
+        if currentPage != book.currentPage {
+            currentPage = book.currentPage
+        }
+        if totalPages != book.totalPages {
+            totalPages = book.totalPages
+        }
+        if lastReadDate != book.lastReadDate {
+            lastReadDate = book.lastReadDate
+        }
+        if isCompleted != book.isCompleted {
+            isCompleted = book.isCompleted
+        }
+        if isFavorite != book.isFavorite {
+            isFavorite = book.isFavorite
+        }
+        if preferredDirection != book.preferredDirection {
+            preferredDirection = book.preferredDirection
+        }
+        if singleCoverOverride != book.singleCoverOverride {
+            singleCoverOverride = book.singleCoverOverride
+        }
+        if spreadShiftOverride != book.spreadShiftOverride {
+            spreadShiftOverride = book.spreadShiftOverride
+        }
+        if preferredSpreadMode != book.preferredSpreadMode {
+            preferredSpreadMode = book.preferredSpreadMode
+        }
+        if preferredVerticalMode != book.preferredVerticalMode {
+            preferredVerticalMode = book.preferredVerticalMode
+        }
+        if preferredMarginCrop != book.preferredMarginCrop {
+            preferredMarginCrop = book.preferredMarginCrop
+        }
+        if chapterProgress != book.chapterProgress {
+            chapterProgress = book.chapterProgress
+        }
+        if syncedProgressRatio != book.syncedProgressRatio {
+            syncedProgressRatio = book.syncedProgressRatio
+        }
+        if syncedPositionTicks != book.syncedPositionTicks {
+            syncedPositionTicks = book.syncedPositionTicks
+        }
+        if remoteRunTimeTicks != book.remoteRunTimeTicks {
+            remoteRunTimeTicks = book.remoteRunTimeTicks
+        }
     }
 
     /// Writes this state's reading fields into `book`.

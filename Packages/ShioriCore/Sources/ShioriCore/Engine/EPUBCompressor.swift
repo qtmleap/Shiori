@@ -93,8 +93,12 @@ public enum EPUBCompressor {
 
         // Per EPUB OCF spec, `mimetype` must be the first entry and stored uncompressed.
         fileEntries.sort { lhs, rhs in
-            if lhs.path == "mimetype" { return true }
-            if rhs.path == "mimetype" { return false }
+            if lhs.path == "mimetype" {
+                return true
+            }
+            if rhs.path == "mimetype" {
+                return false
+            }
             return false
         }
 

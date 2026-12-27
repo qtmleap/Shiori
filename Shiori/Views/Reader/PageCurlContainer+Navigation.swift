@@ -9,7 +9,9 @@ extension PageCurlContainer.Coordinator {
     func step(by delta: Int) {
         guard !awaitsViewport else { return }
         queuedSteps += delta
-        if !isTransitioning { playQueuedSteps() }
+        if !isTransitioning {
+            playQueuedSteps()
+        }
     }
 
     private func turn(to target: ReaderPageAddress, forward: Bool) {
@@ -94,9 +96,13 @@ extension PageCurlContainer.Coordinator {
         // direction flips or when the move skipped pages.
         let isAdjacent = page(target, steppedBy: 1) == source || page(target, steppedBy: -1) == source
         let flips = direction(ofSlot: source.slotIndex) != direction(ofSlot: target.slotIndex)
-        if !isAdjacent || flips { neighbourReloadPending = true }
+        if !isAdjacent || flips {
+            neighbourReloadPending = true
+        }
         // UIKit may still hold the cached instance on the wrong side; present a new one instead.
-        if flips { removeFromCache(target) }
+        if flips {
+            removeFromCache(target)
+        }
     }
 
     /// The reader turned to `target`: remembers the position (`progress`, or the start of the page) and tells SwiftUI.
@@ -105,7 +111,9 @@ extension PageCurlContainer.Coordinator {
         navigationToken += 1
         moveCursor(to: target)
         if isPaginationPending(target.slotIndex) {
-            if let progress { pendingJumpProgress[target.slotIndex] = progress }
+            if let progress {
+                pendingJumpProgress[target.slotIndex] = progress
+            }
             deferProgress(forSlot: target.slotIndex, progress: progress)
         } else {
             recordProgress(at: target, progress: progress)
@@ -144,7 +152,9 @@ extension PageCurlContainer.Coordinator {
         guard let pageViewController, let controller = viewController(for: displayedPage) else { return }
         let token = beginTransition()
         // A fade swaps pages without scrolling, so nothing UIKit loaded for an earlier swipe may be reused.
-        if parent.transitionStyle == .fade { neighbourReloadPending = true }
+        if parent.transitionStyle == .fade {
+            neighbourReloadPending = true
+        }
         let completion: (Bool) -> Void = { [weak self] _ in
             // A newer transition owns the state when this one was interrupted.
             guard let self, token == transitionToken else { return }
@@ -249,7 +259,9 @@ extension PageCurlContainer.Coordinator {
             return
         }
         warmNeighbours()
-        if neighbourReloadPending { setNeedsNeighbourReload() }
+        if neighbourReloadPending {
+            setNeedsNeighbourReload()
+        }
     }
 
     /// Plays the requested steps in a single turn (several when taps came in during the last one). Steps beyond a
@@ -271,7 +283,9 @@ extension PageCurlContainer.Coordinator {
             }
             target = next
             remaining -= remaining.signum()
-            if isPaginationPending(target.slotIndex) { break }
+            if isPaginationPending(target.slotIndex) {
+                break
+            }
         }
         queuedSteps = remaining
         guard target != displayedPage else { return false }
@@ -342,7 +356,9 @@ extension PageCurlContainer.Coordinator {
             // A jump, tap or slot rebuild took over during the swipe and owns the cursor and transition state. UIKit may
             // still have put the swiped page on screen.
             setNeedsPresentationCheck()
-            if neighbourReloadPending { setNeedsNeighbourReload() }
+            if neighbourReloadPending {
+                setNeedsNeighbourReload()
+            }
             return
         }
         if completed, let current = pageViewController.viewControllers?.first as? ReaderSlotViewController {

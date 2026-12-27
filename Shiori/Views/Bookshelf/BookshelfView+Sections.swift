@@ -40,7 +40,9 @@ extension BookshelfView {
     }
 
     func deleteShelf(_ shelf: CustomShelf) {
-        if selectedShelfId == shelf.id { selectedShelfId = nil }
+        if selectedShelfId == shelf.id {
+            selectedShelfId = nil
+        }
         libraryStore.deleteShelf(id: shelf.id)
     }
 

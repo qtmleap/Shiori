@@ -41,7 +41,9 @@ enum ConnectionSecurityFeedback {
 
 extension JellyfinClient {
     /// Whether a download button would do anything. A refused login cannot fetch files either.
-    var canDownloadBooks: Bool { isConnected && !isAuthenticationExpired }
+    var canDownloadBooks: Bool {
+        isConnected && !isAuthenticationExpired
+    }
 }
 
 /// What the app may claim about the Jellyfin login.
@@ -94,8 +96,12 @@ enum PersistenceFeedback {
     static func importResult(
         count: Int, firstError: String?, writeError: String?,
     ) -> (message: String, isError: Bool) {
-        if let firstError { return (firstError, true) }
-        if let writeError { return (writeFailure(writeError), true) }
+        if let firstError {
+            return (firstError, true)
+        }
+        if let writeError {
+            return (writeFailure(writeError), true)
+        }
         return (String(localized: "\(count)冊をインポートしました"), false)
     }
 }
@@ -140,7 +146,9 @@ extension LibraryStore {
             }
         }
         // The other sync may have belonged to the login before this one, so only its success counts.
-        if let other = lastJellyfinSyncOutcome, case .completed = other { return other }
+        if let other = lastJellyfinSyncOutcome, case .completed = other {
+            return other
+        }
         return await syncJellyfinLibrary()
     }
 

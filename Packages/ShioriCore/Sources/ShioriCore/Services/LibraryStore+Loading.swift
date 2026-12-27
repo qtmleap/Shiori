@@ -47,7 +47,9 @@ extension LibraryStore {
         guard let snapshot = await loadSnapshotOrMarkFailed(writer), let writer else { return }
         let needsSanitize = (defaults?.integer(forKey: Self.sanitizedVersionKey) ?? 0) < LibrarySyncPlanner.catalogSchemaVersion
         // Stored rows prove the migration happened (also on installs that migrated before the marker existed).
-        if !snapshot.books.isEmpty { defaults?.set(true, forKey: Self.legacyMigratedKey) }
+        if !snapshot.books.isEmpty {
+            defaults?.set(true, forKey: Self.legacyMigratedKey)
+        }
         let legacyURL = defaults?.bool(forKey: Self.legacyMigratedKey) == true ? nil : legacyStateURL
         let unknownAuthor = ShioriL10n.text("作者不明")
         let context = accountContext
@@ -158,7 +160,9 @@ extension LibraryStore {
             additions.history.forEach { batch.upsertHistory($0) }
             mutations.forEach { batch.upsertPendingMutation($0) }
         }
-        for mutation in mutations { pendingPersistenceSeq[mutation.key] = sequence }
+        for mutation in mutations {
+            pendingPersistenceSeq[mutation.key] = sequence
+        }
     }
 
     private func isEditOfThisLaunch(_ mutation: PendingRemoteMutation) -> Bool {

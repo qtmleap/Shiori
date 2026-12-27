@@ -151,7 +151,9 @@ struct RootView: View {
             ShioriTabBarAppearance.apply(newValue)
         }
         .onChange(of: libraryStore.persistenceWriteError, initial: true) { _, reason in
-            if let reason { toastCenter.show(PersistenceFeedback.writeFailure(reason), isError: true) }
+            if let reason {
+                toastCenter.show(PersistenceFeedback.writeFailure(reason), isError: true)
+            }
         }
         .onChange(of: skippedRecordCountToReport, initial: true) { _, count in
             guard count > 0, !didReportSkippedRecords else { return }
@@ -159,7 +161,9 @@ struct RootView: View {
             toastCenter.show(PersistenceFeedback.skippedRecords(count), isError: true)
         }
         .onChange(of: jellyfinClient.isAuthenticationExpired) { _, isExpired in
-            if isExpired { toastCenter.show(SyncFeedback.authenticationExpiredMessage, isError: true) }
+            if isExpired {
+                toastCenter.show(SyncFeedback.authenticationExpiredMessage, isError: true)
+            }
         }
         .onAppear {
             opener.attach(library: libraryStore, toasts: toastCenter)

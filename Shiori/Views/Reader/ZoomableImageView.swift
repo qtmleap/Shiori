@@ -55,8 +55,14 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
     var lastLayoutSize: CGSize = .zero
     var loupeSnapshot: UIImage?
 
-    var pageIndices: [Int] { slot.pageIndices }
-    var isZoomed: Bool { isViewLoaded && scrollView.zoomScale > 1.02 }
+    var pageIndices: [Int] {
+        slot.pageIndices
+    }
+
+    var isZoomed: Bool {
+        isViewLoaded && scrollView.zoomScale > 1.02
+    }
+
     var canBeginSwipeDownDismiss: Bool {
         isViewLoaded && !isZoomed
     }
@@ -70,7 +76,9 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
     deinit {
         loadTasks.values.forEach { $0.task.cancel() }
@@ -207,9 +215,13 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
                 state.crop = full
             }
             state.surface.setNormalizedCrop(state.crop)
-            if previous != state.crop { needsLayout = true }
+            if previous != state.crop {
+                needsLayout = true
+            }
         }
-        if needsLayout { layoutPages() }
+        if needsLayout {
+            layoutPages()
+        }
     }
 
     func applyConfigurationVisuals() {

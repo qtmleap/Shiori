@@ -9,7 +9,9 @@ final class DirectoryQueryCache<Key: Equatable, Value> {
     private var entry: (key: Key, value: Value)?
 
     func value(for key: Key, compute: () -> Value) -> Value {
-        if let entry, entry.key == key { return entry.value }
+        if let entry, entry.key == key {
+            return entry.value
+        }
         let value = compute()
         entry = (key, value)
         return value
@@ -28,7 +30,9 @@ private struct DebouncedSearchModifier: ViewModifier {
                 try? await Task.sleep(for: .milliseconds(150))
                 guard !Task.isCancelled else { return }
             }
-            if query != trimmed { query = trimmed }
+            if query != trimmed {
+                query = trimmed
+            }
         }
     }
 }

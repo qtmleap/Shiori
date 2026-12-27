@@ -61,10 +61,14 @@ final class XHTMLContentWalker {
         }
         guard let element = node as? Element else { return }
         let tag = Self.localName(of: element)
-        if Self.skippedTags.contains(tag) || Self.isHidden(element) { return }
+        if Self.skippedTags.contains(tag) || Self.isHidden(element) {
+            return
+        }
         switch tag {
             case "br":
-                if svgDepth == 0 { builder.lineBreak() }
+                if svgDepth == 0 {
+                    builder.lineBreak()
+                }
             case "img", "image":
                 handleImage(element)
             case "svg":
@@ -79,13 +83,23 @@ final class XHTMLContentWalker {
     }
 
     private func walkContainer(_ element: Element, tag: String) {
-        if Self.headingTags.contains(tag), takeHeadingTitle(from: element) { return }
+        if Self.headingTags.contains(tag), takeHeadingTitle(from: element) {
+            return
+        }
         let isBlock = Self.blockTags.contains(tag)
-        if isBlock { builder.blockBreak() }
-        if tag == "pre" { preDepth += 1 }
+        if isBlock {
+            builder.blockBreak()
+        }
+        if tag == "pre" {
+            preDepth += 1
+        }
         walkChildren(of: element)
-        if tag == "pre" { preDepth -= 1 }
-        if isBlock { builder.blockBreak() }
+        if tag == "pre" {
+            preDepth -= 1
+        }
+        if isBlock {
+            builder.blockBreak()
+        }
     }
 
     /// Uses a heading as the page title only when it is the first content of the file's first text segment, and
@@ -125,7 +139,9 @@ final class XHTMLContentWalker {
         guard imageExists(resolved) else { return }
         if svgDepth == 0, isInlineImage(element) {
             let alt = ((try? element.attr("alt")) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if !alt.isEmpty { builder.appendText(alt, preserveWhitespace: false) }
+            if !alt.isEmpty {
+                builder.appendText(alt, preserveWhitespace: false)
+            }
             return
         }
         flushText()
@@ -138,7 +154,9 @@ final class XHTMLContentWalker {
     /// `<p><img/><br/>Figure 1</p>` therefore keeps its illustration page.
     private func isInlineImage(_ element: Element) -> Bool {
         let className = ((try? element.attr("class")) ?? "").lowercased()
-        if className.contains("gaiji") || builder.currentLineHasText { return true }
+        if className.contains("gaiji") || builder.currentLineHasText {
+            return true
+        }
         var node: Node = element
         while true {
             var sibling = node.nextSibling()
@@ -151,7 +169,9 @@ final class XHTMLContentWalker {
             }
             guard let parent = node.parent() as? Element else { return false }
             let tag = Self.localName(of: parent)
-            if Self.blockTags.contains(tag) || tag == "svg" { return false }
+            if Self.blockTags.contains(tag) || tag == "svg" {
+                return false
+            }
             node = parent
         }
     }
@@ -166,8 +186,12 @@ final class XHTMLContentWalker {
         }
         guard let element = node as? Element else { return .transparent }
         let tag = localName(of: element)
-        if tag == "br" || blockTags.contains(tag) { return .lineEnd }
-        if skippedTags.contains(tag) || tag == "svg" || isHidden(element) { return .transparent }
+        if tag == "br" || blockTags.contains(tag) {
+            return .lineEnd
+        }
+        if skippedTags.contains(tag) || tag == "svg" || isHidden(element) {
+            return .transparent
+        }
         return hasVisibleText(element) ? .visibleText : .transparent
     }
 
@@ -194,13 +218,17 @@ final class XHTMLContentWalker {
             let key = attr.getKey().lowercased()
             guard key == "src" || key == "href" || key.hasSuffix(":href") else { continue }
             let value = attr.getValue().trimmingCharacters(in: .whitespacesAndNewlines)
-            if !value.isEmpty, !value.hasPrefix("data:") { return value }
+            if !value.isEmpty, !value.hasPrefix("data:") {
+                return value
+            }
         }
         return nil
     }
 
     static func isHidden(_ element: Element) -> Bool {
-        if element.hasAttr("hidden") { return true }
+        if element.hasAttr("hidden") {
+            return true
+        }
         guard element.hasAttr("style") else { return false }
         let style = ((try? element.attr("style")) ?? "").lowercased().replacingOccurrences(of: " ", with: "")
         return style.contains("display:none") || style.contains("visibility:hidden")
@@ -209,11 +237,17 @@ final class XHTMLContentWalker {
     private static func hasVisibleText(_ element: Element) -> Bool {
         for child in element.getChildNodes() {
             if let text = child as? TextNode {
-                if !text.getWholeText().allSatisfy(XHTMLTextBuilder.isBlankCharacter) { return true }
+                if !text.getWholeText().allSatisfy(XHTMLTextBuilder.isBlankCharacter) {
+                    return true
+                }
             } else if let nested = child as? Element {
                 let tag = localName(of: nested)
-                if skippedTags.contains(tag) || tag == "svg" || isHidden(nested) { continue }
-                if hasVisibleText(nested) { return true }
+                if skippedTags.contains(tag) || tag == "svg" || isHidden(nested) {
+                    continue
+                }
+                if hasVisibleText(nested) {
+                    return true
+                }
             }
         }
         return false

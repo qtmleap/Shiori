@@ -100,7 +100,9 @@ public enum JellyfinBookSnapshot {
             do {
                 page = try await fetchPage(startIndex, pageSize)
             } catch {
-                if Task.isCancelled { throw CancellationError() }
+                if Task.isCancelled {
+                    throw CancellationError()
+                }
                 throw error
             }
             try Task.checkCancellation()
@@ -108,11 +110,15 @@ public enum JellyfinBookSnapshot {
 
             let total = try validate(page, startIndex: startIndex, pageSize: pageSize, expectedTotal: expectedTotal)
             expectedTotal = total
-            if total == 0 { return [] }
+            if total == 0 {
+                return []
+            }
             try register(page.items, into: &seen, startIndex: startIndex)
             collected.append(contentsOf: page.items)
 
-            if collected.count == total { return collected }
+            if collected.count == total {
+                return collected
+            }
             if collected.count > total {
                 throw JellyfinSnapshotError.totalCountChanged(expected: total, actual: collected.count)
             }

@@ -23,7 +23,9 @@ public struct LocalAuthenticationEvaluator: BiometricAuthEvaluating {
 
     public func unavailableReason() -> String? {
         var error: NSError?
-        if LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) { return nil }
+        if LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) {
+            return nil
+        }
         return error?.localizedDescription ?? ShioriL10n.text("このデバイスでは生体認証またはパスコードを利用できません。")
     }
 
@@ -103,7 +105,9 @@ public final class AppLockManager {
         }
     }
 
-    public var isAuthUnavailable: Bool { authUnavailableReason != nil }
+    public var isAuthUnavailable: Bool {
+        authUnavailableReason != nil
+    }
 
     public func setLockEnabled(_ enabled: Bool) async -> Bool {
         guard enabled != isLockEnabled else { return true }

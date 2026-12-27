@@ -10,7 +10,9 @@ final class BatchOperationTests: LibrarySandboxTestCase {
         sandbox = try makeSandbox()
     }
 
-    private func books(_ ids: String...) -> [MangaItem] { ids.map { MangaItem(id: $0, title: $0) } }
+    private func books(_ ids: String...) -> [MangaItem] {
+        ids.map { MangaItem(id: $0, title: $0) }
+    }
 
     // MARK: Catalog
 
@@ -59,7 +61,9 @@ final class BatchOperationTests: LibrarySandboxTestCase {
         let store = await sandbox.launchAndLoad()
         let urls = try (0 ..< 6).map { try comic("Book \($0)") }
         let importing = Task { await store.importLocalBooks(from: urls) }
-        while store.downloadManager.cachedFileNames.isEmpty { await Task.yield() }
+        while store.downloadManager.cachedFileNames.isEmpty {
+            await Task.yield()
+        }
         try await store.performEmergencyLockReset()
         let summary = await importing.value
 

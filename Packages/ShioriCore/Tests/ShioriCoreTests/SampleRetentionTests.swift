@@ -12,7 +12,9 @@ final class SampleRetentionTests: LibrarySandboxTestCase {
             MangaItem(id: id, title: id, source: .sample, localFileName: "\(id).epub", totalPages: 10)
         }
         func edit(_ id: String, _ change: (inout MangaItem) -> Void) {
-            for index in samples.indices where samples[index].id == id { change(&samples[index]) }
+            for index in samples.indices where samples[index].id == id {
+                change(&samples[index])
+            }
         }
         edit("started") { $0.currentPage = 4 }
         edit("chapter") { $0.chapterProgress = 0.5 }
@@ -24,7 +26,9 @@ final class SampleRetentionTests: LibrarySandboxTestCase {
             bookmarks: [ShioriBookmark(bookId: "bookmarked", bookTitle: "", pageIndex: 1, totalPages: 10)],
             history: [ReadingHistoryEntry(bookId: "history", bookTitle: "", pageIndex: 0, totalPages: 10)],
         ))
-        for sample in samples { try sandbox.writeBookFile("\(sample.id).epub") }
+        for sample in samples {
+            try sandbox.writeBookFile("\(sample.id).epub")
+        }
     }
 
     private func assertOnlyTheUntouchedSampleIsGone(

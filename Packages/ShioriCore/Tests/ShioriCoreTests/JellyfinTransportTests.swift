@@ -20,7 +20,9 @@ final class JellyfinTransportTests: TransportProbeTestCase {
         struct ResponseType: Decodable, Sendable {
             let decodedOnMainThread: Bool
 
-            init(from _: any Decoder) { decodedOnMainThread = Thread.isMainThread }
+            init(from _: any Decoder) {
+                decodedOnMainThread = Thread.isMainThread
+            }
         }
 
         let method = HTTPMethod.get

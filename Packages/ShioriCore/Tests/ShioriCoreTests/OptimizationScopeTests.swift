@@ -17,7 +17,9 @@ final class OptimizationScopeTests: XCTestCase {
         harness.tearDown()
     }
 
-    private func fileURL(_ id: String) -> URL { harness.booksDirectory.appendingPathComponent("\(id).epub") }
+    private func fileURL(_ id: String) -> URL {
+        harness.booksDirectory.appendingPathComponent("\(id).epub")
+    }
 
     private func addBook(_ id: String, source: BookSource, body: Data) throws -> MangaItem {
         try body.write(to: fileURL(id))
@@ -82,7 +84,9 @@ final class OptimizationScopeTests: XCTestCase {
         let ids = ["smaller", "same", "broken", "failing", "done"]
         store.books = try ids.map { id in
             var book = try addBook(id, source: .jellyfin, body: large)
-            if id == "done" { book.optimizedQuality = .compact }
+            if id == "done" {
+                book.optimizedQuality = .compact
+            }
             return book
         }
         _ = compress(to: ["smaller": small, "same": large, "broken": broken])

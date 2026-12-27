@@ -18,7 +18,9 @@ enum ReaderHUDSubtitle {
               let start = text.range(of: open, options: .backwards)?.lowerBound, start != text.startIndex
         {
             let inner = text[text.index(after: start) ..< text.index(before: text.endIndex)]
-            if Int(inner) != nil { break }
+            if Int(inner) != nil {
+                break
+            }
             text = String(text[..<start]).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return text.filter { !$0.isWhitespace }

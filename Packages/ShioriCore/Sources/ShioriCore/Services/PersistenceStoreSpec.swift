@@ -131,7 +131,9 @@ struct PersistentStoreFiles {
     }
 
     func erase() throws {
-        for file in existingFiles { try FileManager.default.removeItem(at: file) }
+        for file in existingFiles {
+            try FileManager.default.removeItem(at: file)
+        }
         guard existingFiles.isEmpty else { throw PersistenceRecoveryError.filesNotErased }
     }
 }

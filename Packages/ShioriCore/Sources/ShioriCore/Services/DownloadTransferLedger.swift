@@ -57,7 +57,9 @@ struct PersistedDownloadAttempt: Codable, Equatable, Sendable {
         return copy
     }
 
-    var attempt: DownloadAttempt { DownloadAttempt(bookId: bookId, token: token) }
+    var attempt: DownloadAttempt {
+        DownloadAttempt(bookId: bookId, token: token)
+    }
 
     func belongs(to scope: JellyfinLibraryScope?) -> Bool {
         guard let scope, let serverId, let userId else { return false }
@@ -169,10 +171,17 @@ final class DownloadTransferLedger {
         save()
     }
 
-    var activeAttempts: [PersistedDownloadAttempt] { Array(contents.activeAttempts.values) }
-    var completions: [PersistedDownloadCompletion] { (contents.completions ?? [:]).values.map(\.self) }
+    var activeAttempts: [PersistedDownloadAttempt] {
+        Array(contents.activeAttempts.values)
+    }
 
-    func completion(forBookId bookId: String) -> PersistedDownloadCompletion? { contents.completions?[bookId] }
+    var completions: [PersistedDownloadCompletion] {
+        (contents.completions ?? [:]).values.map(\.self)
+    }
+
+    func completion(forBookId bookId: String) -> PersistedDownloadCompletion? {
+        contents.completions?[bookId]
+    }
 
     func isCancelled(_ token: UUID) -> Bool {
         contents.cancelledTokens[token.uuidString] != nil
@@ -227,7 +236,9 @@ final class DownloadTransferLedger {
     func end(bookId: String, token: UUID, completion: PersistedDownloadCompletion? = nil) {
         guard contents.activeAttempts[bookId]?.token == token else { return }
         contents.activeAttempts[bookId] = nil
-        if let completion { contents.completions = (contents.completions ?? [:]).merging([bookId: completion]) { $1 } }
+        if let completion {
+            contents.completions = (contents.completions ?? [:]).merging([bookId: completion]) { $1 }
+        }
         save()
     }
 
@@ -251,10 +262,14 @@ final class DownloadTransferLedger {
         // While the file is behind, it may still hold an attempt that is already over here.
         guard !attempts.isEmpty || (writeError != nil && !bookIds.isEmpty) else { return [] }
         if recordTombstones {
-            for attempt in attempts { contents.cancelledTokens[attempt.token.uuidString] = now }
+            for attempt in attempts {
+                contents.cancelledTokens[attempt.token.uuidString] = now
+            }
         }
         save()
-        if writeError != nil { fallback?.insert(bookIds) }
+        if writeError != nil {
+            fallback?.insert(bookIds)
+        }
         return attempts
     }
 
@@ -269,7 +284,9 @@ final class DownloadTransferLedger {
 
     /// Writes what an earlier change could not. Does nothing when the file is up to date.
     func retryFailedSave() {
-        if writeError != nil { save() }
+        if writeError != nil {
+            save()
+        }
     }
 
     private func save() {

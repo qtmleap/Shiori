@@ -56,7 +56,9 @@ extension DownloadManager {
         }
         ledger.enqueue(requeued)
         cancelDownloads(bookIds: rejected)
-        if let resumingClient { resumeWaitingDownloads(with: resumingClient) }
+        if let resumingClient {
+            resumeWaitingDownloads(with: resumingClient)
+        }
         continueQueues()
     }
 

@@ -13,8 +13,13 @@ public struct MangaSeriesGroup: Identifiable, Hashable, Sendable {
 
     /// Stable book IDs of this group. Snapshot `books` copies may carry stale reading progress;
     /// resolve live values with `LibraryStore.book(id:)` / `CatalogStore.book(id:)` before opening a reader.
-    public var bookIds: [String] { books.map(\.id) }
-    public var representativeBook: MangaItem? { books.first }
+    public var bookIds: [String] {
+        books.map(\.id)
+    }
+
+    public var representativeBook: MangaItem? {
+        books.first
+    }
 
     public var latestActivityDate: Date {
         books.compactMap(\.lastReadDate).max() ?? books.map(\.dateAdded).max() ?? .distantPast

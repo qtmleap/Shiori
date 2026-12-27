@@ -13,7 +13,9 @@ final class BookRemovalTests: LibrarySandboxTestCase {
             MangaItem(id: "local", title: "Local", localFileName: "local.epub"),
             MangaItem(id: "other", title: "Other", localFileName: "other.epub"),
         ]))
-        for name in ["jf-1.epub", "local.epub", "other.epub"] { try sandbox.writeBookFile(name) }
+        for name in ["jf-1.epub", "local.epub", "other.epub"] {
+            try sandbox.writeBookFile(name)
+        }
         let store = await sandbox.launchAndLoad()
         return (sandbox, store)
     }
@@ -102,7 +104,9 @@ final class BookRemovalTests: LibrarySandboxTestCase {
 
     func testRemovingALocalBookDeletesItsFileAndAnnotations() async throws {
         let (sandbox, store) = try await makeLibrary()
-        for id in ["local", "jf-1"] { try annotate(store, id) }
+        for id in ["local", "jf-1"] {
+            try annotate(store, id)
+        }
         var spoofed = try XCTUnwrap(store.book(id: "local"))
         spoofed.source = .jellyfin
         spoofed.localFileName = "jf-1.epub"

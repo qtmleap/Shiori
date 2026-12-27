@@ -9,13 +9,17 @@ private final class CompressionGate: Sendable {
     private let cancellation = OSAllocatedUnfairLock(initialState: false)
 
     /// `true` when the compression task had been cancelled by the time it was released.
-    var sawCancellation: Bool { cancellation.withLock { $0 } }
+    var sawCancellation: Bool {
+        cancellation.withLock { $0 }
+    }
 
     func hold() async {
         reached.continuation.yield()
         let release = released.stream
         // Unstructured, so that a cancelled compressor still waits for the test.
-        await Task.detached { for await _ in release { break } }.value
+        await Task.detached { for await _ in release {
+            break
+        } }.value
         let cancelled = Task.isCancelled
         cancellation.withLock { $0 = cancelled }
     }
@@ -24,12 +28,19 @@ private final class CompressionGate: Sendable {
     func waitUntilReached(timeout: TimeInterval = 60) async -> Bool {
         let continuation = reached.continuation
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { continuation.finish() }
-        for await _ in reached.stream { return true }
+        for await _ in reached.stream {
+            return true
+        }
         return false
     }
 
-    func release() { released.continuation.yield() }
-    func batchEnded() { reached.continuation.finish() }
+    func release() {
+        released.continuation.yield()
+    }
+
+    func batchEnded() {
+        reached.continuation.finish()
+    }
 }
 
 /// Holds a finished parse back until the test releases it, so an eviction can overtake it.
@@ -44,7 +55,9 @@ private final class ParseGate: Sendable {
         return document
     }
 
-    func release() { released.signal() }
+    func release() {
+        released.signal()
+    }
 }
 
 @MainActor

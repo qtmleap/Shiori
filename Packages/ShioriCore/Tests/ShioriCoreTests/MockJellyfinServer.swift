@@ -53,7 +53,9 @@ final class MockJellyfinServer: Sendable {
     /// See `MockJellyfinServer+Authentication.swift`.
     let authentication = OSAllocatedUnfairLock(initialState: Authentication())
 
-    var url: String { "http://\(host):8096" }
+    var url: String {
+        "http://\(host):8096"
+    }
 
     init(items: [String: Item]) {
         state.withLock { $0.items = items }
@@ -78,23 +80,41 @@ final class MockJellyfinServer: Sendable {
 
     // MARK: Test Controls
 
-    var calls: [Call] { state.withLock { $0.calls } }
-    /// Everything that changes user data.
-    var writes: [Call] { calls.filter { $0.method != "GET" } }
-    var progressPosts: [Call] { calls.filter { $0.method == "POST" && $0.endpoint == "UserData" } }
+    var calls: [Call] {
+        state.withLock { $0.calls }
+    }
 
-    func item(_ id: String) -> Item? { state.withLock { $0.items[id] } }
+    /// Everything that changes user data.
+    var writes: [Call] {
+        calls.filter { $0.method != "GET" }
+    }
+
+    var progressPosts: [Call] {
+        calls.filter { $0.method == "POST" && $0.endpoint == "UserData" }
+    }
+
+    func item(_ id: String) -> Item? {
+        state.withLock { $0.items[id] }
+    }
+
     func update(_ id: String, _ change: @Sendable (inout Item) -> Void) {
         state.withLock { change(&$0.items[id, default: Item()]) }
     }
 
-    func setStatus(_ status: Int?, itemId: String) { state.withLock { $0.statusByItemId[itemId] = status } }
+    func setStatus(_ status: Int?, itemId: String) {
+        state.withLock { $0.statusByItemId[itemId] = status }
+    }
 
-    func setListingStatus(_ status: Int?) { state.withLock { $0.listingStatus = status } }
+    func setListingStatus(_ status: Int?) {
+        state.withLock { $0.listingStatus = status }
+    }
 
     /// Withholds responses of `endpoint` until `release()`. Reads are answered with the state at arrival, writes take
     /// effect on release (a slow server).
-    func hold(_ endpoint: String) { state.withLock { $0.heldEndpoint = endpoint } }
+    func hold(_ endpoint: String) {
+        state.withLock { $0.heldEndpoint = endpoint }
+    }
+
     func release() {
         let held = state.withLock { state in
             defer { state.held = [] }
@@ -140,7 +160,9 @@ final class MockJellyfinServer: Sendable {
 
     private static func read(_ call: Call, state: State) -> (Int, Data) {
         guard let id = call.itemId else {
-            if let status = state.listingStatus { return (status, Data()) }
+            if let status = state.listingStatus {
+                return (status, Data())
+            }
             let items = state.items.sorted { $0.key < $1.key }.map { id, item in
                 JellyfinBaseItem(
                     id: id,
@@ -155,7 +177,9 @@ final class MockJellyfinServer: Sendable {
             let page = JellyfinItemsResponse(items: items, totalRecordCount: items.count)
             return (200, (try? JSONEncoder().encode(page)) ?? Data())
         }
-        if let status = state.statusByItemId[id] { return (status, Data()) }
+        if let status = state.statusByItemId[id] {
+            return (status, Data())
+        }
         guard let item = state.items[id] else { return (404, Data()) }
         return (200, (try? JSONEncoder().encode(item.userData)) ?? Data())
     }
@@ -163,7 +187,9 @@ final class MockJellyfinServer: Sendable {
     private func write(_ call: Call) -> Int {
         state.withLock { state in
             guard let id = call.itemId else { return 400 }
-            if let status = state.statusByItemId[id] { return status }
+            if let status = state.statusByItemId[id] {
+                return status
+            }
             guard var item = state.items[id] else { return 404 }
             switch (call.endpoint, call.method) {
                 case ("UserData", "POST"):
@@ -184,7 +210,9 @@ final class MockJellyfinServer: Sendable {
 
     /// `URLProtocol` receives bodies as a stream.
     static func body(of request: URLRequest) -> Data? {
-        if let body = request.httpBody { return body }
+        if let body = request.httpBody {
+            return body
+        }
         guard let stream = request.httpBodyStream else { return nil }
         stream.open()
         defer { stream.close() }
@@ -198,8 +226,14 @@ final class MockJellyfinServer: Sendable {
 }
 
 private final class MockJellyfinProtocol: URLProtocol {
-    override static func canInit(with _: URLRequest) -> Bool { true }
-    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canInit(with _: URLRequest) -> Bool {
+        true
+    }
+
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
     override func stopLoading() {}
 
     override func startLoading() {

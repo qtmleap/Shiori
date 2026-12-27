@@ -7,7 +7,9 @@ final class SignedOutLibraryTests: LibrarySandboxTestCase {
     private let (alice, bob) = (scope("alice"), scope("bob"))
     private let local = MangaItem(id: "local", title: "Local")
 
-    private func visible(_ store: LibraryStore) -> Set<String> { Set(store.books.map(\.id)) }
+    private func visible(_ store: LibraryStore) -> Set<String> {
+        Set(store.books.map(\.id))
+    }
 
     // MARK: Never asked
 
@@ -33,7 +35,9 @@ final class SignedOutLibraryTests: LibrarySandboxTestCase {
             let sandbox = try makeSandbox()
             try await sandbox.seed(.init(books: rows + [local]))
             // Only what is downloaded is offered at all (see `RetainedDownloadsTests`).
-            for row in rows { try sandbox.writeBookFile("\(row.id).epub") }
+            for row in rows {
+                try sandbox.writeBookFile("\(row.id).epub")
+            }
             let store = await sandbox.launchAndLoad()
             XCTAssertEqual(visible(store), install.visible.union(["local"]), name)
             await store.flushPendingWrites()
@@ -112,7 +116,9 @@ final class SignedOutLibraryTests: LibrarySandboxTestCase {
                 )
             },
         ))
-        for name in ["jf-1.epub", "jf-2.epub"] { try sandbox.writeBookFile(name) }
+        for name in ["jf-1.epub", "jf-2.epub"] {
+            try sandbox.writeBookFile(name)
+        }
         let store = await sandbox.launchAndLoad()
         store.cacheJellyfinFolder(parentId: "ROOT", items: [Self.remoteItem("folder")])
         XCTAssertEqual(visible(store), ["jf-1", "jf-4", "local"])

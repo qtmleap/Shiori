@@ -22,11 +22,15 @@ final class PaginatedTextPageView: UIView {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
     /// Shows page `pageIndex` (clamped) of `layout`. A palette-only change just repaints.
     func configure(layout: TextChapterLayout, pageIndex: Int, palette: TextChapterPalette) {
-        if layout !== self.layout || pageIndex != self.pageIndex { lookUp.cancel() }
+        if layout !== self.layout || pageIndex != self.pageIndex {
+            lookUp.cancel()
+        }
         self.layout = layout
         self.pageIndex = min(max(pageIndex, 0), layout.pageCount - 1)
         self.palette = palette

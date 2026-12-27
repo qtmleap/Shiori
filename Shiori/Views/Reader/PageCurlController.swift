@@ -9,7 +9,9 @@ struct TextPositionSnapshot: Equatable {
     var subPageCount: Int
     var progress: Double
 
-    var isAtChapterEnd: Bool { subPageCount > 0 && subPageIndex >= subPageCount - 1 }
+    var isAtChapterEnd: Bool {
+        subPageCount > 0 && subPageIndex >= subPageCount - 1
+    }
 }
 
 /// Imperative handle to the live page container (for slider-driven colour changes and loupe snapshots).
@@ -75,11 +77,25 @@ final class FullscreenPageViewController: UIPageViewController {
     /// Size or safe area changed (text pages are laid out for both).
     var onViewportChange: (() -> Void)?
 
-    override var prefersStatusBarHidden: Bool { hidesSystemBars }
-    override var prefersHomeIndicatorAutoHidden: Bool { hidesSystemBars }
-    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
-    override var childForStatusBarHidden: UIViewController? { nil }
-    override var childForHomeIndicatorAutoHidden: UIViewController? { nil }
+    override var prefersStatusBarHidden: Bool {
+        hidesSystemBars
+    }
+
+    override var prefersHomeIndicatorAutoHidden: Bool {
+        hidesSystemBars
+    }
+
+    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation {
+        .fade
+    }
+
+    override var childForStatusBarHidden: UIViewController? {
+        nil
+    }
+
+    override var childForHomeIndicatorAutoHidden: UIViewController? {
+        nil
+    }
 
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
         (dataSource as? PageCurlContainer.Coordinator)?.turnPage(accessibilityScroll: direction) ?? false

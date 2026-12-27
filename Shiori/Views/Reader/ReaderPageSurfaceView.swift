@@ -33,7 +33,9 @@ final class ReaderPageSurfaceView: UIView {
     private let invert = CALayer() // white, difference blend -> 1 - c
     private let warmth = CALayer() // multiply by (1, 1-0.12s, 1-0.38s)
 
-    private var overlays: [CALayer] { [contrastBoost, contrastDim, grayscale, brightness, invert, warmth] }
+    private var overlays: [CALayer] {
+        [contrastBoost, contrastDim, grayscale, brightness, invert, warmth]
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -60,7 +62,9 @@ final class ReaderPageSurfaceView: UIView {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()

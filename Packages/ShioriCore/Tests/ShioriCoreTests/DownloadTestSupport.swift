@@ -28,7 +28,9 @@ final class DownloadHarness {
         MangaItem(id: bookId, title: "Book", source: .jellyfin, jellyfinItemId: itemId)
     }
 
-    var progress: BookDownloadProgress { manager.progress(for: item) }
+    var progress: BookDownloadProgress {
+        manager.progress(for: item)
+    }
 
     init(persistsLedger: Bool = false) throws {
         temporaryDirectory = FileManager.default.temporaryDirectory
@@ -108,9 +110,13 @@ private final class StubDownloadProtocol: URLProtocol {
         stubs.withLock { $0[itemId] = stub }
     }
 
-    override static func canInit(with _: URLRequest) -> Bool { true }
+    override static func canInit(with _: URLRequest) -> Bool {
+        true
+    }
 
-    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
 
     override func startLoading() {
         guard let url = request.url,
@@ -139,8 +145,13 @@ final class ExtractionGate: Sendable {
     let release = DispatchSemaphore(value: 0)
     private let state = OSAllocatedUnfairLock(initialState: (started: 0, finished: 0))
 
-    var started: Int { state.withLock { $0.started } }
-    var finished: Int { state.withLock { $0.finished } }
+    var started: Int {
+        state.withLock { $0.started }
+    }
+
+    var finished: Int {
+        state.withLock { $0.finished }
+    }
 
     /// Reads first, so the held result describes the file as it was before the test changes it.
     func read(_ url: URL) -> DownloadedBookInfo? {
@@ -149,7 +160,9 @@ final class ExtractionGate: Sendable {
             state.started += 1
             return state.started == 1
         }
-        if isFirst { _ = release.wait(timeout: .now() + 10) }
+        if isFirst {
+            _ = release.wait(timeout: .now() + 10)
+        }
         state.withLock { $0.finished += 1 }
         return info
     }
@@ -166,13 +179,20 @@ final class ValidationGate: Sendable {
     let release = DispatchSemaphore(value: 0)
     private let state = OSAllocatedUnfairLock(initialState: State())
 
-    var firstURL: URL? { state.withLock { $0.firstURL } }
-    var firstSawCancellation: Bool? { state.withLock { $0.firstSawCancellation } }
+    var firstURL: URL? {
+        state.withLock { $0.firstURL }
+    }
+
+    var firstSawCancellation: Bool? {
+        state.withLock { $0.firstSawCancellation }
+    }
 
     func validate(_ url: URL) throws -> ValidatedBookMetadata {
         let isFirst = state.withLock { state in
             state.calls += 1
-            if state.calls == 1 { state.firstURL = url }
+            if state.calls == 1 {
+                state.firstURL = url
+            }
             return state.calls == 1
         }
         if isFirst {
@@ -225,7 +245,9 @@ enum DownloadFixtures {
                 noise = noise &* 1_664_525 &+ 1_013_904_223
                 let value = UInt8(40 + 160 * (x + y) / (width + height) + Int(noise >> 24) % 16)
                 let offset = (y * width + x) * 4
-                for channel in 0 ..< 3 { pixels[offset + channel] = value }
+                for channel in 0 ..< 3 {
+                    pixels[offset + channel] = value
+                }
             }
         }
         let image = pixels.withUnsafeMutableBytes { buffer in

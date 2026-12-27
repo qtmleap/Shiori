@@ -144,7 +144,9 @@ public final class LibraryAutoSyncCoordinator {
         currentRun = run
         defer {
             run.retire()
-            if currentRun === run { currentRun = nil }
+            if currentRun === run {
+                currentRun = nil
+            }
         }
         // Changes made while backgrounded (or before the first run) were never announced to us.
         markGap()
@@ -258,7 +260,9 @@ public final class LibraryAutoSyncCoordinator {
     private func armCatchUp(_ run: Run, notBefore: Date) {
         guard isLive(run) else { return }
         let fireAt = max(notBefore, nextCatchUpAllowedAt ?? .distantPast)
-        if run.catchUpTask != nil, let scheduled = run.catchUpAt, scheduled <= fireAt { return }
+        if run.catchUpTask != nil, let scheduled = run.catchUpAt, scheduled <= fireAt {
+            return
+        }
         run.catchUpTask?.cancel()
         run.catchUpAt = fireAt
         run.catchUpTask = Task { [weak self] in
@@ -335,7 +339,9 @@ extension LibraryAutoSyncCoordinator {
             return
         }
         // An announced change may postdate the external fetch; only our own sync may cover it.
-        if lastEventMark <= coveredMark { coveredMark = max(coveredMark, mark) }
+        if lastEventMark <= coveredMark {
+            coveredMark = max(coveredMark, mark)
+        }
         recordSuccess()
     }
 

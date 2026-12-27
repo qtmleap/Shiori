@@ -10,7 +10,9 @@ public enum KeychainReadResult: Equatable, Sendable {
     case error(OSStatus)
 
     public var value: String? {
-        if case let .found(value) = self { return value }
+        if case let .found(value) = self {
+            return value
+        }
         return nil
     }
 }

@@ -48,7 +48,9 @@ public final class ShioriSwiftDataStore {
     public func upsertBooksBatch(_ items: [MangaItem]) -> Int {
         do {
             let changed = try ShioriBookWriter.upsert(items, in: context)
-            if context.hasChanges { try context.save() }
+            if context.hasChanges {
+                try context.save()
+            }
             return changed
         } catch {
             context.rollback()
@@ -107,7 +109,9 @@ public final class ShioriSwiftDataStore {
 
     public func replaceHistory(_ entries: [ReadingHistoryEntry]) {
         let existing = (try? context.fetch(FetchDescriptor<CachedReadingHistoryEntity>())) ?? []
-        for entity in existing { context.delete(entity) }
+        for entity in existing {
+            context.delete(entity)
+        }
         for entry in entries.prefix(120) {
             context.insert(CachedReadingHistoryEntity(from: entry))
         }
@@ -118,7 +122,9 @@ public final class ShioriSwiftDataStore {
 
     public func replaceShelves(_ shelves: [CustomShelf]) {
         let existing = (try? context.fetch(FetchDescriptor<CachedCustomShelfEntity>())) ?? []
-        for entity in existing { context.delete(entity) }
+        for entity in existing {
+            context.delete(entity)
+        }
         for (idx, shelf) in shelves.enumerated() {
             context.insert(CachedCustomShelfEntity(from: shelf, sortOrder: idx))
         }

@@ -7,7 +7,9 @@ extension MangaItem {
     ]
 
     /// `true` for PDFs that say so. Others are only recognized by their content (`PDFDocumentReader.isPDF(at:)`).
-    var isPDF: Bool { normalizedFileExtension == "pdf" }
+    var isPDF: Bool {
+        normalizedFileExtension == "pdf"
+    }
 
     /// Lowercased extension without its leading dot; `nil` when neither the book nor its local file has one.
     ///

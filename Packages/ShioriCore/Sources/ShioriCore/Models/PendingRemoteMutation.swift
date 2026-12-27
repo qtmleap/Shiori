@@ -36,7 +36,10 @@ public struct PendingRemoteMutationKey: Hashable, Sendable {
 
 /// A local favorite / progress edit that still has to reach the Jellyfin server.
 public struct PendingRemoteMutation: Identifiable, Hashable, Sendable {
-    public var id: String { key.storageKey }
+    public var id: String {
+        key.storageKey
+    }
+
     public let key: PendingRemoteMutationKey
     public let jellyfinItemId: String
     /// Monotonically increasing per-key generation for ack fencing.

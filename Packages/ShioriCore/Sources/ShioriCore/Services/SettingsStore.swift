@@ -18,15 +18,27 @@ public final class SettingsStore {
     }
 
     public var shelfAppearance: ShelfAppearance {
-        didSet { if settings.shelfAppearance != shelfAppearance { settings.shelfAppearance = shelfAppearance } }
+        didSet {
+            if settings.shelfAppearance != shelfAppearance {
+                settings.shelfAppearance = shelfAppearance
+            }
+        }
     }
 
     public var shelfLayout: ShelfLayout {
-        didSet { if settings.shelfLayout != shelfLayout { settings.shelfLayout = shelfLayout } }
+        didSet {
+            if settings.shelfLayout != shelfLayout {
+                settings.shelfLayout = shelfLayout
+            }
+        }
     }
 
     public var stackSeriesOnShelf: Bool {
-        didSet { if settings.stackSeriesOnShelf != stackSeriesOnShelf { settings.stackSeriesOnShelf = stackSeriesOnShelf } }
+        didSet {
+            if settings.stackSeriesOnShelf != stackSeriesOnShelf {
+                settings.stackSeriesOnShelf = stackSeriesOnShelf
+            }
+        }
     }
 
     public internal(set) var didSeedSamples: Bool
@@ -51,9 +63,15 @@ public final class SettingsStore {
     }
 
     private func syncMirrorsFromSettings() {
-        if shelfAppearance != settings.shelfAppearance { shelfAppearance = settings.shelfAppearance }
-        if shelfLayout != settings.shelfLayout { shelfLayout = settings.shelfLayout }
-        if stackSeriesOnShelf != settings.stackSeriesOnShelf { stackSeriesOnShelf = settings.stackSeriesOnShelf }
+        if shelfAppearance != settings.shelfAppearance {
+            shelfAppearance = settings.shelfAppearance
+        }
+        if shelfLayout != settings.shelfLayout {
+            shelfLayout = settings.shelfLayout
+        }
+        if stackSeriesOnShelf != settings.stackSeriesOnShelf {
+            stackSeriesOnShelf = settings.stackSeriesOnShelf
+        }
     }
 
     /// Persists `settings` and the sample-seed flag.

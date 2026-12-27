@@ -24,7 +24,9 @@ final class BookmarkPrecisionTests: LibrarySandboxTestCase {
         let sandbox = try makeSandbox()
         try await sandbox.seed(.init(books: [book]))
         let store = await sandbox.launchAndLoad()
-        for (progress, note) in [(0.75, "late"), (0.25, "early"), (0.0, "start")] { add(store, progress: progress, note: note) }
+        for (progress, note) in [(0.75, "late"), (0.25, "early"), (0.0, "start")] {
+            add(store, progress: progress, note: note)
+        }
         add(store, page: 1, note: "previous page")
         await store.flushPendingWrites()
 
@@ -89,7 +91,9 @@ final class ReaderPolishTests: XCTestCase {
             XCTAssertEqual(stored, [mode])
             let label = mode.label.lowercased()
             XCTAssertFalse(label.isEmpty)
-            for brand in ["ibunko", "kindle", "books", "apple", "amazon"] { XCTAssertFalse(label.contains(brand), label) }
+            for brand in ["ibunko", "kindle", "books", "apple", "amazon"] {
+                XCTAssertFalse(label.contains(brand), label)
+            }
         }
         XCTAssertEqual(Set(ReaderInteractionMode.allCases.map(\.label)).count, 3)
     }
@@ -148,7 +152,10 @@ final class AppLockFailClosedTests: XCTestCase {
         var reason: String? = "no passcode"
         private(set) var evaluations = 0
 
-        func unavailableReason() -> String? { reason }
+        func unavailableReason() -> String? {
+            reason
+        }
+
         func evaluate(reason _: String) async throws -> Bool {
             evaluations += 1
             return true

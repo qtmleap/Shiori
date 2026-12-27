@@ -15,11 +15,25 @@ final class LibrarySandbox {
     var cacheErasureError: (any Error)?
     private let suiteName: String
 
-    var storeURL: URL { directory.appendingPathComponent("library.sqlite") }
-    var legacyURL: URL { directory.appendingPathComponent("legacy.json") }
-    var booksDirectory: URL { directory.appendingPathComponent("books", isDirectory: true) }
-    var backupsDirectory: URL { directory.appendingPathComponent("backups", isDirectory: true) }
-    var ledgerURL: URL { directory.appendingPathComponent("ledger/ledger.json") }
+    var storeURL: URL {
+        directory.appendingPathComponent("library.sqlite")
+    }
+
+    var legacyURL: URL {
+        directory.appendingPathComponent("legacy.json")
+    }
+
+    var booksDirectory: URL {
+        directory.appendingPathComponent("books", isDirectory: true)
+    }
+
+    var backupsDirectory: URL {
+        directory.appendingPathComponent("backups", isDirectory: true)
+    }
+
+    var ledgerURL: URL {
+        directory.appendingPathComponent("ledger/ledger.json")
+    }
 
     init() throws {
         suiteName = "library-sandbox-\(UUID().uuidString)"
@@ -56,7 +70,9 @@ final class LibrarySandbox {
             clearCoverMemory: { [weak self] in self?.coverMemoryClears += 1 },
             resetCovers: { [weak self] in self?.coverResets += 1 },
             eraseAll: { [weak self] in
-                if let error = self?.cacheErasureError { throw error }
+                if let error = self?.cacheErasureError {
+                    throw error
+                }
                 self?.cacheErasures += 1
             },
         )

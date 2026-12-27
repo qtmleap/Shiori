@@ -43,7 +43,9 @@ extension LibraryStore {
         Task { @MainActor [weak self] in
             let recency = OutboxRecencyPolicy(checkServerRecency: false)
             guard let outcome = await self?.send(mutation, sessionKey: sessionKey, recency: recency) else { return }
-            if outcome.isTransientFailure { self?.scheduleOutboxBackoff() }
+            if outcome.isTransientFailure {
+                self?.scheduleOutboxBackoff()
+            }
         }
     }
 
@@ -54,7 +56,9 @@ extension LibraryStore {
             guard !Task.isCancelled, let self else { return }
             progressPushDelayTasks[key] = nil
             lastProgressPushAt[key] = nil
-            if let latest = pendingRemoteMutations[key] { schedulePush(latest) }
+            if let latest = pendingRemoteMutations[key] {
+                schedulePush(latest)
+            }
         }
     }
 
@@ -70,12 +74,18 @@ extension LibraryStore {
     }
 
     func flushOutbox(checkServerRecency: Bool) async -> OutboxFlushReport {
-        if !catalog.isLoaded { await waitUntilLoaded() }
+        if !catalog.isLoaded {
+            await waitUntilLoaded()
+        }
         rebindToCurrentSession()
         while let active = activeOutboxFlush {
-            if checkServerRecency, active.sessionKey == currentJellyfinSyncKey() { active.recency.checkServerRecency = true }
+            if checkServerRecency, active.sessionKey == currentJellyfinSyncKey() {
+                active.recency.checkServerRecency = true
+            }
             let report = await active.task.value
-            if active.sessionKey == currentJellyfinSyncKey() { return report }
+            if active.sessionKey == currentJellyfinSyncKey() {
+                return report
+            }
         }
         guard canSendOutbox, let sessionKey = currentJellyfinSyncKey() else { return OutboxFlushReport() }
         let recency = OutboxRecencyPolicy(checkServerRecency: checkServerRecency)
@@ -114,12 +124,16 @@ extension LibraryStore {
         // Repeats for edits made while earlier ones were being sent.
         while true {
             let batch = pendingMutations(ownedBy: sessionKey.session).filter { attempted[$0.key] != $0.generation }
-            if batch.isEmpty { return report }
+            if batch.isEmpty {
+                return report
+            }
             for (index, mutation) in batch.enumerated() {
                 attempted[mutation.key] = mutation.generation
                 progressPushDelayTasks.removeValue(forKey: mutation.key)?.cancel()
                 let outcome = await send(mutation, sessionKey: sessionKey, recency: recency)
-                if outcome.isTransientFailure { scheduleOutboxBackoff() }
+                if outcome.isTransientFailure {
+                    scheduleOutboxBackoff()
+                }
                 report.record(outcome, of: mutation.key)
                 guard !outcome.stopsFlush else {
                     // Edits of hidden books would not have been sent anyway.
@@ -180,18 +194,24 @@ extension LibraryStore {
         sessionKey: JellyfinSyncSessionKey,
         recency: OutboxRecencyPolicy,
     ) async -> PushOutcome {
-        if let obstacle = obstacle(to: mutation, sessionKey: sessionKey) { return obstacle }
+        if let obstacle = obstacle(to: mutation, sessionKey: sessionKey) {
+            return obstacle
+        }
         do {
             try await waitUntilDurable(mutation.key)
         } catch {
             return .persistenceFailed(error.localizedDescription)
         }
-        if let obstacle = obstacle(to: mutation, sessionKey: sessionKey) { return obstacle }
+        if let obstacle = obstacle(to: mutation, sessionKey: sessionKey) {
+            return obstacle
+        }
         do {
             let mayBeOutdated = recency.checkServerRecency || requiresRecencyCheckKeys.contains(mutation.key)
             if mutation.key.field == .progress, mayBeOutdated {
                 let remote = try await jellyfinClient.fetchUserData(itemId: mutation.jellyfinItemId, auth: sessionKey.auth)
-                if let obstacle = obstacle(to: mutation, sessionKey: sessionKey) { return obstacle }
+                if let obstacle = obstacle(to: mutation, sessionKey: sessionKey) {
+                    return obstacle
+                }
                 switch adoptIfNewer(remote, than: mutation) {
                     case .adopted, .equivalent:
                         return .resolvedFromServer
@@ -207,7 +227,9 @@ extension LibraryStore {
         } catch {
             return handleFailure(error, of: mutation, sessionKey: sessionKey)
         }
-        if let stale = staleness(of: mutation, sessionKey: sessionKey) { return stale }
+        if let stale = staleness(of: mutation, sessionKey: sessionKey) {
+            return stale
+        }
         removePendingMutation(mutation)
         resetOutboxBackoff()
         return .succeeded
@@ -218,7 +240,9 @@ extension LibraryStore {
     private func staleness(of mutation: PendingRemoteMutation, sessionKey: JellyfinSyncSessionKey) -> PushOutcome? {
         let isLatestEdit = pendingRemoteMutations[mutation.key]?.generation == mutation.generation
         guard currentJellyfinSyncKey() == sessionKey else {
-            if isLatestEdit { requiresRecencyCheckKeys.insert(mutation.key) }
+            if isLatestEdit {
+                requiresRecencyCheckKeys.insert(mutation.key)
+            }
             return .cancelled
         }
         return isLatestEdit ? nil : .superseded
@@ -233,7 +257,9 @@ extension LibraryStore {
         }
         guard let book = catalog.peek(id: mutation.key.bookId) else {
             // Edits of hidden books wait for their return, those of other accounts for their login.
-            if isKnownOutsideCatalog(mutation.key.bookId) { return .skipped }
+            if isKnownOutsideCatalog(mutation.key.bookId) {
+                return .skipped
+            }
             removePendingMutation(mutation)
             return .dropped
         }
@@ -310,21 +336,29 @@ extension LibraryStore {
         of mutation: PendingRemoteMutation,
         sessionKey: JellyfinSyncSessionKey,
     ) -> PushOutcome {
-        if Self.isInterruption(error) { return .cancelled }
+        if Self.isInterruption(error) {
+            return .cancelled
+        }
         let stale = staleness(of: mutation, sessionKey: sessionKey)
-        if stale == .cancelled { return .cancelled }
+        if stale == .cancelled {
+            return .cancelled
+        }
         let message = error.localizedDescription
         let outcome: PushOutcome
         switch error as? JellyfinError {
             case .httpError(statusCode: 404, _):
-                if let stale { return stale }
+                if let stale {
+                    return stale
+                }
                 removePendingMutation(mutation)
                 return .dropped
             // The client has marked the login as expired (see `JellyfinClient.isAuthenticationExpired`).
             case .httpError(statusCode: 401, _), .notAuthenticated:
                 outcome = .abortAuth(message)
             case let .httpError(statusCode, _) where (400 ..< 500).contains(statusCode) && ![408, 429].contains(statusCode):
-                if let stale { return stale }
+                if let stale {
+                    return stale
+                }
                 // Only this item is off limits, and the permission may be granted later.
                 guard statusCode != 403 else {
                     outcome = .forbidden(message)
@@ -336,7 +370,9 @@ extension LibraryStore {
                 outcome = .abortTransient(message)
         }
         // By the time it is retried, another device may have moved on.
-        if pendingRemoteMutations[mutation.key] != nil { requiresRecencyCheckKeys.insert(mutation.key) }
+        if pendingRemoteMutations[mutation.key] != nil {
+            requiresRecencyCheckKeys.insert(mutation.key)
+        }
         return outcome
     }
 }

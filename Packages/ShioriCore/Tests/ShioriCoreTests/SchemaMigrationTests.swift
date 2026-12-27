@@ -12,7 +12,9 @@ protocol LegacySchemaFixture {
 }
 
 extension LegacySchemaFixture {
-    static var date: Date { LegacySchemaDate.value }
+    static var date: Date {
+        LegacySchemaDate.value
+    }
 }
 
 enum LegacySchemaDate {
@@ -41,7 +43,9 @@ final class SchemaMigrationTests: XCTestCase {
         let configuration = ModelConfiguration("ShioriStore", schema: schema, url: url)
         let container = try ModelContainer(for: schema, configurations: [configuration])
         let context = ModelContext(container)
-        for row in fixture.makeRows(key: "key") { context.insert(row) }
+        for row in fixture.makeRows(key: "key") {
+            context.insert(row)
+        }
         try context.save()
     }
 

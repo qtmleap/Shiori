@@ -76,7 +76,9 @@ final class WaitingDownloadTests: XCTestCase {
         XCTAssertEqual(recorded.map(\.bookId), books.map(\.id))
         XCTAssertTrue(recorded.allSatisfy { $0.phase == .queued && $0.quality == .high && $0.belongs(to: scope) })
         XCTAssertEqual(recorded.map(\.jellyfinItemId), books.map(\.jellyfinItemId))
-        for book in books { try harness.stub(body: DownloadFixtures.cbz(.red), itemId: XCTUnwrap(book.jellyfinItemId)) }
+        for book in books {
+            try harness.stub(body: DownloadFixtures.cbz(.red), itemId: XCTUnwrap(book.jellyfinItemId))
+        }
 
         let store = relaunch(books)
         let manager = store.downloadManager

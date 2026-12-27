@@ -33,7 +33,9 @@ struct ComicInfo: Equatable, Sendable {
             let name = element.tagName().lowercased()
             guard values[name] == nil, let text = try? element.text() else { continue }
             let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !value.isEmpty { values[name] = value }
+            if !value.isEmpty {
+                values[name] = value
+            }
         }
         let authors = ["writer", "penciller"].compactMap { values[$0] }
         self.init(

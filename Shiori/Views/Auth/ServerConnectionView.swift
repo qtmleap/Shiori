@@ -72,7 +72,11 @@ struct ServerConnectionView: View {
             syncLibrary: { await library.syncJellyfinLibraryAwaitingResult() },
             reportSyncFailure: { toasts?.show($0, isError: true) },
             finish: {
-                if let onComplete { onComplete() } else { dismiss() }
+                if let onComplete {
+                    onComplete()
+                } else {
+                    dismiss()
+                }
             },
         )
     }

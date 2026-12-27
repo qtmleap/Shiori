@@ -5,11 +5,11 @@
 --disable andOperator
 --disable enumNamespaces
 --disable numberFormatting
---disable wrapFunctionBodies
---disable wrapIfExpressionBodies
---disable wrapIfStatementBodies
---disable wrapLoopBodies
---disable wrapPropertyBodies
+--enable wrapFunctionBodies
+--enable wrapIfExpressionBodies
+--enable wrapIfStatementBodies
+--enable wrapLoopBodies
+--enable wrapPropertyBodies
 
 --ifdef noindent
 --indentcase true

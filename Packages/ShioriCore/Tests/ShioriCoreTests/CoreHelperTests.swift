@@ -167,7 +167,9 @@ final class CoverMemoryCacheTests: XCTestCase {
             defer { cache.removeCover(bookId: bookId, imageTag: nil) }
             let write = cache.storeOnDisk(image, forKey: bookId, generation: cache.generation)
             // No suspension in between, so the write cannot have been committed yet.
-            if isRemoved { cache.removeCover(bookId: bookId, imageTag: nil) }
+            if isRemoved {
+                cache.removeCover(bookId: bookId, imageTag: nil)
+            }
             await write.value
             let onDisk = await cache.loadCover(bookId: bookId, imageTag: nil, localFileURL: nil, remoteURL: nil)
             XCTAssertEqual(onDisk == nil, isRemoved)
@@ -180,7 +182,9 @@ final class LibraryStoreLifetimeTests: XCTestCase {
     func testReleasedStoreCancelsItsPendingTasks() throws {
         let harness = try DownloadHarness()
         defer { harness.tearDown() }
-        func sleeper() -> Task<Void, Never> { Task { for await _ in AsyncStream(Void.self, { _ in }) {} } }
+        func sleeper() -> Task<Void, Never> {
+            Task { for await _ in AsyncStream(Void.self, { _ in }) {} }
+        }
         let (backoff, push) = (sleeper(), sleeper())
         weak var released: LibraryStore?
         do {

@@ -24,8 +24,13 @@ public struct JellyfinLibraryScope: Codable, Sendable, Hashable {
         self.init(serverId: session.serverId, userId: session.userId, serverURL: session.serverURL)
     }
 
-    var stableServerId: String? { Self.nonEmpty(serverId) }
-    var stableUserId: String? { Self.nonEmpty(userId) }
+    var stableServerId: String? {
+        Self.nonEmpty(serverId)
+    }
+
+    var stableUserId: String? {
+        Self.nonEmpty(userId)
+    }
 
     static func nonEmpty(_ raw: String?) -> String? {
         guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
@@ -54,9 +59,15 @@ public struct JellyfinLibraryScope: Codable, Sendable, Hashable {
     /// Without `verifiedLegacyOwner`, rows that do not carry both IDs are never owned.
     public func owns(_ book: MangaItem, verifiedLegacyOwner: JellyfinLibraryScope? = nil) -> Bool {
         guard book.source == .jellyfin else { return false }
-        if let theirServer = book.jellyfinServerId, theirServer != stableServerId { return false }
-        if let theirUser = book.jellyfinUserId, theirUser != stableUserId { return false }
-        if book.jellyfinServerId != nil, book.jellyfinUserId != nil { return true }
+        if let theirServer = book.jellyfinServerId, theirServer != stableServerId {
+            return false
+        }
+        if let theirUser = book.jellyfinUserId, theirUser != stableUserId {
+            return false
+        }
+        if book.jellyfinServerId != nil, book.jellyfinUserId != nil {
+            return true
+        }
         guard let verifiedLegacyOwner, isSameAccount(as: verifiedLegacyOwner) else { return false }
         return urlMatches(book)
     }

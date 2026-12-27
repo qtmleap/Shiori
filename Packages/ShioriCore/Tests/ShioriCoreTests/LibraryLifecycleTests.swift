@@ -55,7 +55,9 @@ final class LibraryLifecycleTests: LibrarySandboxTestCase {
             history.append(.init(bookId: id, bookTitle: id, pageIndex: 5, totalPages: 100))
         }
         // More than are shown: the rest must not move up.
-        for index in 0 ..< limit + 5 { add("a\(index)", user: "alice") }
+        for index in 0 ..< limit + 5 {
+            add("a\(index)", user: "alice")
+        }
         add("b0", user: "bob")
         let mark = ShioriBookmark(id: "mark", bookId: "a0", bookTitle: "a0", pageIndex: 3, totalPages: 100)
         try await sandbox.seed(.init(books: books, bookmarks: [mark], history: history))

@@ -159,9 +159,13 @@ public enum ReadingProgressMath {
 
     /// `1.0` only for completed books; everything else stays within `0 ... 0.9999`.
     public static func progressRatio(_ snapshot: ReadingProgressSnapshot) -> Double {
-        if snapshot.isCompleted { return 1.0 }
+        if snapshot.isCompleted {
+            return 1.0
+        }
         guard snapshot.totalPages > 0 else { return incompleteRatio(snapshot.syncedProgressRatio ?? 0) }
-        if snapshot.isUnread { return 0.0 }
+        if snapshot.isUnread {
+            return 0.0
+        }
         let page = min(max(snapshot.currentPage, 0), snapshot.totalPages - 1)
         let chapter = incompleteRatio(snapshot.chapterProgress)
         return incompleteRatio((Double(page) + chapter) / Double(snapshot.totalPages))
@@ -169,7 +173,9 @@ public enum ReadingProgressMath {
 
     /// Whole percent for display: `100` only for completed books, `0` only without any progress.
     public static func displayPercent(progress: Double, isCompleted: Bool) -> Int {
-        if isCompleted { return 100 }
+        if isCompleted {
+            return 100
+        }
         guard progress > 0 else { return 0 }
         return Int(min(max((min(progress, 1) * 100).rounded(), 1), 99))
     }
@@ -222,7 +228,9 @@ public enum ReadingProgressMath {
         totalPages: Int = 0,
     ) -> JellyfinDecodedProgress {
         guard let userData else { return .none }
-        if userData.played == true { return .completed }
+        if userData.played == true {
+            return .completed
+        }
         let ticks = userData.playbackPositionTicks ?? 0
         guard ticks != 0 else { return decodePercentage(userData.playedPercentage) }
         return decodeTicks(ticks, fileExtension: fileExtension, runTimeTicks: runTimeTicks, totalPages: totalPages)
@@ -288,7 +296,9 @@ public enum ReadingProgressMath {
 
     /// Fraction of `nominalScale`, or of the pre-fix Shiori scale when the ticks exceed it.
     private static func decodeFraction(_ ticks: Int64, nominalScale: Int64) -> JellyfinDecodedProgress {
-        if ticks <= nominalScale { return .ratio(incompleteRatio(Double(ticks) / Double(nominalScale))) }
+        if ticks <= nominalScale {
+            return .ratio(incompleteRatio(Double(ticks) / Double(nominalScale)))
+        }
         guard ticks <= legacyOversizedTickScale else { return .none }
         return .ratio(incompleteRatio(Double(ticks) / Double(legacyOversizedTickScale)))
     }

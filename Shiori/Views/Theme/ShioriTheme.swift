@@ -145,7 +145,9 @@ struct ShioriPalette {
 struct ShioriScreenBackgroundModifier: ViewModifier {
     let appearance: ShelfAppearance
 
-    private var palette: ShioriPalette { ShioriPalette(appearance: appearance) }
+    private var palette: ShioriPalette {
+        ShioriPalette(appearance: appearance)
+    }
 
     func body(content: Content) -> some View {
         content
@@ -161,7 +163,9 @@ struct ShioriScreenBackgroundModifier: ViewModifier {
 struct ShioriSheetBackgroundModifier: ViewModifier {
     let appearance: ShelfAppearance
 
-    private var palette: ShioriPalette { ShioriPalette(appearance: appearance) }
+    private var palette: ShioriPalette {
+        ShioriPalette(appearance: appearance)
+    }
 
     func body(content: Content) -> some View {
         content
@@ -247,17 +251,23 @@ enum ShioriLayout {
 /// while keeping the classic `.circle` icons on iOS 17–25.
 enum ShioriToolbarIcons {
     static var add: String {
-        if #available(iOS 26.0, *) { return "plus" }
+        if #available(iOS 26.0, *) {
+            return "plus"
+        }
         return "plus.circle"
     }
 
     static var more: String {
-        if #available(iOS 26.0, *) { return "ellipsis" }
+        if #available(iOS 26.0, *) {
+            return "ellipsis"
+        }
         return "ellipsis.circle"
     }
 
     static var sort: String {
-        if #available(iOS 26.0, *) { return "arrow.up.arrow.down" }
+        if #available(iOS 26.0, *) {
+            return "arrow.up.arrow.down"
+        }
         return "arrow.up.arrow.down.circle"
     }
 

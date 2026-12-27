@@ -108,7 +108,9 @@ final class MainStallProbe: @unchecked Sendable {
         last = now
         samples += 1
         maxGapMilliseconds = max(maxGapMilliseconds, gap)
-        if gap > 100 { stallsOver100 += 1 }
+        if gap > 100 {
+            stallsOver100 += 1
+        }
     }
 }
 

@@ -88,7 +88,9 @@ struct WebtoonReaderView: View {
                 ForEach(0 ..< document.pageCount, id: \.self) { index in
                     cell(index)
                         .background {
-                            if index == document.pageCount - 1 { lastPageProbe }
+                            if index == document.pageCount - 1 {
+                                lastPageProbe
+                            }
                         }
                         .id(index)
                 }
@@ -104,7 +106,9 @@ struct WebtoonReaderView: View {
         })
         // Only after a scroll: a final page that is visible merely because the book opened there does not count.
         .onChange(of: hasScrolled && isLastPageVisible) { _, reached in
-            if reached { onMaxVisiblePageChanged?(document.pageCount - 1) }
+            if reached {
+                onMaxVisiblePageChanged?(document.pageCount - 1)
+            }
         }
         .onChange(of: scrolledID) { oldID, newID in
             if let newID, newID != currentPage {
@@ -117,10 +121,14 @@ struct WebtoonReaderView: View {
         }
         .onChange(of: currentPage) { _, newPage in
             // Slider / thumbnail jumps drive the scroll position.
-            if scrolledID != newPage { scrolledID = newPage }
+            if scrolledID != newPage {
+                scrolledID = newPage
+            }
         }
         .onChange(of: jumpRequest) { _, request in
-            if let request, scrolledID != request.pageIndex { scrolledID = request.pageIndex }
+            if let request, scrolledID != request.pageIndex {
+                scrolledID = request.pageIndex
+            }
         }
     }
 

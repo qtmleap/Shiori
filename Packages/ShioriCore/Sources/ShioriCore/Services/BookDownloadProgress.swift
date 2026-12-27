@@ -17,7 +17,9 @@ public final class BookDownloadProgress: Identifiable {
         self.state = state
     }
 
-    public var bookId: String { id }
+    public var bookId: String {
+        id
+    }
 
     public var fraction: Double {
         switch state {
@@ -28,12 +30,16 @@ public final class BookDownloadProgress: Identifiable {
     }
 
     public var isDownloading: Bool {
-        if case .downloading = state { return true }
+        if case .downloading = state {
+            return true
+        }
         return false
     }
 
     /// Assigns only when the value actually changes (avoids spurious Observation notifications).
     func set(_ newState: DownloadState) {
-        if state != newState { state = newState }
+        if state != newState {
+            state = newState
+        }
     }
 }

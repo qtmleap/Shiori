@@ -24,7 +24,9 @@ private enum ShelfBudget {
 /// held to `ShelfBudget`.
 @MainActor
 final class PerformanceLoadTests: XCTestCase {
-    private var metrics: [any XCTMetric] { [XCTClockMetric(), XCTCPUMetric(), XCTMemoryMetric()] }
+    private var metrics: [any XCTMetric] {
+        [XCTClockMetric(), XCTCPUMetric(), XCTMemoryMetric()]
+    }
 
     private var manualOptions: XCTMeasureOptions {
         let options = XCTMeasureOptions()
@@ -180,7 +182,9 @@ final class PerformanceLoadTests: XCTestCase {
             for (edit, expected) in [("007", SyntheticShelf.booksInSeries007), ("", SyntheticShelf.bookCount)] {
                 let begin = DispatchTime.now().uptimeNanoseconds
                 if edit.isEmpty {
-                    for _ in 0 ..< 3 { field.deleteBackward() }
+                    for _ in 0 ..< 3 {
+                        field.deleteBackward()
+                    }
                 } else {
                     field.insertText(edit)
                 }

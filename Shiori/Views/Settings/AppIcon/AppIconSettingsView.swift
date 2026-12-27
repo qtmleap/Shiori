@@ -34,7 +34,9 @@ struct AppIconSettingsView: View {
 
     private let columns = [GridItem(.adaptive(minimum: 88, maximum: 120), spacing: 16, alignment: .top)]
 
-    private var palette: ShioriPalette { ShioriPalette(appearance: appearance) }
+    private var palette: ShioriPalette {
+        ShioriPalette(appearance: appearance)
+    }
 
     var body: some View {
         ScrollView {
@@ -62,7 +64,11 @@ struct AppIconSettingsView: View {
             "アイコンを変更できませんでした",
             isPresented: Binding(
                 get: { controller.failure != nil },
-                set: { if !$0 { controller.failure = nil } },
+                set: {
+                    if !$0 {
+                        controller.failure = nil
+                    }
+                },
             ),
             presenting: controller.failure,
         ) { _ in

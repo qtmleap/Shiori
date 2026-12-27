@@ -96,7 +96,9 @@ struct AppLockOverlayView: View {
     private var unavailableActions: some View {
         VStack(spacing: 12) {
             Button("iOS 設定を開く") {
-                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    openURL(url)
+                }
             }
             .buttonStyle(.bordered)
 

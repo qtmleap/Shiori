@@ -3,7 +3,9 @@ import XCTest
 
 @MainActor
 final class JellyfinProgressSyncTests: MockDeviceTestCase {
-    private func iso(_ date: Date) -> String { JellyfinDateCoding.format(date) }
+    private func iso(_ date: Date) -> String {
+        JellyfinDateCoding.format(date)
+    }
 
     func testEPUBInProgressPushUses1e7ScaleAndNeverCallsDeletePlayedItems() async throws {
         let server = makeServer(["1": .init()])
@@ -169,7 +171,9 @@ final class JellyfinProgressSyncTests: MockDeviceTestCase {
         ])
         let books = ["unread", "read", "older", "newer", "zeroed"].map { id in
             var book = MockDevice.book(id, server: server)
-            if id != "unread" { (book.currentPage, book.lastReadDate) = (30, readAt) }
+            if id != "unread" {
+                (book.currentPage, book.lastReadDate) = (30, readAt)
+            }
             return book
         }
         let device = try await makeDevice(server, books: books)

@@ -42,7 +42,9 @@ final class BookFormatTests: LibrarySandboxTestCase {
         let store = try await makeSandbox().launchAndLoad()
         let comic = try writeArchive([EPUBFixtures.image("1.png")], named: "Comic.cbz")
         // The second time from the structure cache.
-        for _ in 0 ..< 2 { XCTAssertNil(try EPUBParser.open(url: comic).metadata.pageProgressionDirection) }
+        for _ in 0 ..< 2 {
+            XCTAssertNil(try EPUBParser.open(url: comic).metadata.pageProgressionDirection)
+        }
         let summary = await store.importLocalBooks(from: [comic])
         XCTAssertEqual(summary.imported.count, 1)
         XCTAssertNil(summary.imported.first?.preferredDirection)

@@ -6,7 +6,9 @@ import XCTest
 
 /// A downward drag as UIKit reports it mid-gesture, so the reader's real dismiss gate can be asked about it.
 private final class DownwardPan: UIPanGestureRecognizer {
-    override func velocity(in _: UIView?) -> CGPoint { CGPoint(x: 0, y: 600) }
+    override func velocity(in _: UIView?) -> CGPoint {
+        CGPoint(x: 0, y: 600)
+    }
 }
 
 /// SwiftUI only builds its accessibility tree while an assistive client is attached. UI automation switches this
@@ -30,7 +32,9 @@ enum AutomationAccessibility {
 /// Depth-first search of what an assistive client would see under `node`.
 @MainActor
 func findAccessibilityElement(in node: NSObject, where matches: (NSObject) -> Bool) -> NSObject? {
-    if matches(node) { return node }
+    if matches(node) {
+        return node
+    }
     var children: [NSObject] = []
     if let elements = node.accessibilityElements {
         children = elements.compactMap { $0 as? NSObject }
@@ -40,9 +44,13 @@ func findAccessibilityElement(in node: NSObject, where matches: (NSObject) -> Bo
             children = (0 ..< count).compactMap { node.accessibilityElement(at: $0) as? NSObject }
         }
     }
-    if children.isEmpty, let view = node as? UIView { children = view.subviews }
+    if children.isEmpty, let view = node as? UIView {
+        children = view.subviews
+    }
     for child in children {
-        if let found = findAccessibilityElement(in: child, where: matches) { return found }
+        if let found = findAccessibilityElement(in: child, where: matches) {
+            return found
+        }
     }
     return nil
 }
@@ -61,7 +69,9 @@ final class ReaderJourney {
     private let pixelLimit = EPUBDocument.defaultPageMaxPixelDimension
     private let restoreAccessibility: () -> Void
 
-    var library: LibraryStore { environment.library }
+    var library: LibraryStore {
+        environment.library
+    }
 
     init(textChapter: String? = nil) throws {
         let fileName = "journey-\(UUID().uuidString).\(textChapter == nil ? "cbz" : "epub")"
@@ -105,7 +115,9 @@ final class ReaderJourney {
 
     // MARK: Driving the reader
 
-    var reader: UIViewController? { root.presentedViewController }
+    var reader: UIViewController? {
+        root.presentedViewController
+    }
 
     func open() async throws -> PageCurlContainer.Coordinator {
         let view = ReaderView(book: library.live(book), initialPage: nil)
@@ -118,13 +130,17 @@ final class ReaderJourney {
 
     private var coordinator: PageCurlContainer.Coordinator? {
         func container(in controller: UIViewController) -> UIPageViewController? {
-            if let pages = controller as? UIPageViewController { return pages }
+            if let pages = controller as? UIPageViewController {
+                return pages
+            }
             return controller.children.lazy.compactMap { container(in: $0) }.first
         }
         return reader.flatMap { container(in: $0) }?.dataSource as? PageCurlContainer.Coordinator
     }
 
-    var currentDirection: ReadingDirection? { coordinator?.parent.direction }
+    var currentDirection: ReadingDirection? {
+        coordinator?.parent.direction
+    }
 
     /// A tap in one of the page's zones, delivered the way the slot controller delivers it to `ReaderView`.
     func tap(_ action: ReaderTapAction) throws {

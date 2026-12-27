@@ -77,7 +77,9 @@ final class IncomingBookImporter {
             // Held from here on: the library may still be loading when a cold launch delivers the file.
             let didAccess = url.startAccessingSecurityScopedResource()
             let summary = await importBooks([url])
-            if didAccess { url.stopAccessingSecurityScopedResource() }
+            if didAccess {
+                url.stopAccessingSecurityScopedResource()
+            }
             removeInboxCopy(url)
             imported += summary.imported
             firstErrorMessage = firstErrorMessage ?? summary.firstErrorMessage

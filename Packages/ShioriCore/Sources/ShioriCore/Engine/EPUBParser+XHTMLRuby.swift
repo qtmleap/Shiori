@@ -38,7 +38,9 @@ extension XHTMLContentWalker {
         var group = RubyGroup()
         for child in ruby.getChildNodes() {
             // Indentation between the parts of a ruby is not content.
-            if let text = child as? TextNode, text.getWholeText().allSatisfy(XHTMLTextBuilder.isBlankCharacter) { continue }
+            if let text = child as? TextNode, text.getWholeText().allSatisfy(XHTMLTextBuilder.isBlankCharacter) {
+                continue
+            }
             guard let element = child as? Element else {
                 addBase(child, isLoose: true, to: &group)
                 continue
@@ -51,7 +53,9 @@ extension XHTMLContentWalker {
                     group.isLastBaseOpen = false
                 case "rtc":
                     // A second container holds readings for the other side of the base, which are not shown.
-                    if group.readings.isEmpty { group.readings = readings(inContainer: element) }
+                    if group.readings.isEmpty {
+                        group.readings = readings(inContainer: element)
+                    }
                     group.isLastBaseOpen = false
                 case let tag:
                     addBase(element, isLoose: tag != "rb", to: &group)
@@ -61,7 +65,9 @@ extension XHTMLContentWalker {
     }
 
     private func annotate(_ group: RubyGroup) {
-        for (base, reading) in group.pairs { annotate(base, reading: reading) }
+        for (base, reading) in group.pairs {
+            annotate(base, reading: reading)
+        }
     }
 
     /// Adds `node` to the page as (part of) a base. A base after readings starts the next group.

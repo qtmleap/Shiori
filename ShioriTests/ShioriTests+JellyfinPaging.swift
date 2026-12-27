@@ -154,7 +154,9 @@ extension ShioriTests {
                 sessionKey: { script.key },
                 fetchPage: { start, limit in
                     let page = try await script.fetch(start, limit)
-                    if start == 0 { withUnsafeCurrentTask { $0?.cancel() } }
+                    if start == 0 {
+                        withUnsafeCurrentTask { $0?.cancel() }
+                    }
                     return page
                 },
             )

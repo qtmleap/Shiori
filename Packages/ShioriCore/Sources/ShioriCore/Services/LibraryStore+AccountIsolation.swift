@@ -60,7 +60,9 @@ extension LibraryStore {
             history: readingState.allPersistedHistory,
             visibleBookIds: partition.annotatedBookIds,
         )
-        if let lastActiveBookId, !catalog.contains(id: lastActiveBookId) { self.lastActiveBookId = nil }
+        if let lastActiveBookId, !catalog.contains(id: lastActiveBookId) {
+            self.lastActiveBookId = nil
+        }
     }
 
     /// Call after a downloaded file appeared or went away. While signed out only downloaded books are shown, so the split
@@ -95,7 +97,9 @@ extension LibraryStore {
         downloadManager.resumeWaitingDownloads(with: jellyfinClient)
         sharedCaches.resetCovers()
         publishBooks(allKnownBooks)
-        if catalog.isLoaded, !persistenceLoadFailed { recordLegacyOwnerOfCurrentSession() }
+        if catalog.isLoaded, !persistenceLoadFailed {
+            recordLegacyOwnerOfCurrentSession()
+        }
         activeSessionRevision += 1
     }
 
@@ -139,12 +143,18 @@ extension LibraryStore {
         guard !persistenceLoadFailed, let writer, let dataStore else { throw PersistenceWriteError.readOnlyStore }
         try await writer.flush()
         if let scope {
-            if let key = scope.folderScopeKey { try dataStore.deleteCachedJellyfinFolders(serverId: key) }
+            if let key = scope.folderScopeKey {
+                try dataStore.deleteCachedJellyfinFolders(serverId: key)
+            }
             // Listings cached before they were separated by account.
-            if let serverId = scope.stableServerId { try dataStore.deleteCachedJellyfinFolders(serverId: serverId) }
+            if let serverId = scope.stableServerId {
+                try dataStore.deleteCachedJellyfinFolders(serverId: serverId)
+            }
         }
         try credentials.get()
-        if let fileError { throw fileError }
+        if let fileError {
+            throw fileError
+        }
         unfinishedErasureScope = nil
     }
 
@@ -152,7 +162,9 @@ extension LibraryStore {
     /// stored and come back with the next login.
     public func signOutKeepingDownloads() {
         // Stored first: signing out splits the library again right away.
-        if let boundScope { offlineScopePolicy = .scope(boundScope) }
+        if let boundScope {
+            offlineScopePolicy = .scope(boundScope)
+        }
         jellyfinClient.signOut()
         sharedCaches.clearCoverMemory()
     }
@@ -164,7 +176,9 @@ extension LibraryStore {
     }
 
     private var retainedOfflineScope: JellyfinLibraryScope? {
-        if case let .scope(scope) = offlineScopePolicy { return scope }
+        if case let .scope(scope) = offlineScopePolicy {
+            return scope
+        }
         return nil
     }
 }

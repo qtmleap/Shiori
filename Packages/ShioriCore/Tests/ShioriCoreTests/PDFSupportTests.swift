@@ -19,7 +19,9 @@ final class PDFSupportTests: XCTestCase {
         XCTAssertTrue(color[0] > 200 && color[1] < 80 && color[2] < 80, "\(color) \(message)", file: file, line: line)
     }
 
-    private func pixelSize(_ image: UIImage) -> [Int] { [image.cgImage?.width ?? 0, image.cgImage?.height ?? 0] }
+    private func pixelSize(_ image: UIImage) -> [Int] {
+        [image.cgImage?.width ?? 0, image.cgImage?.height ?? 0]
+    }
 
     // MARK: Detection
 
@@ -158,10 +160,16 @@ final class PDFSupportTests: XCTestCase {
             for index in 0 ..< 12 {
                 group.addTask { await document.loadPageImage(at: index, isForeground: index % 2 == 0) }
             }
-            return await group.reduce(into: [UIImage]()) { if let image = $1 { $0.append(image) } }
+            return await group.reduce(into: [UIImage]()) {
+                if let image = $1 {
+                    $0.append(image)
+                }
+            }
         }
         XCTAssertEqual(images.count, 12)
-        for image in images { try assertRed(image.color(atX: 0.1, y: 0.05)) }
+        for image in images {
+            try assertRed(image.color(atX: 0.1, y: 0.05))
+        }
 
         EPUBParser.evictCachedDocument(for: url)
         XCTAssertEqual(try EPUBParser.openCached(url: url).pageCount, 1)

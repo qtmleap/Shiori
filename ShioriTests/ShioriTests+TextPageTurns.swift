@@ -125,7 +125,9 @@ extension ShioriTests {
             XCTAssertEqual(target.page, ReaderPageAddress(slotIndex: 1, subPageIndex: destination))
             reader.coordinator.updateViewport(size: landscape, insets: .zero)
             XCTAssertTrue(reader.coordinator.isPaginationPending(1))
-            if !landsWhilePending { try await reader.coordinator.awaitDisplayedPagination() }
+            if !landsWhilePending {
+                try await reader.coordinator.awaitDisplayedPagination()
+            }
             reader.land(on: target)
             try await reader.coordinator.awaitDisplayedPagination()
 
@@ -134,7 +136,9 @@ extension ShioriTests {
             XCTAssertEqual(target.page, reader.page)
             XCTAssertEqual(target.textGeneration, reader.coordinator.textGeneration)
             XCTAssertEqual(reader.store.progress(forPage: 1), progress, "Not the start of the reflowed page")
-            if layout.progress(forPageIndex: reader.page.subPageIndex) < progress { movedAnchors += 1 }
+            if layout.progress(forPageIndex: reader.page.subPageIndex) < progress {
+                movedAnchors += 1
+            }
 
             reader.coordinator.updateViewport(size: PagedReaderHarness.phone, insets: .zero)
             try await reader.coordinator.awaitDisplayedPagination()
@@ -217,8 +221,13 @@ final class PagedReaderHarness {
     private(set) var slotChanges: [Int] = []
     private(set) var textTurns = 0
 
-    var page: ReaderPageAddress { coordinator.displayedPage }
-    var visiblePage: ReaderPageAddress? { (pager.viewControllers?.first as? ReaderSlotViewController)?.page }
+    var page: ReaderPageAddress {
+        coordinator.displayedPage
+    }
+
+    var visiblePage: ReaderPageAddress? {
+        (pager.viewControllers?.first as? ReaderSlotViewController)?.page
+    }
 
     init(style: TextReadingStyle = TextReadingStyle(), paginates: Bool = true) async throws {
         let paragraphs = String(repeating: "<p>吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。</p>", count: 120)
@@ -281,7 +290,11 @@ final class PagedReaderHarness {
     /// Replays the delegate calls UIKit makes for an interactive swipe.
     func swipe(before: Bool, completed: Bool) {
         guard let target = beginSwipe(before: before) else { return XCTFail("No page on that side") }
-        if completed { land(on: target) } else { finishSwipe(completed: false) }
+        if completed {
+            land(on: target)
+        } else {
+            finishSwipe(completed: false)
+        }
     }
 
     func beginSwipe(before: Bool) -> ReaderSlotViewController? {

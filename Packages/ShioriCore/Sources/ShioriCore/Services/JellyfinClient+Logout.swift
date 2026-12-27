@@ -19,7 +19,9 @@ extension JellyfinClient {
         // Edits that are already on their way still need the token.
         let unfinished = mutationTails.values.map(\.task)
         Task {
-            for task in unfinished { await task.value }
+            for task in unfinished {
+                await task.value
+            }
             _ = await session.request(request).serializingData().response
             withExtendedLifetime(session) {}
         }

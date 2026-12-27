@@ -51,7 +51,9 @@ extension DownloadManager {
         }
         if !accepted.isEmpty {
             // A stale signal must not complete the events of a later background launch.
-            if backgroundCompletionHandlers.isEmpty { didFinishBackgroundEvents = false }
+            if backgroundCompletionHandlers.isEmpty {
+                didFinishBackgroundEvents = false
+            }
             enqueue(accepted, with: jellyfinClient)
             refreshActiveDownloadCount()
             startQueuedDownloads()
@@ -187,10 +189,14 @@ extension DownloadManager {
         let processing = Array(activeCompressionTasks.values)
         cancelAllDownloads()
         if isSessionCreated {
-            for task in await downloadSession.allTasks { task.cancel() }
+            for task in await downloadSession.allTasks {
+                task.cancel()
+            }
         }
         // Their temporary files are gone afterwards.
-        for task in processing { await task.value }
+        for task in processing {
+            await task.value
+        }
         try ledger.eraseAll()
         try FileManager.default.eraseContents(of: StagedDownload.directory)
         try FileManager.default.eraseContents(of: booksDirectory)
@@ -229,6 +235,8 @@ extension DownloadManager {
         didFinishBackgroundEvents = false
         let handlers = backgroundCompletionHandlers
         backgroundCompletionHandlers.removeAll()
-        for handler in handlers { handler() }
+        for handler in handlers {
+            handler()
+        }
     }
 }

@@ -12,11 +12,17 @@ final class LoupeState {
     var containerSize: CGSize = .zero
     var snapshotImage: UIImage?
 
-    var isActive: Bool { touchPoint != nil }
+    var isActive: Bool {
+        touchPoint != nil
+    }
 
     func update(point: CGPoint, size: CGSize, image: UIImage?) {
-        if let image { snapshotImage = image }
-        if size.width > 0, size.height > 0, containerSize != size { containerSize = size }
+        if let image {
+            snapshotImage = image
+        }
+        if size.width > 0, size.height > 0, containerSize != size {
+            containerSize = size
+        }
         touchPoint = point
     }
 

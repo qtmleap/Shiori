@@ -174,7 +174,9 @@ final class RemoteOutboxReconciliationTests: MockDeviceTestCase {
         for status in [401, 500] {
             let server = makeServer(["1": .init(), "2": .init(), "3": .init()])
             let device = try await makeDevice(server, books: books(["1", "2", "3"], server))
-            for id in ["1", "2", "3"] { device.store.toggleFavorite(bookId: "jf-\(id)") }
+            for id in ["1", "2", "3"] {
+                device.store.toggleFavorite(bookId: "jf-\(id)")
+            }
             server.setStatus(404, itemId: "1")
             server.setStatus(status, itemId: "2")
             device.signIn()
@@ -202,7 +204,9 @@ final class RemoteOutboxReconciliationTests: MockDeviceTestCase {
         let server = makeServer(["1": .init(), "2": .init(), "3": .init()])
         let device = try await makeDevice(server, books: books(["1", "2", "3"], server))
         let store = device.store
-        for id in ["1", "2", "3"] { store.toggleFavorite(bookId: "jf-\(id)") }
+        for id in ["1", "2", "3"] {
+            store.toggleFavorite(bookId: "jf-\(id)")
+        }
         server.setStatus(400, itemId: "1")
         device.signIn()
 

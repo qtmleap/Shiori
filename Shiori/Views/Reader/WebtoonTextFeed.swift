@@ -376,7 +376,9 @@ final class WebtoonTextPosition {
         alignedHeight = frame.height
         retries = 0
         // Short final chapters can be clamped by the end of the book.
-        if frame.height < height { pending = nil }
+        if frame.height < height {
+            pending = nil
+        }
         ignoresNextScroll = true
         return .scroll(UnitPoint(x: 0.5, y: fraction))
     }

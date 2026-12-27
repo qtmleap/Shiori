@@ -66,7 +66,9 @@ struct LibraryAccountPartition: Sendable {
                     visible.append(row)
                 } else {
                     hidden[row.id] = row
-                    if isOffered { annotatedHiddenIds.insert(row.id) }
+                    if isOffered {
+                        annotatedHiddenIds.insert(row.id)
+                    }
                 }
             } else if isStamped {
                 inactive[row.id] = row
@@ -78,7 +80,9 @@ struct LibraryAccountPartition: Sendable {
 
     /// Books whose bookmarks and history may be shown. Those the server no longer lists are included, so both are in place
     /// when the book comes back. Those that are merely not downloaded are not: their entries would lead nowhere.
-    var annotatedBookIds: Set<String> { Set(visible.map(\.id)).union(annotatedHiddenIds) }
+    var annotatedBookIds: Set<String> {
+        Set(visible.map(\.id)).union(annotatedHiddenIds)
+    }
 
     // MARK: - Legacy Ownership
 
@@ -91,7 +95,9 @@ struct LibraryAccountPartition: Sendable {
     ) -> JellyfinLibraryScope? {
         let url = JellyfinLibraryScope.normalizedURL(scope.serverURL)
         guard !url.isEmpty, let serverId = scope.stableServerId, let userId = scope.stableUserId else { return nil }
-        if let owner = recorded[url] { return owner.isSameAccount(as: scope) ? scope : nil }
+        if let owner = recorded[url] {
+            return owner.isSameAccount(as: scope) ? scope : nil
+        }
         let isShared = rows.contains { row in
             guard row.source == .jellyfin, let theirs = row.jellyfinUserId, theirs != userId else { return false }
             return row.jellyfinServerId == serverId || scope.urlMatches(row)
@@ -108,7 +114,9 @@ struct LibraryAccountPartition: Sendable {
         case ownerOfUnstampedRows
 
         var scope: JellyfinLibraryScope? {
-            if case let .account(scope) = self { return scope }
+            if case let .account(scope) = self {
+                return scope
+            }
             return nil
         }
 
@@ -134,14 +142,18 @@ struct LibraryAccountPartition: Sendable {
             let url = row.serverURL ?? ""
             if let serverId = row.jellyfinServerId, let userId = row.jellyfinUserId {
                 let scope = JellyfinLibraryScope(serverId: serverId, userId: userId, serverURL: url)
-                if !accounts.contains(where: { $0.isSameAccount(as: scope) }) { accounts.append(scope) }
+                if !accounts.contains(where: { $0.isSameAccount(as: scope) }) {
+                    accounts.append(scope)
+                }
             } else {
                 unstampedOrigins.insert([
                     JellyfinLibraryScope.normalizedURL(url), row.jellyfinServerId ?? "", row.jellyfinUserId ?? "",
                 ])
             }
         }
-        if accounts.count == 1 { return .account(accounts[0]) }
+        if accounts.count == 1 {
+            return .account(accounts[0])
+        }
         return accounts.isEmpty && unstampedOrigins.count <= 1 ? .ownerOfUnstampedRows : .nobody
     }
 }

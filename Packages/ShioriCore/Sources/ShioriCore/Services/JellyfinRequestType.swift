@@ -23,12 +23,29 @@ protocol RequestType: Sendable {
 }
 
 extension RequestType {
-    var queryItems: [URLQueryItem] { [] }
-    var body: (any Encodable & Sendable)? { nil }
-    var headers: HTTPHeaders { [:] }
-    var timeoutInterval: TimeInterval? { nil }
-    var emptyResponseCodes: Set<Int> { [204, 205] }
-    var allowsHTTPSUpgrade: Bool { false }
+    var queryItems: [URLQueryItem] {
+        []
+    }
+
+    var body: (any Encodable & Sendable)? {
+        nil
+    }
+
+    var headers: HTTPHeaders {
+        [:]
+    }
+
+    var timeoutInterval: TimeInterval? {
+        nil
+    }
+
+    var emptyResponseCodes: Set<Int> {
+        [204, 205]
+    }
+
+    var allowsHTTPSUpgrade: Bool {
+        false
+    }
 
     /// Only a request with a body gets one, along with its `Content-Type`.
     func asURLRequest(baseURL: URL, encoder: JSONEncoder) throws -> URLRequest {
@@ -53,7 +70,9 @@ extension RequestType {
 
 extension RequestType where ResponseType == Empty {
     /// Jellyfin answers mutations with 204, or with 200 and a DTO nobody needs.
-    var emptyResponseCodes: Set<Int> { [200, 204, 205] }
+    var emptyResponseCodes: Set<Int> {
+        [200, 204, 205]
+    }
 }
 
 enum JellyfinURLBuilder {

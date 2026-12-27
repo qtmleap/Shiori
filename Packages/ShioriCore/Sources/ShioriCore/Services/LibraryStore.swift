@@ -226,14 +226,18 @@ public final class LibraryStore {
                 await self?.loadPersistedState()
             }
         }
-        if !inMemoryStore { observeAppLifecycle() }
+        if !inMemoryStore {
+            observeAppLifecycle()
+        }
     }
 
     deinit {
         loadTask?.cancel()
         optimizationTask?.cancel()
         outboxBackoffTask?.cancel()
-        for task in progressPushDelayTasks.values { task.cancel() }
+        for task in progressPushDelayTasks.values {
+            task.cancel()
+        }
         for observer in lifecycleObservers {
             NotificationCenter.default.removeObserver(observer)
         }
@@ -307,7 +311,9 @@ public final class LibraryStore {
     /// Failures are kept queued for the next drain and exposed via `persistenceWriteError`; nothing is sent to the
     /// server while local writes cannot be saved.
     public func flushPendingWrites() async {
-        if !catalog.isLoaded { await waitUntilLoaded() }
+        if !catalog.isLoaded {
+            await waitUntilLoaded()
+        }
         guard !persistenceLoadFailed, let writer, !writer.isReadOnly else { return }
         do {
             try await writer.flush()
@@ -328,7 +334,9 @@ public final class LibraryStore {
     /// Runs `flushPendingWrites()` in a task. Requests made before it begins share one.
     @discardableResult
     func requestFlush() -> Task<Void, Never> {
-        if let upcomingFlush { return upcomingFlush }
+        if let upcomingFlush {
+            return upcomingFlush
+        }
         let flush = Task { [weak self] in
             self?.upcomingFlush = nil
             await self?.flushPendingWrites()

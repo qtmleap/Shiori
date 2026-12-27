@@ -93,10 +93,14 @@ enum PendingMutationPersistence {
     static func stage(_ batch: PersistenceBatch, in context: ModelContext) throws {
         for bookId in batch.pendingMutationDeletesForBooks {
             let descriptor = FetchDescriptor<PendingRemoteMutationEntity>(predicate: #Predicate { $0.bookId == bookId })
-            for entity in try context.fetch(descriptor) { context.delete(entity) }
+            for entity in try context.fetch(descriptor) {
+                context.delete(entity)
+            }
         }
         for storageKey in batch.pendingMutationDeletes {
-            for entity in try context.fetch(descriptor(storageKey: storageKey)) { context.delete(entity) }
+            for entity in try context.fetch(descriptor(storageKey: storageKey)) {
+                context.delete(entity)
+            }
         }
         for mutation in batch.pendingMutationUpserts.values {
             if let existing = try context.fetch(descriptor(storageKey: mutation.key.storageKey)).first {

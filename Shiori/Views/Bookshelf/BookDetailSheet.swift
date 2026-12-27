@@ -190,11 +190,15 @@ struct BookDetailSheet: View {
             }
             // A failed re-download keeps the old file readable, so the rows stay as they are.
             .onChange(of: download.lastErrorMessage, initial: true) { _, message in
-                if let message { sheetToasts.show(message, isError: true) }
+                if let message {
+                    sheetToasts.show(message, isError: true)
+                }
             }
             // The library switched to another account or was erased.
             .onChange(of: libraryStore.activeSessionRevision) { _, _ in
-                if libraryStore.activeBook(id: book.id) == nil { dismiss() }
+                if libraryStore.activeBook(id: book.id) == nil {
+                    dismiss()
+                }
             }
         }
         .appToastOverlay(sheetToasts)

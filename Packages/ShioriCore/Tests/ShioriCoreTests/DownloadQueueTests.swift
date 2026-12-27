@@ -10,8 +10,13 @@ final class DownloadQueueTests: XCTestCase {
         private let state = OSAllocatedUnfairLock(initialState: (running: 0, peak: 0, started: 0))
         private let permits = DispatchSemaphore(value: 0)
 
-        var started: Int { state.withLock { $0.started } }
-        var peak: Int { state.withLock { $0.peak } }
+        var started: Int {
+            state.withLock { $0.started }
+        }
+
+        var peak: Int {
+            state.withLock { $0.peak }
+        }
 
         func validate(_ url: URL) throws -> ValidatedBookMetadata {
             state.withLock { state in
@@ -24,7 +29,9 @@ final class DownloadQueueTests: XCTestCase {
             return try DownloadValidator.validateBookFile(at: url)
         }
 
-        func releaseOne() { permits.signal() }
+        func releaseOne() {
+            permits.signal()
+        }
     }
 
     private var harness: DownloadHarness!
@@ -122,7 +129,9 @@ final class DownloadQueueTests: XCTestCase {
         let manager = makeHeldManager()
         let store = LibraryStore(jellyfinClient: harness.client, downloadManager: manager, inMemoryStore: true)
         store.books = (0 ..< 5).map(item)
-        for index in 0 ..< 4 { store.downloadBook(item(index)) }
+        for index in 0 ..< 4 {
+            store.downloadBook(item(index))
+        }
         XCTAssertEqual(manager.pendingQueue.map(\.attempt.bookId), ["book-3"])
         let scope = JellyfinLibraryScope(serverId: "server", userId: "user", serverURL: "http://jellyfin.test")
         guard case let .completed(summary) = await store.applyJellyfinSnapshot([], scope: scope) else {
@@ -175,7 +184,9 @@ final class DownloadQueueTests: XCTestCase {
         XCTAssertEqual(unchanged.appliedQuality == .original, unchanged.size == Int64(text.count))
 
         for expected in [DownloadQuality.ultraCompact, .original] {
-            if expected == .original { harness.manager.validateBook = { try Self.rejectCompressed($0) } }
+            if expected == .original {
+                harness.manager.validateBook = { try Self.rejectCompressed($0) }
+            }
             let store = LibraryStore(jellyfinClient: harness.client, downloadManager: harness.manager, inMemoryStore: true)
             store.books = [harness.item]
             store.settings.downloadQuality = .ultraCompact
@@ -306,8 +317,14 @@ private final class HeldDownloadProtocol: URLProtocol {
         held.forEach { $0() }
     }
 
-    override static func canInit(with _: URLRequest) -> Bool { true }
-    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canInit(with _: URLRequest) -> Bool {
+        true
+    }
+
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
     override func stopLoading() {}
 
     override func startLoading() {
@@ -323,6 +340,8 @@ private final class HeldDownloadProtocol: URLProtocol {
             state.held?.append(answer)
             return state.held != nil
         }
-        if !isHeld { answer() }
+        if !isHeld {
+            answer()
+        }
     }
 }

@@ -17,9 +17,17 @@ private struct Sandbox {
     let directory: URL
     let defaults: UserDefaults
 
-    var storeURL: URL { directory.appendingPathComponent("library.sqlite") }
-    var legacyURL: URL { directory.appendingPathComponent("shiori_library_state.json") }
-    var booksDirectory: URL { directory.appendingPathComponent("books", isDirectory: true) }
+    var storeURL: URL {
+        directory.appendingPathComponent("library.sqlite")
+    }
+
+    var legacyURL: URL {
+        directory.appendingPathComponent("shiori_library_state.json")
+    }
+
+    var booksDirectory: URL {
+        directory.appendingPathComponent("books", isDirectory: true)
+    }
 }
 
 @MainActor

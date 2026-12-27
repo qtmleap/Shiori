@@ -7,7 +7,9 @@ import Foundation
 /// cancellation.
 struct DownloadCancellationFallback {
     private let key: String
-    private var defaults: UserDefaults { .standard }
+    private var defaults: UserDefaults {
+        .standard
+    }
 
     init(ledgerURL: URL) {
         // Relative to the home directory: an app update can move the container.
@@ -17,7 +19,9 @@ struct DownloadCancellationFallback {
         key = "shiori.downloadLedger.cancelledBooks:\(relative)"
     }
 
-    var bookIds: Set<String> { Set(defaults.stringArray(forKey: key) ?? []) }
+    var bookIds: Set<String> {
+        Set(defaults.stringArray(forKey: key) ?? [])
+    }
 
     func insert(_ cancelled: Set<String>) {
         defaults.set(Array(bookIds.union(cancelled)), forKey: key)

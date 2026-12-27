@@ -8,7 +8,9 @@ public enum LibrarySyncPlanner {
 
     public static func isIgnoredFolderName(_ raw: String) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return true }
+        if trimmed.isEmpty {
+            return true
+        }
         let lower = trimmed.lowercased()
         let genericBuckets: Set = [
             "books", "book", "manga", "comics", "comic", "media",

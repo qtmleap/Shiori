@@ -11,9 +11,13 @@ enum AppLockCoverage: Equatable {
     case locked
 
     static func resolve(isInactive: Bool, isLockEnabled: Bool, isLocked: Bool, isAuthenticating: Bool) -> AppLockCoverage {
-        if isLocked { return .locked }
+        if isLocked {
+            return .locked
+        }
         // The Face ID prompt itself deactivates the scene, so never blur while authenticating.
-        if isInactive && isLockEnabled && !isAuthenticating { return .privacy }
+        if isInactive && isLockEnabled && !isAuthenticating {
+            return .privacy
+        }
         return .none
     }
 }
@@ -106,7 +110,9 @@ final class AppLockWindowPresenter {
         model.coverage = coverage
         self.window = window
         window.isHidden = false
-        if engagesLock { takeInput(with: window) }
+        if engagesLock {
+            takeInput(with: window)
+        }
     }
 
     private func makeWindow() -> UIWindow? {
@@ -130,7 +136,9 @@ final class AppLockWindowPresenter {
     /// The keyboard sits above every app window, so it has to be dismissed explicitly.
     private func takeInput(with window: UIWindow) {
         for other in scene?.windows ?? [] where other !== window {
-            if other.isKeyWindow { previousKeyWindow = other }
+            if other.isKeyWindow {
+                previousKeyWindow = other
+            }
             other.endEditing(true)
         }
         window.makeKey()
@@ -143,7 +151,9 @@ final class AppLockWindowPresenter {
         window.isHidden = true
         window.rootViewController = nil
         self.window = nil
-        if wasKey { previousKeyWindow?.makeKey() }
+        if wasKey {
+            previousKeyWindow?.makeKey()
+        }
     }
 }
 

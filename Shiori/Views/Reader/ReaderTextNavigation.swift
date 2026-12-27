@@ -31,8 +31,12 @@ enum ReaderPageTurnPolicy: Equatable {
         showHUD: Bool,
         interactionMode: ReaderInteractionMode,
     ) -> ReaderPageTurnPolicy {
-        if showingSettingsSheet { return .ignore }
-        if showHUD, interactionMode == .kindle { return .dismissHUD }
+        if showingSettingsSheet {
+            return .ignore
+        }
+        if showHUD, interactionMode == .kindle {
+            return .dismissHUD
+        }
         return .turn
     }
 }
@@ -49,7 +53,9 @@ enum TextPageTurnResult: Equatable {
 
 extension TextReadingStyle {
     /// Vertical writing turns pages right to left, horizontal writing left to right.
-    var pageDirection: ReadingDirection { vertical ? .rtl : .ltr }
+    var pageDirection: ReadingDirection {
+        vertical ? .rtl : .ltr
+    }
 }
 
 /// Where an opened book resumes.
@@ -134,7 +140,9 @@ enum ReaderProgressEvaluator {
         isTextPage: Bool,
         isAtEnd: Bool,
     ) -> Bool {
-        if hasUnsavedChange { return true }
+        if hasUnsavedChange {
+            return true
+        }
         return !isCompleted && pageCount == 1 && (!isTextPage || isAtEnd)
     }
 
@@ -144,7 +152,9 @@ enum ReaderProgressEvaluator {
         guard totalPages > 0 else { return 0 }
         guard isTextPage else { return min(Double(currentPage + 1) / Double(totalPages), 1) }
         let chapter = min(max(chapterProgress, 0), 1)
-        if currentPage >= totalPages - 1, chapter >= 1 { return 1 }
+        if currentPage >= totalPages - 1, chapter >= 1 {
+            return 1
+        }
         return min((Double(currentPage) + chapter) / Double(totalPages), 0.99)
     }
 
@@ -179,8 +189,13 @@ extension WebtoonTextPosition {
         let textPages: Set<Int>
         let store: TextProgressStore?
 
-        var height: CGFloat { layout.viewport.height }
-        var last: Int { layout.pageCount - 1 }
+        var height: CGFloat {
+            layout.viewport.height
+        }
+
+        var last: Int {
+            layout.pageCount - 1
+        }
 
         /// A vertical chapter fills its own screen-high cell and can be at its end as soon as it is laid out, so
         /// the final one only counts as reached once the cell's ending edge is on screen.

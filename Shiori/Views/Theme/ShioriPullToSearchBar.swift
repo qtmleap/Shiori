@@ -65,8 +65,12 @@ private struct ShioriPullToRevealSearchModifier: ViewModifier {
         if #available(iOS 18.0, *) {
             content.onScrollGeometryChange(for: PullSearchBucket.self) { geometry in
                 let offset = geometry.contentOffset.y + geometry.contentInsets.top
-                if offset < -24 { return .pulledDown }
-                if offset > 44 { return .scrolledAway }
+                if offset < -24 {
+                    return .pulledDown
+                }
+                if offset > 44 {
+                    return .scrolledAway
+                }
                 return .neutral
             } action: { _, bucket in
                 switch bucket {

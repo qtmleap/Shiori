@@ -115,12 +115,29 @@ final class TextChapterLayout {
         length = result.content.text.utf16.count
     }
 
-    nonisolated var text: String { result.content.text }
-    nonisolated var metrics: TextPageMetrics { result.metrics }
-    nonisolated var pageRanges: [NSRange] { result.pageRanges }
-    nonisolated var pageCount: Int { result.pageRanges.count }
-    nonisolated var textRect: CGRect { result.metrics.textRect }
-    nonisolated var vertical: Bool { result.metrics.vertical }
+    nonisolated var text: String {
+        result.content.text
+    }
+
+    nonisolated var metrics: TextPageMetrics {
+        result.metrics
+    }
+
+    nonisolated var pageRanges: [NSRange] {
+        result.pageRanges
+    }
+
+    nonisolated var pageCount: Int {
+        result.pageRanges.count
+    }
+
+    nonisolated var textRect: CGRect {
+        result.metrics.textRect
+    }
+
+    nonisolated var vertical: Bool {
+        result.metrics.vertical
+    }
 
     /// Laid-out page, or `nil` for an empty chapter, a degenerate viewport or an invalid index.
     func frame(forPageIndex index: Int) -> CTFrame? {
@@ -221,7 +238,9 @@ enum TextPaginator {
     static func computePagination(
         _ request: TextPaginationRequest, checkCancellation: Bool = true,
     ) throws -> TextChapterPaginationResult {
-        if checkCancellation { try Task.checkCancellation() }
+        if checkCancellation {
+            try Task.checkCancellation()
+        }
         let content = TextChapterContent(
             title: request.title, body: request.body, rubyAnnotations: request.rubyAnnotations,
         )
@@ -239,7 +258,9 @@ enum TextPaginator {
         var overflowing: Set<Int> = []
         var location = 0
         while location < length {
-            if checkCancellation { try Task.checkCancellation() }
+            if checkCancellation {
+                try Task.checkCancellation()
+            }
             // Frames are temporaries: draining them keeps the peak footprint of a long chapter flat.
             var count = try autoreleasepool {
                 try makePageFrame(

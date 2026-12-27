@@ -162,7 +162,9 @@ private final class FakeAuthenticator: BiometricAuthEvaluating {
 
     nonisolated init() {}
 
-    func unavailableReason() -> String? { nil }
+    func unavailableReason() -> String? {
+        nil
+    }
 
     func evaluate(reason _: String) async throws -> Bool {
         evaluationCount += 1

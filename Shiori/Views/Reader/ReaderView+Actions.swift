@@ -263,7 +263,9 @@ extension ReaderView {
                 DisplayedTextPage(layout: ObjectIdentifier($0.layout), subPageIndex: $0.subPageIndex)
             }
             : nil
-        if displayedTextPage != textPage { displayedTextPage = textPage }
+        if displayedTextPage != textPage {
+            displayedTextPage = textPage
+        }
     }
 
     func displayedProgressRatio(document doc: EPUBDocument) -> Double {
@@ -309,7 +311,9 @@ extension ReaderView {
             isTextPage: isTextPage(0, in: document),
             isAtEnd: textProgressStore.isAtEnd(forPage: 0),
         )
-        if shouldSave { saveCurrentProgress() }
+        if shouldSave {
+            saveCurrentProgress()
+        }
     }
 
     func saveCurrentProgress() {

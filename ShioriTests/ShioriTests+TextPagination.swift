@@ -10,8 +10,13 @@ extension ShioriTests {
         return Array(repeating: paragraph, count: 60).joined(separator: "\n\n")
     }
 
-    private var phone: CGSize { CGSize(width: 390, height: 844) }
-    private var insets: UIEdgeInsets { UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0) }
+    private var phone: CGSize {
+        CGSize(width: 390, height: 844)
+    }
+
+    private var insets: UIEdgeInsets {
+        UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
+    }
 
     @MainActor
     private func paginate(

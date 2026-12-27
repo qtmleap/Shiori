@@ -17,7 +17,9 @@ extension EPUBDocument {
     /// from the persistent cache). Use it to reserve Webtoon cell heights before decoding.
     public func pageAspectRatio(at index: Int) -> CGFloat? {
         guard pages.indices.contains(index) else { return nil }
-        if let known = aspectState.withLock({ $0[index] }) { return known }
+        if let known = aspectState.withLock({ $0[index] }) {
+            return known
+        }
         if let cached = cachedBestPageImage(at: index), cached.size.height > 0 {
             return cached.size.width / cached.size.height
         }
@@ -43,7 +45,9 @@ extension EPUBDocument {
     public func textPageIndices() -> Set<Int> {
         var result = Set<Int>()
         for page in pages {
-            if case .text = page.content { result.insert(page.id) }
+            if case .text = page.content {
+                result.insert(page.id)
+            }
         }
         return result
     }
@@ -63,7 +67,9 @@ extension EPUBDocument {
         let state = wideState.withLock { $0 }
         if state.isComplete {
             let all = knownWidePageIndices()
-            if !all.isEmpty { onBatchFound?(all) }
+            if !all.isEmpty {
+                onBatchFound?(all)
+            }
             return all
         }
         let task = Task.detached(priority: .utility) { [self] in
@@ -85,13 +91,19 @@ extension EPUBDocument {
         var found = wideState.withLock { $0.indices }
         var pendingBatch = Set<Int>()
 
-        for page in pages where hasWideHint(page) { found.insert(page.id) }
-        if !found.isEmpty { onBatchFound?(found) }
+        for page in pages where hasWideHint(page) {
+            found.insert(page.id)
+        }
+        if !found.isEmpty {
+            onBatchFound?(found)
+        }
 
         var processed = 0
         for page in pages {
             if Task.isCancelled {
-                if !pendingBatch.isEmpty { onBatchFound?(pendingBatch) }
+                if !pendingBatch.isEmpty {
+                    onBatchFound?(pendingBatch)
+                }
                 return found
             }
             guard case let .image(archivePath) = page.content else { continue }
@@ -109,8 +121,12 @@ extension EPUBDocument {
                 pendingBatch.removeAll()
             }
         }
-        if !pendingBatch.isEmpty { onBatchFound?(pendingBatch) }
-        if Task.isCancelled { return found }
+        if !pendingBatch.isEmpty {
+            onBatchFound?(pendingBatch)
+        }
+        if Task.isCancelled {
+            return found
+        }
 
         let finalFound = found
         wideState.withLock {
@@ -124,8 +140,12 @@ extension EPUBDocument {
     private func readHeaderSize(archivePath: String) -> CGSize? {
         for limit in Self.headerReadSteps {
             guard let result = extractPrefix(at: archivePath, limit: limit, isForeground: false) else { return nil }
-            if let size = Self.imageSize(from: result.data) { return size }
-            if result.isComplete { return nil }
+            if let size = Self.imageSize(from: result.data) {
+                return size
+            }
+            if result.isComplete {
+                return nil
+            }
         }
         return nil
     }

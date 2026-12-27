@@ -102,7 +102,9 @@ extension MangaItem {
     /// Returns true if a string is obviously a generic folder, magazine issue, or non-author token.
     public static func isInvalidAuthorToken(_ raw: String) -> Bool {
         let normalized = normalizeFullwidthASCII(raw).trimmingCharacters(in: .whitespacesAndNewlines)
-        if normalized.isEmpty { return true }
+        if normalized.isEmpty {
+            return true
+        }
         let lower = normalized.lowercased()
         let ignored: Set = [
             "books", "book", "manga", "comics", "comic", "media",
@@ -140,7 +142,9 @@ extension MangaItem {
         guard let raw else { return [] }
         let nfc = raw.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !nfc.isEmpty else { return [] }
-        if isInvalidAuthorToken(nfc) { return [] }
+        if isInvalidAuthorToken(nfc) {
+            return []
+        }
 
         // Reject values that are actually the book's own title or series folder name
         if let bookTitle, !bookTitle.isEmpty {

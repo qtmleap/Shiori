@@ -118,7 +118,9 @@ extension EPUBParser {
         let reader = try PDFDocumentReader(url: url)
         var aspectRatios: [Int: CGFloat] = [:]
         for (index, size) in reader.pageSizes().enumerated() {
-            if let size { aspectRatios[index] = size.width / size.height }
+            if let size {
+                aspectRatios[index] = size.width / size.height
+            }
         }
         return EPUBDocument(
             url: url,

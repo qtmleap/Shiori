@@ -53,7 +53,9 @@ public final class ShioriPersistenceWriter {
         await actorTask.value
     }
 
-    public var hasPendingWrites: Bool { !pending.isEmpty || tail != nil }
+    public var hasPendingWrites: Bool {
+        !pending.isEmpty || tail != nil
+    }
 
     /// Queues a write and returns its sequence, or `nil` when the store is read-only and the write was dropped.
     @discardableResult
@@ -65,7 +67,10 @@ public final class ShioriPersistenceWriter {
         return nextBatchSequence
     }
 
-    public func upsertBook(_ item: MangaItem) { enqueue { $0.upsertBook(item) } }
+    public func upsertBook(_ item: MangaItem) {
+        enqueue { $0.upsertBook(item) }
+    }
+
     public func upsertBooks(_ items: [MangaItem]) {
         guard !items.isEmpty else { return }
         enqueue { batch in items.forEach { batch.upsertBook($0) } }
@@ -75,7 +80,9 @@ public final class ShioriPersistenceWriter {
         guard debounceTask == nil else { return }
         let delay = coalescingDelayNanoseconds
         debounceTask = Task { [weak self] in
-            if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: delay)
+            }
             // Whoever cancelled this has drained the batch already, or is shutting down.
             guard !Task.isCancelled, let self else { return }
             debounceTask = nil
@@ -157,9 +164,13 @@ public final class ShioriPersistenceWriter {
             settle(current, result)
             last = result
         }
-        if let error = last?.error { throw error }
+        if let error = last?.error {
+            throw error
+        }
         // Nothing queued or in flight: also covers enqueues whose closure changed nothing.
-        if !hasPendingWrites { committedSequence = nextBatchSequence }
+        if !hasPendingWrites {
+            committedSequence = nextBatchSequence
+        }
     }
 
     /// Returns once the write that got `sequence` from `enqueue` is on disk; throws when it could not be saved.
@@ -188,11 +199,15 @@ extension PersistenceBatch {
         newer.bookmarkDeletes.forEach { deleteBookmark(id: $0) }
         newer.bookmarkUpserts.values.forEach { upsertBookmark($0) }
 
-        if let replacement = newer.historyReplacement { replaceHistory(replacement) }
+        if let replacement = newer.historyReplacement {
+            replaceHistory(replacement)
+        }
         newer.historyDeletesForBooks.forEach { deleteHistory(forBookId: $0) }
         newer.historyUpserts.values.forEach { upsertHistory($0) }
 
-        if let shelves = newer.shelvesReplacement { replaceShelves(shelves) }
+        if let shelves = newer.shelvesReplacement {
+            replaceShelves(shelves)
+        }
         folderSaves.merge(newer.folderSaves) { _, latest in latest }
 
         newer.pendingMutationDeletesForBooks.forEach { deletePendingMutations(forBookId: $0) }
