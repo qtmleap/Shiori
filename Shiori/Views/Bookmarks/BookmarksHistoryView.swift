@@ -239,6 +239,7 @@ struct BookmarksHistoryView: View {
                                                 book: book,
                                                 readingState: reading,
                                                 downloadProgress: download,
+                                                usesCompactBadge: true,
                                             )
                                         }
                                         .frame(width: isRegularWidth ? 52 : 40)

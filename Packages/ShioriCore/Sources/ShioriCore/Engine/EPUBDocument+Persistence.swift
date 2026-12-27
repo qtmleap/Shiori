@@ -21,6 +21,8 @@ extension EPUBDocument {
             modifiedAt: fingerprint.modifiedAt,
             title: metadata.title,
             author: metadata.author,
+            series: metadata.series,
+            volumeNumber: metadata.volumeNumber,
             language: metadata.language,
             direction: metadata.pageProgressionDirection?.rawValue,
             isFixedLayout: metadata.isFixedLayout,
@@ -92,6 +94,8 @@ extension EPUBDocument {
             pageProgressionDirection: record.direction.flatMap(ReadingDirection.init(rawValue:)),
             isFixedLayout: record.isFixedLayout,
             coverImagePath: record.coverImagePath,
+            series: record.series,
+            volumeNumber: record.volumeNumber,
         )
         var aspects: [Int: CGFloat] = [:]
         for (index, value) in (record.aspectRatios ?? []).enumerated() where value > 0 {

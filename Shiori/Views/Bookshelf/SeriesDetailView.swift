@@ -9,6 +9,7 @@ struct SeriesDetailView: View {
     @Environment(CatalogStore.self) private var catalog
     @Environment(SettingsStore.self) private var settingsStore
     @Environment(DownloadManager.self) private var downloadManager
+    @Environment(JellyfinClient.self) private var jellyfinClient
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var detailBook: MangaItem?
     @State private var availableWidth: CGFloat = 0
@@ -81,7 +82,7 @@ struct SeriesDetailView: View {
         .shioriScreenStyle(appearance)
         .toolbar {
             // `hasLocalFile` tracks only `localFilesRevision` (not per-book progress ticks).
-            let downloadable = booksInSeries.filter {
+            let downloadable = !jellyfinClient.canDownloadBooks ? [] : booksInSeries.filter {
                 $0.source == .jellyfin && $0.isSupportedFormat && !downloadManager.hasLocalFile($0)
             }
             if !downloadable.isEmpty {

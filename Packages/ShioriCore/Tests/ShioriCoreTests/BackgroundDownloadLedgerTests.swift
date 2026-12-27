@@ -27,6 +27,12 @@ final class BackgroundDownloadLedgerTests: LibrarySandboxTestCase {
         return task
     }
 
+    private func setWritable(_ writable: Bool) throws {
+        let directory = sandbox.ledgerURL.deletingLastPathComponent()
+        let permissions = writable ? 0o755 : 0o555
+        try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: directory.path)
+    }
+
     private func isCancelled(_ task: URLSessionTask) -> Bool { task.state == .canceling || task.state == .completed }
 
     private func makeManager() -> DownloadManager {
@@ -76,6 +82,67 @@ final class BackgroundDownloadLedgerTests: LibrarySandboxTestCase {
         reloaded.end(bookId: "running", token: running.token)
         try reloaded.eraseAll()
         XCTAssertFalse(FileManager.default.fileExists(atPath: sandbox.ledgerURL.path))
+    }
+
+    func testFailedWriteKeepsTheLastCompleteFile() throws {
+        let (running, later) = (attempt("running"), attempt("later"))
+        let ledger = DownloadTransferLedger(fileURL: sandbox.ledgerURL)
+        ledger.begin(running)
+        XCTAssertNil(ledger.writeError)
+        try setWritable(false)
+        defer { try? setWritable(true) }
+
+        ledger.begin(later)
+
+        XCTAssertNotNil(ledger.writeError)
+        XCTAssertTrue(ledger.isCurrentAttempt(bookId: "later", token: later.token), "still known in memory")
+        XCTAssertEqual(DownloadTransferLedger(fileURL: sandbox.ledgerURL).activeAttempts, [running])
+
+        try setWritable(true)
+        ledger.retryFailedSave()
+        XCTAssertNil(ledger.writeError)
+        XCTAssertEqual(DownloadTransferLedger(fileURL: sandbox.ledgerURL).activeAttempts.count, 2)
+    }
+
+    func testCancellationTheFileMissedHoldsAfterARelaunch() throws {
+        let (kept, cancelled) = (attempt("kept"), attempt("cancelled"))
+        let ledger = DownloadTransferLedger(fileURL: sandbox.ledgerURL)
+        ledger.begin(kept)
+        ledger.begin(cancelled)
+        try setWritable(false)
+        defer { try? setWritable(true) }
+        ledger.cancel(bookId: "cancelled")
+        XCTAssertNotNil(ledger.writeError)
+
+        // The app ends before any retry, and the file still cannot be written.
+        let relaunched = DownloadTransferLedger(fileURL: sandbox.ledgerURL)
+        XCTAssertEqual(relaunched.activeAttempts, [kept])
+        XCTAssertTrue(relaunched.isCancelled(cancelled.token))
+
+        try setWritable(true)
+        let next = DownloadTransferLedger(fileURL: sandbox.ledgerURL)
+        XCTAssertNil(next.writeError)
+        XCTAssertEqual(next.activeAttempts, [kept])
+
+        // Once the file is up to date, the book can be requested again.
+        next.begin(attempt("cancelled"))
+        let reloaded = DownloadTransferLedger(fileURL: sandbox.ledgerURL)
+        XCTAssertEqual(Set(reloaded.activeAttempts.map(\.bookId)), ["kept", "cancelled"])
+    }
+
+    func testCancellationCoversAnAttemptOnlyTheFileStillHolds() throws {
+        let (finished, replaced) = (attempt("finished"), attempt("replaced"))
+        let ledger = DownloadTransferLedger(fileURL: sandbox.ledgerURL)
+        ledger.begin(finished)
+        ledger.begin(replaced)
+        try setWritable(false)
+        defer { try? setWritable(true) }
+        ledger.end(bookId: "finished", token: finished.token)
+        ledger.enqueue(replaced.requeued())
+        XCTAssertNil(ledger.cancel(bookId: "finished"), "over in memory, not in the file")
+        ledger.cancel(bookId: "replaced")
+
+        XCTAssertEqual(DownloadTransferLedger(fileURL: sandbox.ledgerURL).activeAttempts, [])
     }
 
     func testUnreadableLedgerTrustsNothing() throws {

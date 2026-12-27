@@ -85,6 +85,16 @@ struct BookDetailSheet: View {
                             Label(UnsupportedFormatFeedback.message(for: liveBook), systemImage: "icloud.slash")
                         }
                         .disabled(true)
+                    } else if liveBook.source == .jellyfin, !libraryStore.jellyfinClient.canDownloadBooks {
+                        Button {} label: {
+                            Label(
+                                libraryStore.jellyfinClient.isAuthenticationExpired
+                                    ? String(localized: "認証の有効期限が切れました")
+                                    : String(localized: "Jellyfin サーバーに接続していません"),
+                                systemImage: "icloud.slash",
+                            )
+                        }
+                        .disabled(true)
                     } else if liveBook.source == .jellyfin {
                         Button {
                             libraryStore.downloadBook(libraryStore.live(book))

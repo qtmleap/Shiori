@@ -36,6 +36,7 @@ extension MockJellyfinServer {
             "GET /QuickConnect/Connect": Self.pollQuickConnect,
             "POST /Users/AuthenticateWithQuickConnect": Self.exchangeQuickConnectSecret,
             "POST /Users/AuthenticateByName": Self.checkPassword,
+            "POST /Sessions/Logout": { _, _ in (204, "") },
         ]
         let route = "\(request.httpMethod ?? "GET") "
         guard let answer = answers.first(where: { key, _ in

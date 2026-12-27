@@ -108,6 +108,8 @@ struct BookCoverView: View {
     var downloadProgress: BookDownloadProgress?
     var aspectRatio: CGFloat = 0.70
     var showCloudBadge: Bool = true
+    /// Set for covers up to about 60 pt wide.
+    var usesCompactBadge: Bool = false
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -124,8 +126,9 @@ struct BookCoverView: View {
                     progress: downloadProgress,
                     showCloudBadge: showCloudBadge && book.source == .jellyfin,
                     isSupported: book.isSupportedFormat,
+                    isCompact: usesCompactBadge,
                 )
-                .padding(5)
+                .padding(usesCompactBadge ? 3 : 5)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
         }

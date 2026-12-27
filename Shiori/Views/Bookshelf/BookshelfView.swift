@@ -15,7 +15,7 @@ struct BookshelfView: View {
 
     @State var selectedShelfId: String?
     @State var selectedFilter: ShelfFilter = .all
-    @State var selectedGrouping: ShelfGrouping = .series
+    @AppStorage("shiori.shelfGrouping") var storedGrouping: ShelfGrouping = .series
     @State var sortOrder: ShelfSortOrder = .recentlyRead
     @State var searchText: String = ""
     /// `searchText` after a 150 ms debounce; drives filtering so typing never re-filters per keystroke.
@@ -49,6 +49,10 @@ struct BookshelfView: View {
 
     var activeLayout: ShelfLayout {
         settingsStore.shelfLayout
+    }
+
+    var selectedGrouping: ShelfGrouping {
+        ShelfGroupingRule.effective(stored: storedGrouping, stacksSeries: settingsStore.stackSeriesOnShelf)
     }
 
     var palette: ShioriPalette {

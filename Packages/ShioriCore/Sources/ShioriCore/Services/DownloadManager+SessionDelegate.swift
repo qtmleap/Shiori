@@ -42,7 +42,9 @@ struct DownloadTaskReference: Sendable {
         self.init(
             taskId: task.taskIdentifier,
             taskDescription: task.taskDescription,
-            accessToken: task.originalRequest?.value(forHTTPHeaderField: JellyfinClient.accessTokenHeader),
+            accessToken: JellyfinClient.accessToken(
+                inAuthorizationHeader: task.originalRequest?.value(forHTTPHeaderField: "Authorization"),
+            ),
         )
     }
 }
@@ -294,7 +296,8 @@ extension DownloadManager: URLSessionDownloadDelegate {
         delegateEvents.yield(.failed(DownloadTaskReference(task), error))
     }
 
-    /// Not called for background sessions, which follow every redirect; `StagedDownload` rejects those afterwards.
+    /// Not called for background sessions, which follow every redirect; `StagedDownload` rejects those afterwards. The token
+    /// does not get that far either, see `JellyfinClient.downloadURLRequest(for:)`.
     public nonisolated func urlSession(
         _ session: URLSession,
         task: URLSessionTask,

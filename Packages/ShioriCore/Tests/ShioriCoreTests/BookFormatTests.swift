@@ -66,6 +66,7 @@ final class BookFormatTests: LibrarySandboxTestCase {
         try await sandbox.seed(.init(books: [
             Self.row("1", user: "alice", file: "jf-1.epub"), MangaItem(id: "local", title: "Local"),
         ]))
+        try sandbox.writeBookFile("jf-1.epub")
         let store = await sandbox.launchAndLoad()
         signIn(store, "alice")
         XCTAssertFalse(store.hasRetainedOfflineLibrary, "signed in")

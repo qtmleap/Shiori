@@ -32,6 +32,11 @@ extension LibraryStore {
         downloadManager.onDownloadFailed = { [weak self] bookId, error in
             self?.onDownloadEvent?(.failed(bookId: bookId, message: error.localizedDescription))
         }
+        downloadManager.onLocalFilesRescanned = { [weak self] in
+            // A load that is still running splits the library with the new names itself.
+            guard let self, catalog.isLoaded, !isErasingLibrary else { return }
+            republishRetainedDownloads()
+        }
         downloadManager.onAuthenticationRefused = { [weak self] accessToken in
             self?.jellyfinClient.noteAuthenticationRefusal(ofToken: accessToken)
         }
@@ -159,6 +164,7 @@ extension LibraryStore {
         catalog.publish(update.impact)
         readingState.existingState(for: bookId)?.apply(update.book)
         let outcome = queue(update.book)
+        republishRetainedDownloads()
         onDownloadEvent?(.completed(bookId: bookId, localURL: localURL))
         return outcome
     }
@@ -198,6 +204,7 @@ extension LibraryStore {
         if let result = catalog.update(id: stored.id, evict) {
             catalog.publish(result.impact)
             writer?.upsertBook(result.book)
+            republishRetainedDownloads()
         } else {
             mutateHiddenRemoteBook(id: stored.id, evict)
         }

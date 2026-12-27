@@ -8,6 +8,7 @@ extension MangaItem {
     private static let imprintKeywords = [
         "コミックス", "コミック", "BOOKS", "文庫", "新書", "単行本", "マガジン", "ジャンプ", "サンデー", "チャンピオン",
         "ヤング", "電撃", "角川", "講談社", "集英社", "小学館", "スクウェア", "白泉社", "秋田書店", "芳文社", "メディアワークス",
+        "COMICS", "ＣＯＭＩＣＳ",
     ].joined(separator: "|")
     private static let imprintRegex = NSRegularExpression.literal(
         pattern: #"[\(（]([^)）]*(?:"# + imprintKeywords + #"|将棋)[^)）]*)[\)）]\s*$"#,
@@ -24,14 +25,20 @@ extension MangaItem {
     private static let leadingVolumePrefixRegex = NSRegularExpression.literal(pattern: #"^(?:第\s*)?\d+\s*[集巻話]\s+"#)
     private static let seriesSuffixRegexes: [NSRegularExpression] = [
         NSRegularExpression.literal(pattern: #"\s*[:：]\s*\d{1,3}$"#, options: [.caseInsensitive]),
-        NSRegularExpression.literal(pattern: #"\s*(第\s*\d+\s*[巻話集]|\d+\s*[巻話集])$"#, options: [.caseInsensitive]),
-        NSRegularExpression.literal(pattern: #"\s*(Vol\.?\s*\d+|v\d+|#\d+)$"#, options: [.caseInsensitive]),
+        NSRegularExpression.literal(
+            pattern: #"\s*(?:第\s*)?\d+(?:\.\d+)?\s*[巻話集]$"#,
+            options: [.caseInsensitive],
+        ),
+        NSRegularExpression.literal(
+            pattern: #"\s*(?:Vol(?:ume|\.)?\s*|v|#)\d+(?:\.\d+)?$"#,
+            options: [.caseInsensitive],
+        ),
         NSRegularExpression.literal(pattern: #"\s*[\(（\[]\s*\d+(?:\.\d+)?\s*[\)）\]]$"#, options: [.caseInsensitive]),
-        NSRegularExpression.literal(pattern: #"\s+\d{1,3}$"#, options: [.caseInsensitive]),
+        NSRegularExpression.literal(pattern: #"\s+\d{1,3}(?:\.\d+)?$"#, options: [.caseInsensitive]),
     ]
     private static let volumeNumberRegexes: [NSRegularExpression] = [
         NSRegularExpression.literal(
-            pattern: #"(?:第\s*|Vol\.?\s*|v|#)(\d+(?:\.\d+)?)\s*(?:巻|話|集)?$"#,
+            pattern: #"(?:第\s*|Vol(?:ume|\.)?\s*|v|#)(\d+(?:\.\d+)?)\s*(?:巻|話|集)?$"#,
             options: [.caseInsensitive],
         ),
         NSRegularExpression.literal(pattern: #"(\d+(?:\.\d+)?)\s*(?:巻|話|集)$"#, options: [.caseInsensitive]),
@@ -39,9 +46,21 @@ extension MangaItem {
         NSRegularExpression.literal(pattern: #"\s+(\d{1,3}(?:\.\d+)?)$"#, options: [.caseInsensitive]),
     ]
 
+    /// A trailing publication year (`(2003)`, `(2003-2005)`) or release tag (`(Digital)`), along with the release group and
+    /// other notes behind it. A number in parentheses is no note but the volume.
+    private static let releaseTagRegex = NSRegularExpression.literal(
+        pattern: #"\s*[\(\[]\s*(?:(?:19|20)\d{2}(?:\s*-\s*(?:19|20)\d{2})?"#
+            + #"|(?:official\s+)?(?:digital|web|scans?)(?:[\s-]*(?:hd|rip|dl|release|version|scans?))?)\s*[\)\]]"#
+            + #"(?:\s*[\(\[](?!\s*\d+(?:\.\d+)?\s*[\)\]])[^\)\]]*[\)\]])*\s*$"#,
+        options: [.caseInsensitive],
+    )
+    /// What is left between the series and the volume once the volume is cut off. A dash belongs to the name when it
+    /// directly follows it, as in `Fate -Zero-`.
+    private static let danglingSeparatorRegex = NSRegularExpression.literal(pattern: #"(?:\s*[,、:]|\s+[-–—])+\s*$"#)
+
     /// Converts full-width ASCII (`Ａ-Ｚ`, `ａ-ｚ`, `０-９`, full-width punctuation/space) to half-width
     /// while preserving Japanese kana/kanji untouched (unlike `.fullwidthToHalfwidth` which mangles katakana).
-    private static func normalizeFullwidthASCII(_ input: String) -> String {
+    static func normalizeFullwidthASCII(_ input: String) -> String {
         var result = String()
         result.reserveCapacity(input.count)
         for scalar in input.precomposedStringWithCanonicalMapping.unicodeScalars {
@@ -200,59 +219,65 @@ extension MangaItem {
         return name
     }
 
-    private static func normalizeDigits(_ string: String) -> String {
-        normalizeFullwidthASCII(string)
+    /// Removes what `regex` finds at the end of `name`, unless nothing would be left. The pattern is applied to the
+    /// half-width form, but the characters that stay are the original ones.
+    private static func removingSuffix(_ regex: NSRegularExpression, from name: String) -> String? {
+        let normalized = normalizeFullwidthASCII(name)
+        guard let match = regex.firstMatch(in: normalized, options: [], range: NSRange(normalized.startIndex..., in: normalized)),
+              let range = Range(match.range, in: normalized) else { return nil }
+        let length = normalized.distance(from: normalized.startIndex, to: range.lowerBound)
+        let remainder = String(name.prefix(length)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return remainder.isEmpty ? nil : remainder
     }
 
-    public static func inferSeriesName(from title: String) -> String {
-        var cleaned = stripPublisherSuffixes(from: title)
-        // Strip leading volume prefix like "2集 優し異世界へようこそ" or "10集 優し異世界へようこそ"
-        let normLeading = normalizeDigits(cleaned)
-        if let match = leadingVolumePrefixRegex.firstMatch(
-               in: normLeading,
-               options: [],
-               range: NSRange(normLeading.startIndex..., in: normLeading),
-           ),
-           let swiftRange = Range(match.range, in: normLeading)
-        {
-            let prefixLen = normLeading.distance(from: normLeading.startIndex, to: swiftRange.upperBound)
-            if prefixLen > 0, prefixLen < cleaned.count {
-                let cutIndex = cleaned.index(cleaned.startIndex, offsetBy: prefixLen)
-                let remainder = String(cleaned[cutIndex...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !remainder.isEmpty {
-                    cleaned = remainder
-                }
-            }
+    /// `stripPublisherSuffixes(from:)`, and also years and release tags, which only `displayTitle` keeps.
+    private static func strippingAllLabels(from title: String) -> String {
+        var name = stripPublisherSuffixes(from: title)
+        while let shorter = removingSuffix(releaseTagRegex, from: name) {
+            name = stripPublisherSuffixes(from: shorter)
         }
+        return name
+    }
 
-        let normalized = normalizeDigits(cleaned)
-        for regex in seriesSuffixRegexes {
-            let range = NSRange(normalized.startIndex..., in: normalized)
-            if let match = regex.firstMatch(in: normalized, options: [], range: range),
-               let swiftRange = Range(match.range, in: normalized)
-            {
-                let prefixLen = normalized.distance(from: normalized.startIndex, to: swiftRange.lowerBound)
-                if prefixLen > 0, prefixLen <= cleaned.count {
-                    let cutIndex = cleaned.index(cleaned.startIndex, offsetBy: prefixLen)
-                    let candidate = String(cleaned[..<cutIndex]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !candidate.isEmpty {
-                        cleaned = candidate
-                        break
-                    }
-                }
-            }
+    /// A number between 1900 and 2099 is a publication year, never a volume.
+    static func isPublicationYear(_ number: Double) -> Bool {
+        (1900 ... 2099).contains(number)
+    }
+
+    private static func strippingLeadingVolume(from title: String) -> String {
+        let normalized = normalizeFullwidthASCII(title)
+        let range = NSRange(normalized.startIndex..., in: normalized)
+        guard let match = leadingVolumePrefixRegex.firstMatch(in: normalized, options: [], range: range),
+              let prefix = Range(match.range, in: normalized) else { return title }
+        let length = normalized.distance(from: normalized.startIndex, to: prefix.upperBound)
+        let remainder = title.dropFirst(length).trimmingCharacters(in: .whitespacesAndNewlines)
+        return remainder.isEmpty ? title : remainder
+    }
+
+    /// e.g. "Berserk v01 (2003) (Digital)" -> "Berserk"; "作品【単話】（１） (FEEL COMICS)" -> "作品"
+    public static func inferSeriesName(from title: String) -> String {
+        let name = strippingLeadingVolume(from: strippingAllLabels(from: title))
+        // The volume may still be a year, as in "Title #2021".
+        let hasVolume = trailingNumber(of: name).map { !isPublicationYear($0) } ?? true
+        guard hasVolume, let series = seriesSuffixRegexes.lazy.compactMap({ removingSuffix($0, from: name) }).first else {
+            return name
         }
-        return cleaned
+        // Labels in front of the volume come to light only now.
+        return strippingAllLabels(from: removingSuffix(danglingSeparatorRegex, from: series) ?? series)
     }
 
     public static func inferVolumeNumber(from title: String) -> Double? {
-        let stripped = normalizeDigits(stripPublisherSuffixes(from: title))
+        trailingNumber(of: strippingAllLabels(from: title)).flatMap { isPublicationYear($0) ? nil : $0 }
+    }
+
+    private static func trailingNumber(of name: String) -> Double? {
+        let normalized = normalizeFullwidthASCII(name)
+        let range = NSRange(normalized.startIndex..., in: normalized)
         for regex in volumeNumberRegexes {
-            let range = NSRange(stripped.startIndex..., in: stripped)
-            if let match = regex.firstMatch(in: stripped, options: [], range: range),
+            if let match = regex.firstMatch(in: normalized, options: [], range: range),
                match.numberOfRanges > 1,
-               let numRange = Range(match.range(at: 1), in: stripped),
-               let value = Double(stripped[numRange])
+               let numRange = Range(match.range(at: 1), in: normalized),
+               let value = Double(normalized[numRange])
             {
                 return value
             }

@@ -153,7 +153,9 @@ final class JellyfinTransportTests: TransportProbeTestCase {
         )
         let download = try client.downloadURLRequest(for: "1")
         XCTAssertEqual(download.url?.absoluteString, "https://jf.test/sub/Items/1/Download")
-        XCTAssertEqual(download.value(forHTTPHeaderField: "X-Emby-Token"), "token-user-1")
+        // Background sessions follow redirects unasked, and only drop the standard header for another origin.
+        XCTAssertEqual(download.value(forHTTPHeaderField: "Authorization"), client.authHeader(token: "token-user-1"))
+        XCTAssertNil(download.value(forHTTPHeaderField: "X-Emby-Token"))
         XCTAssertEqual(
             try client.downloadURLRequest(for: "a/b").url?.absoluteString,
             "https://jf.test/sub/Items/a%2Fb/Download",

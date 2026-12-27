@@ -125,8 +125,6 @@ struct ShioriScreenBackgroundModifier: ViewModifier {
             .background {
                 palette.backgroundGradient.ignoresSafeArea()
             }
-            .toolbarBackground(palette.tabBarBackground, for: .tabBar)
-            .toolbarBackground(palette.isCustomWarmTheme ? .visible : .automatic, for: .tabBar)
             .tint(.accentColor)
             .environment(\.shioriAppearance, appearance)
     }

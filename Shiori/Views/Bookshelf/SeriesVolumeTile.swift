@@ -22,41 +22,41 @@ struct SeriesVolumeTile: View {
             onTap()
         }
         BookStateReader(book: book) { reading, download in
-            VStack(alignment: .leading, spacing: 6) {
-                Button(action: open) {
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 6) {
                     BookCoverView(
                         book: book,
                         readingState: reading,
                         downloadProgress: download,
                     )
                     .shioriReaderZoomSource(id: sourceID)
-                }
-                .buttonStyle(.plain)
-                .bookTileAccessibility(
-                    title: book.displayTitle, reading: reading, download: download,
-                    isSupported: book.isSupportedFormat, open: open,
-                )
-                .bookContextMenu(
-                    book: book,
-                    readingState: reading,
-                    downloadProgress: download,
-                    libraryStore: libraryStore,
-                    onShowDetail: onShowDetail,
-                )
 
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 3) {
-                        Text(conciseVolumeTitle(for: book, seriesName: seriesName))
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(palette.primaryText)
-                            .lineLimit(1)
-                        BookFavoriteHeart(state: reading, font: .caption2)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 3) {
+                            Text(conciseVolumeTitle(for: book, seriesName: seriesName))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(palette.primaryText)
+                                .lineLimit(1)
+                            BookFavoriteHeart(state: reading, font: .caption2)
+                        }
+                        SeriesVolumeStatus(state: reading, secondaryColor: palette.secondaryText)
                     }
-                    SeriesVolumeStatus(state: reading, secondaryColor: palette.secondaryText)
+                    .frame(maxWidth: .infinity, minHeight: footerHeight, alignment: .topLeading)
                 }
-                .frame(maxWidth: .infinity, minHeight: footerHeight, alignment: .topLeading)
-                .accessibilityHidden(true)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .bookTileAccessibility(
+                title: book.displayTitle, reading: reading, download: download,
+                isSupported: book.isSupportedFormat, open: open,
+            )
+            .bookContextMenu(
+                book: book,
+                readingState: reading,
+                downloadProgress: download,
+                libraryStore: libraryStore,
+                onShowDetail: onShowDetail,
+            )
         }
     }
 
@@ -92,21 +92,15 @@ struct SeriesVolumeTile: View {
     }
 }
 
-/// Page label + thin progress bar of a volume (live `BookReadingState`).
+/// Progress label + thin progress bar of a volume (live `BookReadingState`).
 struct SeriesVolumeStatus: View {
     let state: BookReadingState
     let secondaryColor: Color
 
     var body: some View {
-        if state.totalPages > 0 {
-            Text(state.isCompleted ? String(localized: "読了") : "P.\(state.currentPage + 1) / \(state.totalPages)")
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(secondaryColor)
-        } else {
-            Text("未読")
-                .font(.caption2)
-                .foregroundStyle(secondaryColor)
-        }
+        Text(ReadingProgressLabel(state: state).text)
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(secondaryColor)
         GeometryReader { barGeo in
             if state.progress > 0 && !state.isCompleted {
                 ZStack(alignment: .leading) {

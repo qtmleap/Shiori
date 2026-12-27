@@ -181,7 +181,7 @@ jobs:
     name: Unit Tests
     runs-on: macos-15
     # runs-on: [self-hosted, macos-latest]   # qtmleap self-hosted Mac (keep the fork-PR guard below!)
-    timeout-minutes: 25
+    timeout-minutes: 45
     # Fork-PR guard: fork PRs get no secrets and must never execute on self-hosted runners.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     env:
@@ -279,22 +279,16 @@ jobs:
           path: |
             ~/Library/Caches/org.swift.swiftpm
             Packages/*/.build
-          key: spm-core-${{ runner.os }}-${{ hashFiles('Packages/ShioriCore/Package.resolved', 'Packages/ShioriCore/Package.swift') }}
+            .build/SourcePackages
+          key: spm-unit-${{ runner.os }}-${{ hashFiles('Packages/ShioriCore/Package.resolved', 'Packages/ShioriCore/Package.swift', 'Shiori.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            spm-core-${{ runner.os }}-
+            spm-unit-${{ runner.os }}-
 
-      # `Packages/ShioriCore` is iOS-only (UIKit), so `swift test` on macOS cannot build it;
-      # run ShioriCore unit tests on a stock iOS Simulator (skipping heavy hosted UI/perf tests).
-      # `-scmProvider system` makes xcodebuild resolve packages with the git CLI so the scoped
-      # GIT_CONFIG_* auth above applies.
-      - name: Test ShioriCore package on iOS Simulator
-        working-directory: Packages/ShioriCore
+      # Both test steps share one simulator and run one after the other, so this job never boots two.
+      # `SIM_TO_SHUTDOWN` is exported only when the job is the one booting it; the last step shuts it down.
+      - name: Prepare iOS Simulator
         run: |
           set -euo pipefail
-          LOG="$GITHUB_WORKSPACE/core-test.log"
-          RESULT="$RUNNER_TEMP/shiori-core-tests-${GITHUB_RUN_ID}.xcresult"
-          rm -rf "$RESULT"
-
           SELECTED=$(xcrun simctl list devices available -j | python3 -c "
           import json, sys
           data = json.load(sys.stdin)['devices']
@@ -309,20 +303,34 @@ jobs:
           ")
           IFS=$'\t' read -r SIM_ID SIM_STATE SIM_NAME <<< "$SELECTED"
           echo "Using Simulator: $SIM_NAME ($SIM_ID, state=$SIM_STATE)"
-
-          BOOTED_BY_US=""
-          cleanup() {
-            local status=$?
-            trap - EXIT INT TERM
-            if [ -n "$BOOTED_BY_US" ]; then
-              xcrun simctl shutdown "$BOOTED_BY_US" >/dev/null 2>&1 || true
-            fi
-            exit "$status"
-          }
-          trap cleanup EXIT
+          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
           if [ "$SIM_STATE" != "Booted" ]; then
-            BOOTED_BY_US="$SIM_ID"
+            echo "SIM_TO_SHUTDOWN=$SIM_ID" >> "$GITHUB_ENV"
           fi
+
+          # Fails a test step that ran nothing or had failures, even if `xcodebuild` exited 0.
+          cat > "$RUNNER_TEMP/assert-tests.py" <<'PY'
+          import json, subprocess, sys
+
+          label, result = sys.argv[1], sys.argv[2]
+          summary = json.loads(subprocess.check_output(
+              ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", result, "--compact"]
+          ))
+          keys = ("totalTestCount", "passedTests", "failedTests", "skippedTests")
+          print(label, json.dumps({k: summary.get(k) for k in keys}))
+          if (summary.get("totalTestCount") or 0) <= 0 or (summary.get("failedTests") or 0) != 0:
+              sys.exit(f"{label} unit test summary check failed")
+          PY
+
+      # `Packages/ShioriCore` is iOS-only (UIKit), so `swift test` on macOS cannot build it.
+      # `-scmProvider system` makes xcodebuild resolve packages with the git CLI so the scoped
+      # GIT_CONFIG_* auth above applies.
+      - name: Test ShioriCore package on iOS Simulator
+        working-directory: Packages/ShioriCore
+        run: |
+          set -euo pipefail
+          RESULT="$RUNNER_TEMP/shiori-core-tests-${GITHUB_RUN_ID}.xcresult"
+          rm -rf "$RESULT"
 
           xcodebuild test \
             -scheme "ShioriCore" \
@@ -334,22 +342,48 @@ jobs:
             -scmProvider system \
             -skipPackagePluginValidation \
             -skipMacroValidation \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$LOG"
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$GITHUB_WORKSPACE/core-test.log"
 
-          xcrun xcresulttool get test-results summary --path "$RESULT" --compact | \
-            python3 -c '
-          import json, sys
-          s = json.load(sys.stdin)
-          print(json.dumps({k: s.get(k) for k in ("totalTestCount", "passedTests", "failedTests", "skippedTests")}))
-          if (s.get("totalTestCount") or 0) <= 0 or (s.get("failedTests") or 0) != 0:
-              sys.exit("ShioriCore unit test summary check failed")
-          '
+          python3 "$RUNNER_TEMP/assert-tests.py" ShioriCore "$RESULT"
+
+      # Builds the `Shiori` app (Debug) as the test host and runs its fast unit tests. The skipped classes are
+      # the hosted UI journeys and performance budgets (slow, timing-sensitive on shared runners); run them
+      # locally. A deny-list, so new test classes run by default.
+      # Simulator "Sign to Run Locally" stays enabled (no certificate needed) so the host keeps a Keychain.
+      - name: Build Shiori app and run ShioriTests
+        run: |
+          set -euo pipefail
+          RESULT="$RUNNER_TEMP/shiori-app-tests-${GITHUB_RUN_ID}.xcresult"
+          rm -rf "$RESULT"
+
+          xcodebuild test \
+            -project Shiori.xcodeproj \
+            -scheme "Shiori" \
+            -destination "id=$SIM_ID" \
+            -clonedSourcePackagesDirPath "$PWD/.build/SourcePackages" \
+            -resultBundlePath "$RESULT" \
+            -only-testing:ShioriTests \
+            -skip-testing:ShioriTests/AppLockUITests \
+            -skip-testing:ShioriTests/ReaderJourneyUITests \
+            -skip-testing:ShioriTests/PerformanceLoadTests \
+            -skip-testing:ShioriTests/PerformanceTextLoadTests \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -parallel-testing-enabled NO \
+            -scmProvider system \
+            -skipPackagePluginValidation \
+            -skipMacroValidation 2>&1 | tee app-test.log
+
+          python3 "$RUNNER_TEMP/assert-tests.py" ShioriTests "$RESULT"
 
       - name: Warning summary
         if: always()
         run: |
-          [ -f core-test.log ] || exit 0
-          WARNINGS=$(grep -hE ': warning: ' core-test.log | sort -u || true)
+          LOGS=()
+          for f in core-test.log app-test.log; do
+            [ -f "$f" ] && LOGS+=("$f")
+          done
+          [ "${#LOGS[@]}" -gt 0 ] || exit 0
+          WARNINGS=$(grep -hE ': warning: ' "${LOGS[@]}" | sort -u || true)
           COUNT=$(printf '%s' "$WARNINGS" | grep -c . || true)
           {
             echo "### Xcode build warnings: ${COUNT}"
@@ -365,6 +399,15 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: unit-test-log-${{ github.run_id }}
-          path: core-test.log
+          path: |
+            core-test.log
+            app-test.log
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Shut down iOS Simulator
+        if: always()
+        run: |
+          if [ -n "${SIM_TO_SHUTDOWN:-}" ]; then
+            xcrun simctl shutdown "$SIM_TO_SHUTDOWN" >/dev/null 2>&1 || true
+          fi

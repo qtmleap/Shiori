@@ -14,6 +14,7 @@ struct RootView: View {
     @State private var selectedTab: Int = 0
     @State private var opener: BookOpener
     @State private var toastCenter = AppToastCenter()
+    @State private var incomingBooks = IncomingBookImporter()
     @State private var showingFirstLaunchLogin: Bool = false
     /// Lock screen / privacy blur, in a window above every presentation (see `AppLockWindowPresenter`).
     @State private var lockWindow = AppLockWindowPresenter()
@@ -133,8 +134,13 @@ struct RootView: View {
                 onSkip: {
                     hasCompletedOnboarding = true
                 },
+                onImported: finishOnboardingWithLocalBooks,
             )
             .environment(toastCenter)
+        }
+        .onOpenURL(perform: importIncomingBook)
+        .onChange(of: appearance) { _, newValue in
+            ShioriTabBarAppearance.apply(newValue)
         }
         .onChange(of: libraryStore.persistenceWriteError, initial: true) { _, reason in
             if let reason { toastCenter.show(PersistenceFeedback.writeFailure(reason), isError: true) }
@@ -157,6 +163,9 @@ struct RootView: View {
             opener.sessionDidChange()
         }
         .onChange(of: libraryStore.persistenceLoadFailed) { _, _ in
+            presentFirstLaunchLoginIfNeeded()
+        }
+        .onChange(of: jellyfinClient.credentialReadError) { _, _ in
             presentFirstLaunchLoginIfNeeded()
         }
         .task(id: autoSyncKey) {
@@ -213,6 +222,28 @@ struct RootView: View {
         opener.open(bookId: book.id, page: page, sourceID: transitionBox.consumeSourceID())
     }
 
+    /// A book sent by another app.
+    private func importIncomingBook(_ url: URL) {
+        incomingBooks.receive(
+            url,
+            importBooks: { await libraryStore.importLocalBooks(from: $0) },
+            reportUnsupported: { toastCenter.show($0, isError: true) },
+            onFinish: { summary in
+                libraryStore.reportImport(summary, to: toastCenter)
+                if summary.imported.isEmpty {
+                    presentFirstLaunchLoginIfNeeded()
+                } else {
+                    finishOnboardingWithLocalBooks()
+                }
+            },
+        )
+    }
+
+    private func finishOnboardingWithLocalBooks() {
+        hasCompletedOnboarding = true
+        showingFirstLaunchLogin = false
+    }
+
     private func presentFirstLaunchLoginIfNeeded() {
         if jellyfinClient.isConnected {
             if !hasCompletedOnboarding {
@@ -221,7 +252,8 @@ struct RootView: View {
             return
         }
         guard libraryStore.isLoaded, !libraryStore.persistenceLoadFailed, libraryStore.catalog.isEmpty,
-              !hasCompletedOnboarding, !lockManager.isLocked else { return }
+              jellyfinClient.credentialReadError == nil,
+              !hasCompletedOnboarding, !lockManager.isLocked, !incomingBooks.isImporting else { return }
         showingFirstLaunchLogin = true
     }
 

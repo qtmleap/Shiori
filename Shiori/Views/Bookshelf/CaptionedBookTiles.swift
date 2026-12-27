@@ -1,13 +1,19 @@
 import ShioriCore
 import SwiftUI
 
-/// Cover + single-line caption tile (Discover / Titles / Author works / See-all grids).
+/// Metrics shared by the two captioned tiles, so that their covers stay level next to each other.
+private enum CaptionedTileMetrics {
+    static let statusHeight: CGFloat = 14
+    /// Keeps the caption off the shelf plank below.
+    static let bottomPadding: CGFloat = 5
+}
+
+/// Cover + two-line caption tile (Discover / Titles / Author works / See-all grids).
 struct CaptionedBookTile: View {
     let book: MangaItem
     let caption: String
     let palette: ShioriPalette
     var showCloudBadge: Bool = true
-    var captionHeight: CGFloat?
     var showsContextMenu: Bool = false
     var zoomSourcePrefix: String = "tile"
     let onTap: () -> Void
@@ -15,7 +21,7 @@ struct CaptionedBookTile: View {
 
     @Environment(LibraryStore.self) private var libraryStore
     @Environment(\.readerTransition) private var readerTransition
-    @ScaledMetric(relativeTo: .caption2) private var captionScale: CGFloat = 100
+    @ScaledMetric(relativeTo: .caption2) private var statusHeight = CaptionedTileMetrics.statusHeight
 
     var body: some View {
         let sourceID = "\(zoomSourcePrefix)-\(book.id)"
@@ -24,8 +30,8 @@ struct CaptionedBookTile: View {
             onTap()
         }
         BookStateReader(book: book) { reading, download in
-            VStack(alignment: .leading, spacing: 6) {
-                let cover = Button(action: open) {
+            let tile = Button(action: open) {
+                VStack(alignment: .leading, spacing: 6) {
                     BookCoverView(
                         book: book,
                         readingState: reading,
@@ -33,49 +39,44 @@ struct CaptionedBookTile: View {
                         showCloudBadge: showCloudBadge,
                     )
                     .shioriReaderZoomSource(id: sourceID)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        CaptionedTileTitle(text: caption, palette: palette)
+                        BookTileProgressBar(state: reading, showsCompletedLabel: true)
+                            .frame(minHeight: statusHeight, alignment: .top)
+                    }
                 }
-                .buttonStyle(.plain)
-                .bookTileAccessibility(
-                    title: book.displayTitle, reading: reading, download: download,
-                    isSupported: book.isSupportedFormat, open: open,
+                .padding(.bottom, CaptionedTileMetrics.bottomPadding)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .bookTileAccessibility(
+                title: book.displayTitle, reading: reading, download: download,
+                isSupported: book.isSupportedFormat, open: open,
+            )
+
+            if showsContextMenu {
+                tile.bookContextMenu(
+                    book: book,
+                    readingState: reading,
+                    downloadProgress: download,
+                    libraryStore: libraryStore,
+                    onShowDetail: onShowDetail,
                 )
-
-                if showsContextMenu {
-                    cover.bookContextMenu(
-                        book: book,
-                        readingState: reading,
-                        downloadProgress: download,
-                        libraryStore: libraryStore,
-                        onShowDetail: onShowDetail,
-                    )
-                } else {
-                    cover
-                }
-
-                // `captionHeight` is a floor at the default text size; the two-line caption sets the real height.
-                captionText
-                    .frame(minHeight: captionHeight.map { $0 * captionScale / 100 }, alignment: .top)
-                    .accessibilityHidden(caption == book.displayTitle)
+            } else {
+                tile
             }
         }
     }
-
-    private var captionText: some View {
-        Text(caption)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(palette.primaryText)
-            .lineLimit(2, reservesSpace: true)
-    }
 }
 
-/// Stacked series cover + "name / n冊" caption (Discover / Titles / Author works / See-all grids).
+/// Stacked series cover, full-width name and volume count (Discover / Titles / Author works / See-all grids).
 struct SeriesStackCaptionTile: View {
     let group: MangaSeriesGroup
     let palette: ShioriPalette
     var showCloudBadge: Bool = true
-    var captionHeight: CGFloat?
 
-    @ScaledMetric(relativeTo: .caption2) private var captionScale: CGFloat = 100
+    @ScaledMetric(relativeTo: .caption2) private var statusHeight = CaptionedTileMetrics.statusHeight
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -89,23 +90,32 @@ struct SeriesStackCaptionTile: View {
                     )
                 }
             }
-            caption.frame(minHeight: captionHeight.map { $0 * captionScale / 100 }, alignment: .top)
+            VStack(alignment: .leading, spacing: 4) {
+                CaptionedTileTitle(text: group.name, palette: palette)
+                Text("\(group.books.count)冊")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(palette.secondaryText)
+                    .frame(minHeight: statusHeight, alignment: .top)
+            }
         }
+        .padding(.bottom, CaptionedTileMetrics.bottomPadding)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(group.name)、全\(group.books.count)冊")
     }
+}
 
-    private var caption: some View {
-        HStack(alignment: .top, spacing: 4) {
-            Text(group.name)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(palette.primaryText)
-                .lineLimit(2, reservesSpace: true)
-            Spacer(minLength: 2)
-            Text("\(group.books.count)冊")
-                .font(.caption2.weight(.bold).monospacedDigit())
-                .foregroundStyle(palette.secondaryText)
-        }
+private struct CaptionedTileTitle: View {
+    let text: String
+    let palette: ShioriPalette
+
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(palette.primaryText)
+            .lineLimit(2, reservesSpace: true)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

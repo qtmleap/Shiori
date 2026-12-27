@@ -39,7 +39,8 @@ struct EPUBMetaRecord: Codable {
     /// v4: records are bound to the file's inode.
     /// v5: ruby readings are kept as annotations.
     /// v6: image archives no longer claim to be read right to left.
-    static let currentVersion = 6
+    /// v7: image archives take title, author, series and volume from `ComicInfo.xml`.
+    static let currentVersion = 7
 
     struct PageRecord: Codable {
         var imagePath: String?
@@ -62,6 +63,8 @@ struct EPUBMetaRecord: Codable {
     var modifiedAt: Double
     var title: String?
     var author: String?
+    var series: String?
+    var volumeNumber: Double?
     var language: String?
     var direction: String?
     var isFixedLayout: Bool

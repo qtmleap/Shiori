@@ -12,6 +12,19 @@ extension JellyfinClient {
     func makeSession(baseURL: String, token: String? = nil) throws -> Session {
         let cacheKey = "\(baseURL)\u{1F}\(token ?? "")"
         if let cached = sessionCache[cacheKey] { return cached }
+        let session = try makeUncachedSession(baseURL: baseURL, token: token, authHeader: authHeader(token: token))
+        if sessionCache.count > 8 { sessionCache.removeAll() }
+        sessionCache[cacheKey] = session
+        return session
+    }
+
+    /// - Parameter totalTimeout: Limits each request from start to end, unlike the usual timeout between packets.
+    func makeUncachedSession(
+        baseURL: String,
+        token: String?,
+        authHeader: String,
+        totalTimeout: TimeInterval? = nil,
+    ) throws -> Session {
         _ = try JellyfinURLBuilder.validatedBaseURL(baseURL)
 
         let configuration = URLSessionConfiguration.ephemeral
@@ -20,17 +33,15 @@ extension JellyfinClient {
             configuration.protocolClasses = sessionConfiguration.protocolClasses
             configuration.timeoutIntervalForRequest = sessionConfiguration.timeoutIntervalForRequest
         }
+        if let totalTimeout { configuration.timeoutIntervalForResource = totalTimeout }
         let redirector = Redirector(behavior: .modify { task, request, _ in
             SameOriginPolicy.redirect(of: task.originalRequest, to: request)
         })
-        let session = Session(
+        return Session(
             configuration: configuration,
-            interceptor: JellyfinAuthInterceptor(authHeader: authHeader(token: token), token: token),
+            interceptor: JellyfinAuthInterceptor(authHeader: authHeader, token: token),
             redirectHandler: redirector,
         )
-        if sessionCache.count > 8 { sessionCache.removeAll() }
-        sessionCache[cacheKey] = session
-        return session
     }
 
     /// Sends `request` and decodes its answer.

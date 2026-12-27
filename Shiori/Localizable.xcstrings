@@ -4607,6 +4607,40 @@
           }
         }
       }
+    },
+    "ファイルを取り込む": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Files"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルを取り込む"
+          }
+        }
+      }
+    },
+    "暗号化されていない接続がブロックされました。https:// で始まるアドレスを使うか、サーバーアドレスを確認してください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The unencrypted connection was blocked. Use an address starting with https://, or check the server address."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗号化されていない接続がブロックされました。https:// で始まるアドレスを使うか、サーバーアドレスを確認してください。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

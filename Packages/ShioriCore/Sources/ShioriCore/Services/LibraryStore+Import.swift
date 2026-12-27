@@ -178,13 +178,16 @@ extension LibraryStore {
                 throw error
             }
             let rawTitle = doc.metadata.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let title = (rawTitle?.isEmpty == false) ? rawTitle! : securityScopedURL.deletingPathExtension().lastPathComponent
+            let fileName = securityScopedURL.deletingPathExtension().lastPathComponent
+            let title = (rawTitle?.isEmpty == false) ? rawTitle! : fileName
+            // The title in a comic archive is that of the single volume ("Romance Dawn"), so it does not name the series.
+            let namingSource = ["cbz", "zip"].contains(ext) ? fileName : title
             let size = (try? destURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
             let item = LibrarySyncPlanner.sanitizeBook(MangaItem(
                 id: bookId,
                 title: title,
-                seriesName: MangaItem.inferSeriesName(from: title),
-                volumeNumber: MangaItem.inferVolumeNumber(from: title),
+                seriesName: doc.metadata.series ?? MangaItem.inferSeriesName(from: namingSource),
+                volumeNumber: doc.metadata.volumeNumber ?? MangaItem.inferVolumeNumber(from: namingSource),
                 author: doc.metadata.author,
                 source: .local,
                 localFileName: destFileName,

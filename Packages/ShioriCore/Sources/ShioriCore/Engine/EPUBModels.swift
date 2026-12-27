@@ -54,6 +54,9 @@ public struct EPUBMetadata: Sendable {
     public var pageProgressionDirection: ReadingDirection?
     public var isFixedLayout: Bool
     public var coverImagePath: String?
+    /// Series and volume as stated by a comic archive's `ComicInfo.xml`; `nil` for EPUBs.
+    public var series: String?
+    public var volumeNumber: Double?
 
     public init(
         title: String? = nil,
@@ -62,6 +65,8 @@ public struct EPUBMetadata: Sendable {
         pageProgressionDirection: ReadingDirection? = nil,
         isFixedLayout: Bool = false,
         coverImagePath: String? = nil,
+        series: String? = nil,
+        volumeNumber: Double? = nil,
     ) {
         self.title = title
         self.author = author
@@ -69,5 +74,7 @@ public struct EPUBMetadata: Sendable {
         self.pageProgressionDirection = pageProgressionDirection
         self.isFixedLayout = isFixedLayout
         self.coverImagePath = coverImagePath
+        self.series = series
+        self.volumeNumber = volumeNumber
     }
 }

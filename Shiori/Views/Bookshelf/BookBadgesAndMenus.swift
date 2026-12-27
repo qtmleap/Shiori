@@ -24,6 +24,10 @@ struct DownloadStateBadge: View {
     let showCloudBadge: Bool
     /// `false` marks a cloud book that cannot be downloaded.
     var isSupported: Bool = true
+    /// For thumbnails, which the regular badge would cover too much of.
+    var isCompact: Bool = false
+
+    private var diameter: CGFloat { isCompact ? 15 : 22 }
 
     var body: some View {
         switch progress.state {
@@ -32,25 +36,37 @@ struct DownloadStateBadge: View {
                     Circle().fill(.black.opacity(0.72))
                     Circle()
                         .trim(from: 0, to: fraction)
-                        .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .stroke(.white, style: StrokeStyle(lineWidth: isCompact ? 1.5 : 2, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                        .padding(3)
+                        .padding(isCompact ? 2.5 : 3)
                 }
-                .frame(width: 22, height: 22)
+                .frame(width: diameter, height: diameter)
             case .notDownloaded where showCloudBadge:
-                Image(systemName: isSupported ? "icloud.and.arrow.down" : "icloud.slash")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(4)
-                    .background(.black.opacity(0.62), in: Circle())
+                symbol(isSupported ? "icloud.and.arrow.down" : "icloud.slash", color: .white, backing: 0.62)
             case .failed:
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.yellow)
-                    .padding(4)
-                    .background(.black.opacity(0.72), in: Circle())
+                symbol("exclamationmark.triangle.fill", color: .yellow, backing: 0.72)
             default:
                 EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func symbol(_ name: String, color: Color, backing: Double) -> some View {
+        if isCompact {
+            Image(systemName: name)
+                .resizable()
+                .scaledToFit()
+                .fontWeight(.semibold)
+                .foregroundStyle(color)
+                .frame(width: 9, height: 9)
+                .frame(width: diameter, height: diameter)
+                .background(.black.opacity(backing), in: Circle())
+        } else {
+            Image(systemName: name)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(color)
+                .padding(4)
+                .background(.black.opacity(backing), in: Circle())
         }
     }
 }
@@ -251,7 +267,9 @@ struct BookContextMenuItems: View {
                 Label("未読に戻す", systemImage: "arrow.counterclockwise")
             }
         }
-        if book.source == .jellyfin && !downloadProgress.state.isDownloaded && !downloadProgress.isDownloading {
+        if book.source == .jellyfin && !downloadProgress.state.isDownloaded && !downloadProgress.isDownloading
+            && (libraryStore.jellyfinClient.canDownloadBooks || !book.isSupportedFormat)
+        {
             Button { libraryStore.downloadBook(libraryStore.live(book)) } label: {
                 if book.isSupportedFormat {
                     Label("ダウンロード", systemImage: "arrow.down.circle")

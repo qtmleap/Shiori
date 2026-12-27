@@ -11,25 +11,88 @@ final class SignInHarness {
     var syncOutcome: JellyfinSyncOutcome = .completed(JellyfinReconciliationSummary())
     private(set) var events: [String] = []
     private(set) var syncFailures: [String] = []
+    /// Runs while the first sync is under way.
+    var duringSync: @MainActor () async -> Void = {}
 
     init(client: ShioriCore.JellyfinClient? = nil) {
         self.client = client ?? ShioriCore.JellyfinClient(restorePersistedSession: false)
     }
 
-    func signIn() async throws {
-        let url = try XCTUnwrap(URL(string: "https://media.example"))
-        let account = JellyfinAccount(serverURL: url, serverId: "server", userId: "user-id", username: "reader")
-        let signIn = ServerSignIn(
+    var signInHandler: ServerSignIn {
+        ServerSignIn(
             client: client,
             syncLibrary: {
                 self.events.append("sync as \(self.client.session?.username ?? "nobody")")
+                await self.duringSync()
                 return self.syncOutcome
             },
             reportSyncFailure: { self.syncFailures.append($0) },
             finish: { self.events.append("finish") },
         )
-        try await signIn.complete(AuthenticatedSession(account: account, accessToken: "token"))
     }
+
+    func signIn() async throws {
+        let url = try XCTUnwrap(URL(string: "https://media.example"))
+        let account = JellyfinAccount(serverURL: url, serverId: "server", userId: "user-id", username: "reader")
+        try await signInHandler.complete(AuthenticatedSession(account: account, accessToken: "token"))
+    }
+
+    /// The SDK's sign-in flow wired up like `ServerConnectionView`, at the credentials of an already known server.
+    func makeModel(provider: any JellyfinAuthProvider) throws -> JellyfinLoginModel {
+        let signIn = signInHandler
+        let configuration = try JellyfinLoginConfiguration(
+            appName: "Shiori",
+            mode: .reauthenticate(
+                server: PublicServerInfo(id: "server", serverName: "Shelf"),
+                serverURL: XCTUnwrap(URL(string: "https://media.example")),
+                locksServer: false,
+            ),
+            onAuthenticated: { try await signIn.complete($0) },
+        )
+        return JellyfinLoginModel(configuration: configuration, provider: provider)
+    }
+}
+
+/// Answers a password sign-in only when the test says so, even when the attempt was cancelled meanwhile.
+@MainActor
+private final class HeldAuthProvider: JellyfinAuthProvider {
+    private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
+
+    func isWaiting(for username: String) -> Bool { waiting[username] != nil }
+
+    func answer(_ username: String) {
+        waiting.removeValue(forKey: username)?.resume()
+    }
+
+    func authenticate(
+        serverURL: URL, serverInfo: PublicServerInfo?, username: String, password _: String,
+    ) async throws -> AuthenticatedSession {
+        await withCheckedContinuation { waiting[username] = $0 }
+        let account = JellyfinAccount(
+            serverURL: serverURL, serverId: serverInfo?.id, userId: "id-\(username)", username: username,
+        )
+        return AuthenticatedSession(account: account, accessToken: "token-\(username)")
+    }
+
+    func discoverServer(rawInput _: String) async throws -> DiscoveredServer { throw CancellationError() }
+    func initiateQuickConnect(serverURL _: URL) async throws -> QuickConnectSession { throw CancellationError() }
+    func pollQuickConnect(
+        _: QuickConnectSession, serverInfo _: PublicServerInfo?,
+    ) async throws -> QuickConnectPollStatus { throw CancellationError() }
+}
+
+/// Fails every request, as cancelled unless told otherwise.
+private struct FailingAuthProvider: JellyfinAuthProvider {
+    var error: any Error = CancellationError()
+
+    func discoverServer(rawInput _: String) async throws -> DiscoveredServer { throw error }
+    func authenticate(
+        serverURL _: URL, serverInfo _: PublicServerInfo?, username _: String, password _: String,
+    ) async throws -> AuthenticatedSession { throw error }
+    func initiateQuickConnect(serverURL _: URL) async throws -> QuickConnectSession { throw error }
+    func pollQuickConnect(
+        _: QuickConnectSession, serverInfo _: PublicServerInfo?,
+    ) async throws -> QuickConnectPollStatus { throw error }
 }
 
 /// A Keychain that refuses every write.
@@ -92,6 +155,125 @@ extension ShioriTests {
         XCTAssertEqual(harness.syncFailures, [SyncFeedback.errorMessage(for: .failed("offline"))])
         XCTAssertEqual(harness.events.last, "finish")
         XCTAssertNotNil(harness.client.session)
+    }
+
+    // MARK: - Interrupted attempts
+
+    func testADismissedAttemptNeverSignsInWhenItsAnswerArrivesLate() async throws {
+        let harness = SignInHarness()
+        let provider = HeldAuthProvider()
+        let model = try harness.makeModel(provider: provider)
+        model.username = "reader"
+        let attempt = try XCTUnwrap(model.signIn())
+        try await waitUntil("request") { provider.isWaiting(for: "reader") }
+
+        // What the sign-in screen does for its Cancel button and when it disappears.
+        model.cancel()
+        XCTAssertFalse(model.isBusy)
+        provider.answer("reader")
+        await attempt.value
+
+        XCTAssertEqual(harness.events, [])
+        XCTAssertNil(harness.client.session)
+        XCTAssertNil(model.errorMessage)
+    }
+
+    func testACancelledRequestShowsNoErrorAndCanBeRepeated() async throws {
+        let harness = SignInHarness()
+        let provider = FailingAuthProvider()
+        let model = try harness.makeModel(provider: provider)
+        model.username = "reader"
+        await model.signIn()?.value
+
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(harness.events, [])
+        XCTAssertNil(harness.client.session)
+        XCTAssertTrue(model.canSignIn)
+    }
+
+    func testASupersededAttemptCannotReplaceTheNewerLogin() async throws {
+        let harness = SignInHarness()
+        let provider = HeldAuthProvider()
+        let model = try harness.makeModel(provider: provider)
+        model.username = "first"
+        let first = try XCTUnwrap(model.signIn())
+        try await waitUntil("first request") { provider.isWaiting(for: "first") }
+        XCTAssertNil(model.signIn(), "Only one attempt at a time")
+        model.cancel()
+
+        model.username = "second"
+        let second = try XCTUnwrap(model.signIn())
+        try await waitUntil("second request") { provider.isWaiting(for: "second") }
+        provider.answer("second")
+        await second.value
+        provider.answer("first")
+        await first.value
+
+        XCTAssertEqual(harness.events, ["sync as second", "finish"])
+        XCTAssertEqual(harness.client.session?.username, "second")
+        XCTAssertEqual(harness.client.accessToken, "token-second")
+    }
+
+    // MARK: - First sync
+
+    func testTheScreenClosesOnlyAfterTheFirstSyncAndDismissingMeanwhileKeepsTheLogin() async throws {
+        let harness = SignInHarness()
+        let provider = HeldAuthProvider()
+        let model = try harness.makeModel(provider: provider)
+        var eventsDuringSync: [String] = []
+        var wasFinalizing = false
+        harness.duringSync = {
+            model.cancel()
+            await Task.yield()
+            eventsDuringSync = harness.events
+            wasFinalizing = model.isFinalizing
+        }
+        model.username = "reader"
+        let attempt = try XCTUnwrap(model.signIn())
+        try await waitUntil("request") { provider.isWaiting(for: "reader") }
+        provider.answer("reader")
+        await attempt.value
+
+        XCTAssertEqual(eventsDuringSync, ["sync as reader"])
+        XCTAssertTrue(wasFinalizing, "A login that is being stored cannot be cancelled")
+        XCTAssertEqual(harness.events, ["sync as reader", "finish"])
+        XCTAssertEqual(harness.client.session?.username, "reader")
+        XCTAssertFalse(model.isBusy)
+    }
+
+    func testAnInterruptedFirstSyncStillFinishesTheSignIn() async throws {
+        let cancelled = SignInHarness()
+        cancelled.syncOutcome = .cancelled
+        try await cancelled.signIn()
+        XCTAssertEqual(cancelled.syncFailures, [])
+        XCTAssertEqual(cancelled.events.last, "finish")
+
+        let superseded = SignInHarness()
+        superseded.syncOutcome = .sessionChanged
+        try await superseded.signIn()
+        XCTAssertEqual(superseded.syncFailures, [SyncFeedback.errorMessage(for: .sessionChanged)])
+        XCTAssertEqual(superseded.events.last, "finish")
+    }
+
+    func testABlockedInsecureConnectionIsReportedOnceAndStillFails() async throws {
+        var reports = 0
+        let provider = ConnectionSecurityReportingProvider(
+            base: FailingAuthProvider(error: URLError(.appTransportSecurityRequiresSecureConnection)),
+            reportBlocked: { reports += 1 },
+        )
+        do {
+            _ = try await provider.discoverServer(rawInput: "http://100.64.0.1:8096")
+            XCTFail("The error must reach the sign-in screen")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .appTransportSecurityRequiresSecureConnection)
+        }
+        XCTAssertEqual(reports, 1)
+
+        let other = ConnectionSecurityReportingProvider(
+            base: FailingAuthProvider(), reportBlocked: { reports += 1 },
+        )
+        _ = try? await other.discoverServer(rawInput: "x")
+        XCTAssertEqual(reports, 1)
     }
 
     func testSignInFlowStartsAtTheCurrentServerAndReauthenticatesAnExpiredLogin() {

@@ -149,6 +149,7 @@ private struct DownloadedBookRow: View {
                     book: book,
                     readingState: reading,
                     downloadProgress: download,
+                    usesCompactBadge: true,
                 )
                 .frame(width: 44)
 

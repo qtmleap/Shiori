@@ -41,8 +41,9 @@ public final class LibraryStore {
     /// Result of the most recent Jellyfin sync attempt (`nil` until one finishes).
     public internal(set) var lastJellyfinSyncOutcome: JellyfinSyncOutcome?
 
-    /// Jellyfin rows hidden by a verified full reconciliation because the server no longer lists them. They stay
-    /// persisted (with `remoteMissingSince`) and out of `catalog`; bookmarks / history keep referencing them by ID.
+    /// Jellyfin rows of the viewer that are kept out of `catalog`: hidden by a verified full reconciliation because the
+    /// server no longer lists them (`remoteMissingSince`), or not downloaded while signed out with the downloads kept. They
+    /// stay persisted; bookmarks / history keep referencing them by ID.
     @ObservationIgnored public internal(set) var hiddenRemoteBooks: [String: MangaItem] = [:]
 
     // MARK: Accounts (see `LibraryStore+AccountIsolation.swift`)
@@ -106,6 +107,8 @@ public final class LibraryStore {
     @ObservationIgnored var optimizationTask: Task<BatchOptimizationSummary, Never>?
     /// Marks the downloads of earlier versions after a load (see `DownloadManager.excludeDownloadsFromBackup(of:)`).
     @ObservationIgnored var backupExclusionTask: Task<Void, Never>?
+    /// Reads a login that could not be read before (see `handleAppDidBecomeActive()`).
+    @ObservationIgnored private(set) var sessionRestoreTask: Task<Void, Never>?
     /// Last book whose progress changed; a *different* book becoming active re-sorts derived groupings once.
     @ObservationIgnored var lastActiveBookId: String?
     @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
@@ -318,7 +321,14 @@ public final class LibraryStore {
     public func handleAppDidBecomeActive() {
         downloadManager.refreshLocalFileIndex()
         resetOutboxBackoff()
-        flushPendingRemoteMutationsInBackground()
+        guard jellyfinClient.credentialReadError != nil else {
+            flushPendingRemoteMutationsInBackground()
+            return
+        }
+        sessionRestoreTask = Task { [weak self, jellyfinClient] in
+            await jellyfinClient.retryRestoringSessionOffMain()
+            self?.flushPendingRemoteMutationsInBackground()
+        }
     }
 
     public func saveSettings() {

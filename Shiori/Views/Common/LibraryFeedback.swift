@@ -1,4 +1,5 @@
 import Foundation
+import enum JellyfinSDK.JellyfinAPIError
 import ShioriCore
 
 /// Wording of a sync that did not do what was asked.
@@ -6,6 +7,8 @@ enum SyncFeedback {
     /// `nil` when there is nothing to tell: success, a cancelled refresh, or another sync doing the work.
     static func errorMessage(for outcome: JellyfinSyncOutcome, isAuthenticationExpired: Bool = false) -> String? {
         let message: String? = switch outcome {
+            case let .failed(reason) where ConnectionSecurityFeedback.isBlocked(description: reason):
+                ConnectionSecurityFeedback.message
             case let .failed(reason): String(localized: "同期エラー: \(reason)")
             case let .partialSyncFailure(failedOutboundCount, message):
                 String(localized: "一部の変更を同期できませんでした（\(failedOutboundCount) 件）: \(message)")
@@ -20,6 +23,37 @@ enum SyncFeedback {
     static var authenticationExpiredMessage: String {
         String(localized: "認証の有効期限が切れました。再ログインしてください。")
     }
+}
+
+/// A connection iOS refused because it is not encrypted (`NSURLErrorAppTransportSecurityRequiresSecureConnection`).
+enum ConnectionSecurityFeedback {
+    static var message: String {
+        String(localized: "暗号化されていない接続がブロックされました。https:// で始まるアドレスを使うか、サーバーアドレスを確認してください。")
+    }
+
+    static func isBlocked(_ error: any Error) -> Bool {
+        if let apiError = error as? JellyfinAPIError {
+            guard case let .transportError(code) = apiError else { return false }
+            return code == "\(NSURLErrorDomain)#\(NSURLErrorAppTransportSecurityRequiresSecureConnection)"
+        }
+        let error = error as NSError
+        if error.domain == NSURLErrorDomain, error.code == NSURLErrorAppTransportSecurityRequiresSecureConnection {
+            return true
+        }
+        return (error.userInfo[NSUnderlyingErrorKey] as? any Error).map(isBlocked) ?? false
+    }
+
+    /// For failures that only survive as the system's text, which names the policy in every language.
+    static func isBlocked(description: String) -> Bool {
+        description.contains("App Transport Security")
+            || (description.contains(NSURLErrorDomain)
+                && description.contains(String(NSURLErrorAppTransportSecurityRequiresSecureConnection)))
+    }
+}
+
+extension JellyfinClient {
+    /// Whether a download button would do anything. A refused login cannot fetch files either.
+    var canDownloadBooks: Bool { isConnected && !isAuthenticationExpired }
 }
 
 /// What the app may claim about the Jellyfin login.
@@ -40,7 +74,11 @@ enum JellyfinConnectionStatus: Equatable {
 
 enum UnsupportedFormatFeedback {
     static func message(for book: MangaItem) -> String {
-        guard let ext = book.normalizedFileExtension, !ext.isEmpty else {
+        message(forExtension: book.normalizedFileExtension)
+    }
+
+    static func message(forExtension fileExtension: String?) -> String {
+        guard let ext = fileExtension, !ext.isEmpty else {
             return String(localized: "この形式には対応していません")
         }
         return String(localized: "この形式には対応していません（\(ext.uppercased())）")

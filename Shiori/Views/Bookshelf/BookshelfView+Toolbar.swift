@@ -44,8 +44,12 @@ extension BookshelfView {
                     Picker("グループ", selection: Binding(
                         get: { selectedGrouping },
                         set: { newVal in
-                            selectedGrouping = newVal
-                            settingsStore.stackSeriesOnShelf = (newVal == .series)
+                            storedGrouping = newVal
+                            let stacksSeries = ShelfGroupingRule.stacksSeries(
+                                afterSelecting: newVal, current: settingsStore.stackSeriesOnShelf,
+                            )
+                            guard stacksSeries != settingsStore.stackSeriesOnShelf else { return }
+                            settingsStore.stackSeriesOnShelf = stacksSeries
                             libraryStore.saveSettings()
                         },
                     )) {

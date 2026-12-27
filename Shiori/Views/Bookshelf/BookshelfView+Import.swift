@@ -38,12 +38,7 @@ extension BookshelfView {
         Task {
             let summary = await libraryStore.importLocalBooks(from: urls)
             isImporting = false
-            let result = PersistenceFeedback.importResult(
-                count: summary.imported.count,
-                firstError: summary.firstErrorMessage,
-                writeError: libraryStore.persistenceWriteError,
-            )
-            toastCenter?.show(result.message, isError: result.isError)
+            libraryStore.reportImport(summary, to: toastCenter)
         }
     }
 }

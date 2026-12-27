@@ -1,9 +1,10 @@
 import Foundation
 
-/// Whose remote books stay visible while signed out.
+/// Whose downloaded remote books stay visible while signed out.
 enum OfflineScopePolicy: Codable, Equatable, Sendable {
     /// Nobody's: only local books are shown.
     case nobody
+    /// This account's, as far as they are downloaded: nothing else could be opened.
     case scope(JellyfinLibraryScope)
 }
 
@@ -13,6 +14,9 @@ struct LibraryAccountPartition: Sendable {
     struct Context: Equatable, Sendable {
         enum Viewer: Equatable, Sendable {
             case account(JellyfinLibraryScope)
+            /// Signed out, but keeping the downloads of this account. Only rows whose file is among `localFileNames` are
+            /// visible.
+            case downloads(of: JellyfinLibraryScope, localFileNames: Set<String>)
             /// Signed out without a retained account.
             case nobody
             /// Signed out, and never asked: installs from before accounts were separated.
@@ -26,15 +30,20 @@ struct LibraryAccountPartition: Sendable {
 
     /// Local books and samples, and the viewer's remote books the server still lists.
     private(set) var visible: [MangaItem] = []
-    /// The viewer's remote books that disappeared from the server.
+    /// The viewer's remote books that disappeared from the server or, while signed out, are not downloaded.
     private(set) var hidden: [String: MangaItem] = [:]
     /// Remote books of other accounts.
     private(set) var inactive: [String: MangaItem] = [:]
     /// Remote books that do not say whose they are.
     private(set) var ambiguous: [String: MangaItem] = [:]
+    private var annotatedHiddenIds: Set<String> = []
 
     init(_ rows: [MangaItem], context: Context) {
         let viewer = Self.resolve(context.viewer, rows: rows)
+        func isOffered(_ row: MangaItem) -> Bool {
+            guard case let .downloads(_, names) = context.viewer else { return true }
+            return DownloadManager.hasFile(for: row, among: names)
+        }
         let legacyOwner = viewer.scope.flatMap {
             Self.legacyOwner(for: $0, among: rows, recorded: context.recordedLegacyOwners)
         }
@@ -43,7 +52,13 @@ struct LibraryAccountPartition: Sendable {
             if row.source != .jellyfin {
                 visible.append(row)
             } else if viewer.owns(row, legacyOwner: legacyOwner) {
-                if row.remoteMissingSince == nil { visible.append(row) } else { hidden[row.id] = row }
+                let isOffered = isOffered(row)
+                if isOffered, row.remoteMissingSince == nil {
+                    visible.append(row)
+                } else {
+                    hidden[row.id] = row
+                    if isOffered { annotatedHiddenIds.insert(row.id) }
+                }
             } else if isStamped {
                 inactive[row.id] = row
             } else {
@@ -52,9 +67,9 @@ struct LibraryAccountPartition: Sendable {
         }
     }
 
-    /// Books whose bookmarks and history may be shown. Hidden ones are included, so both are in place when the book
-    /// comes back.
-    var annotatedBookIds: Set<String> { Set(visible.map(\.id)).union(hidden.keys) }
+    /// Books whose bookmarks and history may be shown. Those the server no longer lists are included, so both are in place
+    /// when the book comes back. Those that are merely not downloaded are not: their entries would lead nowhere.
+    var annotatedBookIds: Set<String> { Set(visible.map(\.id)).union(annotatedHiddenIds) }
 
     // MARK: - Legacy Ownership
 
@@ -100,7 +115,7 @@ struct LibraryAccountPartition: Sendable {
     /// An undecided viewer may only see remote books when all of them can belong to one account.
     private static func resolve(_ viewer: Context.Viewer, rows: [MangaItem]) -> ResolvedViewer {
         switch viewer {
-            case let .account(scope): return .account(scope)
+            case let .account(scope), let .downloads(scope, _): return .account(scope)
             case .nobody: return .nobody
             case .undecided: break
         }

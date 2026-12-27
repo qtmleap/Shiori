@@ -52,16 +52,14 @@ extension JellyfinClient {
     public func coverImageURLRequest(itemId: String, tag: String? = nil, maxWidth: Int = 500) -> URLRequest? {
         guard let token = accessToken,
               let url = coverImageURL(itemId: itemId, tag: tag, maxWidth: maxWidth) else { return nil }
-        return authenticatedRequest(url: url, token: token)
-    }
-
-    private func authenticatedRequest(url: URL, token: String) -> URLRequest {
         var request = URLRequest(url: url)
         request.setValue(authHeader(token: token), forHTTPHeaderField: "Authorization")
         request.setValue(token, forHTTPHeaderField: Self.accessTokenHeader)
         return request
     }
 
+    /// Carries the token in `Authorization` only. Background sessions follow every redirect without asking the delegate;
+    /// `URLSession` then drops that header for another origin, but would repeat a custom one such as `X-Emby-Token`.
     public func downloadURLRequest(for itemId: String) throws -> URLRequest {
         guard let session, let token = accessToken else {
             throw JellyfinError.notAuthenticated
@@ -70,6 +68,8 @@ extension JellyfinClient {
             baseURL: JellyfinURLBuilder.validatedBaseURL(session.serverURL),
             pathSegments: ["Items", itemId, "Download"],
         )
-        return authenticatedRequest(url: url, token: token)
+        var request = URLRequest(url: url)
+        request.setValue(authHeader(token: token), forHTTPHeaderField: "Authorization")
+        return request
     }
 }

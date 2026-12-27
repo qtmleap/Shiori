@@ -5,15 +5,18 @@
 Jellyfin 対応の iOS / iPadOS ネイティブ漫画ビューワー（SwiftUI）。  
 コア分離構成（`Packages/ShioriCore`）を採用し、**MIT ライセンスの定番 Swift ライブラリ**を活用して車輪の再発明を避けています。
 
-## アーキテクチャ & 利用している MIT ライブラリ
+## アーキテクチャ & 利用しているライブラリ
 
-`Packages/ShioriCore`（ローカル Swift Package）にドメイン・通信・EPUB エンジンを集約し、`Shiori` アプリターゲットは UI 層に専念しています。すべての外部依存は **MIT ライセンス**です（詳細: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)）。
+`Packages/ShioriCore`（ローカル Swift Package）にドメイン・通信・EPUB エンジンを集約し、`Shiori` アプリターゲットは UI 層に専念しています。サードパーティの依存はすべて **MIT ライセンス**で、ほかに自社（`qtmleap`）製パッケージを利用しています（詳細: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)）。
 
 - **[ZIPFoundation](https://github.com/weichsel/ZIPFoundation)** (MIT) — EPUB / ZIP / CBZ のストリーミング展開・アーカイブ生成
 - **[SwiftSoup](https://github.com/scinfu/SwiftSoup)** (MIT) — `container.xml` / `package.opf` / `nav.xhtml` / `toc.ncx` / XHTML 内画像の XML・HTML DOM 解析
 - **[Alamofire](https://github.com/Alamofire/Alamofire)** (MIT) — Jellyfin REST API & クイックコネクトの HTTP 通信（型付き `RequestType`）
 - **[Nuke](https://github.com/kean/Nuke)** (MIT) — 表紙画像の非同期取得・メモリ＆ディスクキャッシュ
-- **[KeychainAccess](https://github.com/kishikawakatsumi/KeychainAccess)** (MIT) — Jellyfin アクセストークンの Keychain 保存
+- **[KeychainAccess](https://github.com/kishikawakatsumi/KeychainAccess)** (MIT) — Jellyfin アクセストークンの Keychain 保存（JellyfinSDK / QuantumLeap 経由）
+- **[LicenseList](https://github.com/cybozu/LicenseList)** (MIT) — アプリ内のライセンス一覧画面
+- **[JellyfinSDK](https://github.com/qtmleap/JellyfinSDK)** (`qtmleap`) — Jellyfin のサインイン処理とサインイン画面
+- **QuantumLeap** (`qtmleap`、非公開リポジトリ) — Keychain ラッパー、設定画面の共通 UI、アップデート通知。ビルドには `qtmleap/QuantumLeap` の読み取り権限が必要です
 
 ## 主な機能
 
@@ -31,16 +34,24 @@ Jellyfin 対応の iOS / iPadOS ネイティブ漫画ビューワー（SwiftUI�
 
 ## ビルド・テスト方法
 
-`Shiori.xcodeproj` を Xcode で開くか、CLI からビルド・テストできます。
+`Shiori.xcodeproj` を Xcode で開くか、CLI からビルド・テストできます。シミュレータ名は手元にあるもの（`xcrun simctl list devices available`）に置き換えてください。
 
 ```bash
-xcodebuild -project Shiori.xcodeproj -scheme Shiori -destination 'platform=iOS Simulator,name=iPhone 16' test
+# アプリのビルド + ShioriTests（UI ジャーニー・性能テストを含む全件）
+xcodebuild test -project Shiori.xcodeproj -scheme Shiori \
+  -destination 'platform=iOS Simulator,name=iPhone 17'
+
+# ShioriCore のユニットテスト（iOS 専用のため `swift test` は使えません）
+(cd Packages/ShioriCore && xcodebuild test -scheme ShioriCore \
+  -destination 'platform=iOS Simulator,name=iPhone 17')
 ```
+
+PR の CI（`Unit Tests`）は `ShioriCore` のテストと、アプリのビルド + `ShioriTests` の高速なユニットテストを実行します。`AppLockUITests` / `ReaderJourneyUITests` / `PerformanceLoadTests` / `PerformanceTextLoadTests` は時間がかかるため除外しているので、手元で実行してください。
 
 ## TestFlight リリース & CI/CD
 
 GitHub Actions ワークフローを用意しています（[integration.yaml](.github/workflows/integration.yaml) / [deployment.yaml](.github/workflows/deployment.yaml)）。  
-デフォルトで Bundle ID `jp.qleap.shiori`・Team ID `5Q94QJ7G98`・バージョン `0.0.1` が設定済みです。GitHub Environment `testflight`（**Settings → Environments**）に以下を登録し、`v0.0.1` などのタグを push すると TestFlight へ自動アーカイブ＆アップロードされます。
+デフォルトで Bundle ID `jp.qleap.shiori`・Team ID `5Q94QJ7G98`・バージョン `1.0.0` が設定済みです。GitHub Environment `testflight`（**Settings → Environments**）に以下を登録し、`v1.0.0` などのタグを push すると TestFlight へ自動アーカイブ＆アップロードされます。
 
 | Secret 名 | 内容 |
 |---|---|

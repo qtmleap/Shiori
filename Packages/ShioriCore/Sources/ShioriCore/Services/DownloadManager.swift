@@ -54,6 +54,8 @@ public final class DownloadManager: NSObject {
     @ObservationIgnored public var onBackgroundDownloadCommitted: (@MainActor (DownloadCompletionResult) async -> Void)?
     /// Called for every failed attempt except cancelled ones. `LibraryStore` installs it.
     @ObservationIgnored var onDownloadFailed: (@MainActor (_ bookId: String, _ error: any Error) -> Void)?
+    /// Called when a re-scan found other files than were known. `LibraryStore` installs it.
+    @ObservationIgnored var onLocalFilesRescanned: (@MainActor () -> Void)?
     /// Called with the access token of a download request the server answered with HTTP 401. `LibraryStore` installs it.
     @ObservationIgnored var onAuthenticationRefused: (@MainActor (_ accessToken: String) -> Void)?
     @ObservationIgnored var pendingBackgroundFinalizations = 0

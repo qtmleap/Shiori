@@ -231,7 +231,7 @@ struct DiscoverView: View {
             NavigationLink {
                 SeriesDetailView(seriesName: group.name, onOpenBook: onOpenBook)
             } label: {
-                SeriesStackCaptionTile(group: group, palette: palette, showCloudBadge: false, captionHeight: 18)
+                SeriesStackCaptionTile(group: group, palette: palette, showCloudBadge: false)
             }
             .buttonStyle(.plain)
         } else if let book = group.books.first {
@@ -240,7 +240,6 @@ struct DiscoverView: View {
                 caption: book.displaySeriesName,
                 palette: palette,
                 showCloudBadge: false,
-                captionHeight: 18,
                 showsContextMenu: true,
                 zoomSourcePrefix: "discover",
                 onTap: { onOpenBook(book, nil) },
