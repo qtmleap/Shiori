@@ -1,3 +1,4 @@
+import QuantumLeapUI
 import ShioriCore
 import SwiftUI
 
@@ -22,8 +23,7 @@ struct SettingsView: View {
     @State var accountErasureFailed = false
     @State var isRetryingSave = false
     @State var appIconController = AppIconController()
-    /// Loaded with the screen: the tip jar row only exists once there are products.
-    @State var tipJarStore = TipJarStore()
+    @State var tipJarStore = TipJarStore(options: ShioriTipJar.options)
     @Environment(\.scenePhase) private var scenePhase
 
     var appearance: ShelfAppearance {
@@ -75,7 +75,7 @@ struct SettingsView: View {
             .task {
                 // P1-1: re-scan sizes off the main thread instead of stat-ing files during `body`.
                 downloadManager.refreshLocalFileIndex()
-                await tipJarStore.load()
+                await tipJarStore.loadIfNeeded()
             }
             .sheet(isPresented: $showingConnectionSheet) {
                 ServerConnectionView(onComplete: { showingConnectionSheet = false })

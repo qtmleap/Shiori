@@ -1,5 +1,6 @@
 import LicenseList
 import QuantumLeap
+import QuantumLeapUI
 import ShioriCore
 import SwiftUI
 
@@ -118,18 +119,24 @@ extension SettingsView {
         }
     }
 
-    /// Absent while nothing is on sale, so that the row never leads to a dead end.
+    /// Stays hidden while nothing is on sale, so that the row never leads to a dead end.
     @ViewBuilder
     var supporterSection: some View {
-        if !tipJarStore.products.isEmpty {
+        if tipJarStore.hasAvailableProducts {
             Section {
                 NavigationLink {
-                    TipJarView(store: tipJarStore)
+                    TipJarView(
+                        store: tipJarStore,
+                        appName: "Shiori",
+                        message: Text("応援は任意です。すべての機能は無料のまま使えます。"),
+                        rowBackground: palette.cardRowBackground,
+                    )
+                    .shioriReadableScrollWidth(maxWidth: ShioriLayout.readableMaxWidth)
+                    .shioriScreenStyle(appearance)
                 } label: {
-                    settingsLabel("Shiori を応援する", systemImage: "heart")
+                    Label("Shiori を応援する", systemImage: "heart.fill")
                 }
                 .shioriCardRow(appearance)
-                .accessibilityIdentifier("settings.tipJar")
             }
         }
     }

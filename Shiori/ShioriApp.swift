@@ -1,3 +1,4 @@
+import QuantumLeapUI
 import QuantumLeapUpdates
 import ShioriCore
 import SwiftUI
@@ -12,6 +13,8 @@ struct ShioriApp: App {
     /// Identity-stable, non-observed cover URL helper (see `CoverSourceResolver`).
     @State private var coverSourceResolver: CoverSourceResolver
     @State private var didEnterBackground = false
+    /// Finishes tips approved after the purchase sheet closed; runs for the lifetime of the app.
+    private let tipTransactionListener: Task<Void, Never>?
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -31,9 +34,9 @@ struct ShioriApp: App {
         if !isTestHost { ShioriAppDelegate.downloadManager = dm }
         let ls = LibraryStore(jellyfinClient: jf, downloadManager: dm, inMemoryStore: isTestHost)
         let lm = isTestHost ? Self.inertLockManager() : AppLockManager()
-        if !isTestHost {
-            Task { await AppStoreTipService.finishTransactionUpdates() }
-        }
+        tipTransactionListener = isTestHost
+            ? nil
+            : StoreKitTipJarService.startTransactionListener(for: ShioriTipJar.options)
         ShioriTabBarAppearance.apply(ls.settingsStore.shelfAppearance)
         _jellyfinClient = State(initialValue: jf)
         _downloadManager = State(initialValue: dm)

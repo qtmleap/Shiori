@@ -12,7 +12,7 @@ All third-party Swift packages resolved for Shiori are **MIT-licensed**. The rem
 | **Nuke** | https://github.com/kean/Nuke | MIT | Book cover downloading, decoding, memory cache, and disk `DataCache` |
 | **LicenseList** | https://github.com/cybozu/LicenseList | MIT | In-app license list |
 | **JellyfinSDK** (`JellyfinSDK`, `JellyfinSDKUI`) | https://github.com/qtmleap/JellyfinSDK | First-party (`qtmleap`) | Jellyfin sign-in requests, server address rules, Keychain store & sign-in screens |
-| **QuantumLeap** (`QuantumLeap`, `QuantumLeapUpdates`, `QuantumLeapKeychain`) | https://github.com/qtmleap/QuantumLeap (private) | MIT, first-party (`qtmleap`) | Shared settings UI, app update prompt, and the Keychain wrapper used by JellyfinSDK |
+| **QuantumLeap** (`QuantumLeap`, `QuantumLeapUI`, `QuantumLeapUpdates`, `QuantumLeapKeychain`) | https://github.com/qtmleap/QuantumLeap (private) | MIT, first-party (`qtmleap`) | Shared settings UI, tip jar, app update prompt, and the Keychain wrapper used by JellyfinSDK |
 
 ## Transitive dependencies
 

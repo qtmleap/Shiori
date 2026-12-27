@@ -11,9 +11,11 @@ final class BackgroundDownloadLedgerTests: LibrarySandboxTestCase {
         sandbox = try makeSandbox()
     }
 
+    /// `.original`, so a delivered file is not re-encoded: nothing here is about compression, and HEIC encoding can take more
+    /// than a minute on a virtualized CI runner, longer than the waits below.
     private func attempt(_ bookId: String, user: String = "alice") -> PersistedDownloadAttempt {
         PersistedDownloadAttempt(
-            bookId: bookId, scope: Self.scope(user), quality: .high,
+            bookId: bookId, scope: Self.scope(user), quality: .original,
             createdAt: Date(timeIntervalSinceReferenceDate: 700_000_000),
         )
     }

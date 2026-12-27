@@ -14,6 +14,7 @@
 		D00000050000000000000001 /* LicenseList in Frameworks */ = {isa = PBXBuildFile; productRef = E00000050000000000000001 /* LicenseList */; };
 		D00000060000000000000001 /* JellyfinSDK in Frameworks */ = {isa = PBXBuildFile; productRef = E00000060000000000000001 /* JellyfinSDK */; };
 		D00000070000000000000001 /* JellyfinSDKUI in Frameworks */ = {isa = PBXBuildFile; productRef = E00000070000000000000001 /* JellyfinSDKUI */; };
+		D00000080000000000000001 /* QuantumLeapUI in Frameworks */ = {isa = PBXBuildFile; productRef = E00000080000000000000001 /* QuantumLeapUI */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -68,6 +69,7 @@
 				D00000050000000000000001 /* LicenseList in Frameworks */,
 				D00000060000000000000001 /* JellyfinSDK in Frameworks */,
 				D00000070000000000000001 /* JellyfinSDKUI in Frameworks */,
+				D00000080000000000000001 /* QuantumLeapUI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -126,6 +128,7 @@
 				E00000050000000000000001 /* LicenseList */,
 				E00000060000000000000001 /* JellyfinSDK */,
 				E00000070000000000000001 /* JellyfinSDKUI */,
+				E00000080000000000000001 /* QuantumLeapUI */,
 			);
 			productName = Shiori;
 			productReference = 300000010000000000000001 /* Shiori.app */;
@@ -405,7 +408,7 @@
 			repositoryURL = "https://github.com/qtmleap/QuantumLeap.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.3.0;
+				minimumVersion = 1.4.0;
 			};
 		};
 		F00000030000000000000001 /* XCRemoteSwiftPackageReference "LicenseList" */ = {
@@ -461,6 +464,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = F00000040000000000000001 /* XCRemoteSwiftPackageReference "JellyfinSDK" */;
 			productName = JellyfinSDKUI;
+		};
+		E00000080000000000000001 /* QuantumLeapUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F00000020000000000000001 /* XCRemoteSwiftPackageReference "QuantumLeap" */;
+			productName = QuantumLeapUI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

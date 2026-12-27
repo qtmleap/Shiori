@@ -111,67 +111,17 @@ final class PolishTests: XCTestCase {
 
     // MARK: - Tip jar
 
-    private final class FakeTipService: TipStoreService {
-        var productsResult: Result<[TipProduct], any Error> = .success([])
-        var purchaseResult: Result<TipPurchaseOutcome, any Error> = .success(.purchased)
-
-        func products() async throws -> [TipProduct] { try productsResult.get() }
-        func purchase(_: TipProductID) async throws -> TipPurchaseOutcome { try purchaseResult.get() }
-    }
-
-    private func tip(_ id: TipProductID) -> TipProduct {
-        TipProduct(id: id, name: id.rawValue, price: "¥100")
-    }
-
-    func testTipProductIDsMatchAppStoreConnect() {
+    func testTipOptionsMatchAppStoreConnectFromSmallestToLargest() {
         XCTAssertEqual(
-            TipProductID.allIDs,
+            ShioriTipJar.options.map(\.id),
             ["jp.qleap.shiori.tip.coffee", "jp.qleap.shiori.tip.book", "jp.qleap.shiori.tip.shelf"],
         )
     }
 
-    func testTipsAreListedFromSmallestToLargest() async {
-        let service = FakeTipService()
-        service.productsResult = .success([tip(.shelf), tip(.coffee), tip(.book)])
-        let store = TipJarStore(service: service)
-        XCTAssertEqual(store.catalog, .loading)
-        await store.load()
-        XCTAssertEqual(store.catalog, .available([tip(.coffee), tip(.book), tip(.shelf)]))
-    }
-
-    func testMissingProductsAreUnavailableUntilARetrySucceeds() async {
-        let service = FakeTipService()
-        let store = TipJarStore(service: service)
-        await store.load()
-        XCTAssertEqual(store.catalog, .unavailable)
-        XCTAssertTrue(store.products.isEmpty, "Settings shows no tip jar row")
-        service.productsResult = .failure(URLError(.notConnectedToInternet))
-        await store.load()
-        XCTAssertEqual(store.catalog, .unavailable)
-        service.productsResult = .success([tip(.book)])
-        await store.load()
-        XCTAssertEqual(store.catalog, .available([tip(.book)]))
-        XCTAssertEqual(store.products, [tip(.book)], "Settings shows the row once products go on sale")
-    }
-
-    func testEveryPurchaseOutcomeIsToldExceptACancellation() async {
-        let service = FakeTipService()
-        let store = TipJarStore(service: service)
-        func message(_ result: Result<TipPurchaseOutcome, any Error>) async -> TipJarStore.Message? {
-            service.purchaseResult = result
-            let message = await store.purchase(.coffee)
-            XCTAssertFalse(store.isBusy)
-            return message
+    func testEveryTipOptionHasATitleAndAnExistingSymbol() {
+        for option in ShioriTipJar.options {
+            XCTAssertFalse(option.fallbackTitle.isEmpty, option.id)
+            XCTAssertNotNil(UIImage(systemName: option.systemImage), option.id)
         }
-        let purchased = await message(.success(.purchased))
-        XCTAssertEqual(purchased, .init(text: String(localized: "応援ありがとうございます！")))
-        let pending = await message(.success(.pending))
-        XCTAssertEqual(pending, .init(text: String(localized: "購入は承認待ちです")))
-        let unverified = await message(.success(.unverified))
-        XCTAssertEqual(unverified?.isError, true)
-        let failed = await message(.failure(URLError(.timedOut)))
-        XCTAssertEqual(failed?.isError, true)
-        let cancelled = await message(.success(.cancelled))
-        XCTAssertNil(cancelled)
     }
 }

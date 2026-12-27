@@ -45,6 +45,11 @@ struct ShioriPalette {
         }
     }
 
+    /// Background of form rows; `nil` keeps the system's.
+    var cardRowBackground: Color? {
+        isCustomWarmTheme ? surface : nil
+    }
+
     var tabBarBackground: Color {
         switch appearance {
             case .walnut: Color(red: 0.11, green: 0.08, blue: 0.05)
@@ -177,8 +182,7 @@ extension View {
     }
 
     func shioriCardRow(_ appearance: ShelfAppearance) -> some View {
-        let palette = ShioriPalette(appearance: appearance)
-        return listRowBackground(palette.isCustomWarmTheme ? palette.surface : nil)
+        listRowBackground(ShioriPalette(appearance: appearance).cardRowBackground)
     }
 
     /// Applies a centered readable horizontal content margin for Form/List on iPad (regular width) only.

@@ -4835,19 +4835,36 @@
         }
       }
     },
-    "Shiori を応援する": {
+    "コーヒー": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Support Shiori"
+            "value": "Coffee"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shiori を応援する"
+            "value": "コーヒー"
+          }
+        }
+      }
+    },
+    "本": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Book"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本"
           }
         }
       }
@@ -4865,91 +4882,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "応援は任意です。すべての機能は無料のまま使えます。"
-          }
-        }
-      }
-    },
-    "応援ありがとうございます！": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thank you for your support!"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "応援ありがとうございます！"
-          }
-        }
-      }
-    },
-    "購入は承認待ちです": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your purchase is waiting for approval"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "購入は承認待ちです"
-          }
-        }
-      }
-    },
-    "購入を確認できませんでした": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The purchase couldn't be verified"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "購入を確認できませんでした"
-          }
-        }
-      }
-    },
-    "現在ご利用いただけません": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Currently Unavailable"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "現在ご利用いただけません"
-          }
-        }
-      }
-    },
-    "App Store の商品情報を取得できませんでした。時間をおいてお試しください。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't load products from the App Store. Please try again later."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "App Store の商品情報を取得できませんでした。時間をおいてお試しください。"
           }
         }
       }
