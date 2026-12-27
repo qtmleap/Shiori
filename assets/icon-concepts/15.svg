@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 200 200">
+  <rect width="200" height="200" fill="#6c2259"/>
+  <g transform="scale(0.636943)">
+    <g fill="#f9f3e3">
+      <polygon transform="translate(0.5,1)" points="143,197 160.5,177 179,197 179,259 161,243 143,259"/>
+      <path transform="translate(0.5,1.5)" d="M147,41 L160.5,52 L174,41 C186,48 193,62 193.5,76 C194,86 191,92 188,98 L160,140 L133,98 C130,92 127,86 127,76 C127,62 134,48 147,41Z"/>
+      <path transform="translate(-1,0.5)" d="M190,98 C200,87 215,81.5 228,81.5 L236,82.5 L244,91 L238,99 L250,107 C251,125 235,140 203,143 L160,140Z"/>
+      <path transform="translate(1,0.5)" d="M131,98 C121,87 106,81.5 93,81.5 L85,82.5 L77,91 L83,99 L71,107 C70,125 86,140 118,143 L161,140Z"/>
+      <path transform="translate(0.5,-0.5)" d="M203,143 C214,150 222,158 224.5,172 L224.5,188 L209,184 L204,198 C186,196 171,188 165,176 C162,168 161,160 161,148 L161,135Z"/>
+      <path transform="translate(0.5,0)" d="M118,143 C107,150 99,158 96.5,172 L96.5,188 L112,184 L117,198 C135,196 150,188 156,176 C159,168 160,160 160,148 L160,135Z"/>
+    </g>
+    <g fill="#6c2259" stroke="#6c2259" stroke-width="3" stroke-linecap="round">
+      <line x1="160.5" y1="89" x2="160.5" y2="136"/>
+      <line x1="124" y1="115" x2="160.5" y2="136"/>
+      <line x1="199" y1="115" x2="160.5" y2="136"/>
+      <line x1="147" y1="114" x2="160.5" y2="136"/>
+      <line x1="176" y1="114" x2="160.5" y2="136"/>
+      <line x1="137" y1="141" x2="160.5" y2="136"/>
+      <line x1="185" y1="141" x2="160.5" y2="136"/>
+      <circle cx="160.5" cy="89" r="6.5" stroke="none"/>
+      <circle cx="124" cy="115" r="6.5" stroke="none"/>
+      <circle cx="199" cy="115" r="6.5" stroke="none"/>
+      <circle cx="147" cy="114" r="4.5" stroke="none"/>
+      <circle cx="176" cy="114" r="4.5" stroke="none"/>
+      <circle cx="137" cy="141" r="5" stroke="none"/>
+      <circle cx="185" cy="141" r="5" stroke="none"/>
+      <circle cx="160.5" cy="136" r="4" stroke="none"/>
+    </g>
+  </g>
+</svg>
