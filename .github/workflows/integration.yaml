@@ -217,21 +217,25 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob nocasematch
-          XCODE_APP=""
+          CANDIDATES=()
           for app in /Applications/Xcode_27*.app; do
             [[ "$app" == *beta* ]] && continue
-            XCODE_APP="$app"
+            CANDIDATES+=("$app")
           done
-          if [ -z "$XCODE_APP" ]; then
-            for app in /Applications/Xcode_*.app /Applications/Xcode.app; do
+          if [ "${#CANDIDATES[@]}" -eq 0 ]; then
+            for app in /Applications/Xcode_*.app; do
               [[ "$app" == *beta* ]] && continue
-              XCODE_APP="$app"
+              CANDIDATES+=("$app")
             done
           fi
-          if [ -z "$XCODE_APP" ]; then
+          if [ "${#CANDIDATES[@]}" -eq 0 ] && [ -d /Applications/Xcode.app ]; then
+            CANDIDATES=(/Applications/Xcode.app)
+          fi
+          if [ "${#CANDIDATES[@]}" -eq 0 ]; then
             echo "::error::No Xcode installation found under /Applications."
             exit 1
           fi
+          XCODE_APP=$(printf '%s\n' "${CANDIDATES[@]}" | sort -V | tail -n 1)
           echo "Selected Xcode: $XCODE_APP"
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
