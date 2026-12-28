@@ -1,7 +1,7 @@
 # Template: iOS / iPadOS TestFlight CD  ->  .github/workflows/deployment.yaml
 #
 # Stack:   Xcode app shipped through Fastlane (`fastlane ios <lane>`) + `match` signing repo (qtmleap/match)
-# Replace: Shiori (app folder under App/), shiori (lowercase slug for concurrency / keychain names)
+# Adapted:  Shiori (app folder at the repo root), self-hosted Mac runner, no SwiftPM cache (public repo).
 # GitHub environment `testflight` secrets:
 #   TESTFLIGHT_ASC_KEY_ID / TESTFLIGHT_ASC_ISSUER_ID / TESTFLIGHT_ASC_KEY_CONTENT  App Store Connect API key (.p8 content)
 #   TESTFLIGHT_MATCH_PASSWORD                                                     match encryption passphrase
@@ -9,14 +9,23 @@
 #   (fallbacks) ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_CONTENT, MATCH_PASSWORD, MATCH_GIT_TOKEN,
 #               legacy APP_STORE_CONNECT_API_KEY_KEY_ID / _ISSUER_ID / _KEY, ASC_KEY_P8_BASE64,
 #               MATCH_GIT_BASIC_AUTHORIZATION, QUANTUMLEAP_READ_TOKEN
+# Repo secrets (QuantumLeap token fallback): QTMLEAP_APP_CLIENT_ID / QTMLEAP_APP_PRIVATE_KEY
 # Fastfile:  pass `use_system_scm: true` to `build_app` so the scoped QuantumLeap auth applies to
 #            both `-resolvePackageDependencies` and archive.
+# TestFlight: merge to `develop` builds and uploads (no tag); a docs-only push is skipped.
+# Release:   merge `develop` to master/main on release completion. When `VERSION` advances past the latest SemVer
+#            tag, the `release` job creates the immutable tag + GitHub Release. Nothing is uploaded again.
+#            There is deliberately no tag trigger, so a new tag can never upload a duplicate build.
+# Environment: the `testflight` deployment branch rules must allow `develop` (also the branch to dispatch from).
+#            master/main only run the `release` job, which uses `GITHUB_TOKEN` and no `testflight` secrets.
 name: Deployment
 
 on:
   push:
-    tags:
-      - "v*"
+    branches:
+      - develop
+      - master
+      - main
   workflow_dispatch:
     inputs:
       lane:
@@ -42,22 +51,119 @@ on:
         required: false
         default: ""
 
-concurrency:
-  group: shiori-deployment
-  cancel-in-progress: false
-
+# Concurrency is set per job: a shared workflow-level group would let a newer `develop` run cancel a pending
+# release on master/main (GitHub keeps only one pending run per group).
 permissions:
   contents: read
 
 jobs:
+  # Gate (Ubuntu): `develop` uploads to TestFlight unless the push is docs-only, so no macOS VM boots for it.
+  # master/main never upload; they tag only when VERSION is newer than the latest SemVer tag.
+  check-release:
+    name: Check Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_deploy: ${{ steps.gate.outputs.should_deploy }}
+      should_tag: ${{ steps.gate.outputs.should_tag }}
+      tag: ${{ steps.gate.outputs.tag }}
+      version: ${{ steps.gate.outputs.version }}
+    steps:
+      - name: Checkout
+        if: github.event_name == 'push'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Branch and version gate
+        id: gate
+        env:
+          VERSION_FILE: VERSION
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess
+
+          SEMVER = re.compile(
+              r"(v?)(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+              r"(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?"
+              r"(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+          )
+          # A file is skippable only if it matches DOCS and not CODE (bundled resources / test fixtures).
+          DOCS = re.compile(r"\.md$|^docs/|^LICENSE[^/]*$|^\.github/ISSUE_TEMPLATE/|^\.github/PULL_REQUEST_TEMPLATE")
+          CODE = re.compile(r"\.swift$|(^|/)(Sources|Tests|Resources|App|Shiori|Packages|fastlane|Shiori\.xcodeproj)/")
+
+          def precedence(m):
+              pre = m[5]
+              ids = [] if pre is None else [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split(".")]
+              return (int(m[2]), int(m[3]), int(m[4]), pre is None, ids)
+
+          def finish(reason, deploy=False, tag="", version=""):
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  out.write(f"should_deploy={str(deploy).lower()}\n")
+                  out.write(f"should_tag={str(bool(tag)).lower()}\n")
+                  out.write(f"tag={tag}\nversion={version}\n")
+              action = "Uploading to TestFlight" if deploy else f"Tagging {tag}" if tag else "Nothing to do"
+              print(f"::notice::{action}: {reason}")
+              raise SystemExit(0)
+
+          def read_version():
+              path = os.environ["VERSION_FILE"]
+              if not os.path.isfile(path):
+                  return None, f"no {path} file"
+              with open(path) as f:
+                  text = f.read().strip()
+              match = SEMVER.fullmatch(text)
+              return match, f"{path} {text}" if match else f"{path} is not SemVer: {text!r}"
+
+          def docs_only():
+              before = os.environ["BEFORE_SHA"]
+              if not before.strip("0"):
+                  return False
+              diff = subprocess.run(
+                  ["git", "diff", "--no-renames", "--name-only", "-z", f"{before}..{os.environ['GITHUB_SHA']}", "--"],
+                  capture_output=True, text=True, errors="replace")
+              files = [f for f in diff.stdout.split("\0") if f]
+              # Fails open: an unreachable base, a git error or an empty diff still uploads.
+              return diff.returncode == 0 and bool(files) and all(
+                  DOCS.search(f) and not CODE.search(f) for f in files)
+
+          if os.environ["GITHUB_EVENT_NAME"] != "push":
+              finish("manual run", deploy=True)
+
+          current, described = read_version()
+          version = current[0].removeprefix("v") if current else ""
+
+          if os.environ["GITHUB_REF_NAME"] == "develop":
+              if docs_only():
+                  finish("documentation files only")
+              finish(f"develop push ({described})", deploy=True, version=version)
+
+          if not current:
+              finish(described)
+          tags = subprocess.run(["git", "tag", "--list"], check=True, capture_output=True, text=True).stdout.split()
+          latest = max(filter(None, map(SEMVER.fullmatch, tags)), key=precedence, default=None)
+          if latest and precedence(current) <= precedence(latest):
+              finish(f"{described} has not advanced past {latest[0]}")
+          prefix = latest[1] if latest else "v"
+          finish(f"{described} is new", tag=prefix + version, version=version)
+          PY
+
   deploy:
     name: Deploy to TestFlight
-    runs-on: macos-15
-    # runs-on: [self-hosted, macos-latest]   # qtmleap self-hosted Mac
+    needs: check-release
+    if: needs.check-release.outputs.should_deploy == 'true'
+    concurrency:
+      group: shiori-testflight
+      cancel-in-progress: false
+    runs-on: [self-hosted, macos, arm64, xcode-27]
     environment: testflight
     timeout-minutes: 60
     env:
       HAS_MATCH_APP: ${{ secrets.TESTFLIGHT_MATCH_APP_CLIENT_ID != '' && secrets.TESTFLIGHT_MATCH_APP_PRIVATE_KEY != '' }}
+      HAS_QL_APP: ${{ (secrets.TESTFLIGHT_MATCH_APP_CLIENT_ID != '' && secrets.TESTFLIGHT_MATCH_APP_PRIVATE_KEY != '') || (secrets.QTMLEAP_APP_CLIENT_ID != '' && secrets.QTMLEAP_APP_PRIVATE_KEY != '') }}
       GIT_TERMINAL_PROMPT: "0"
       LANG: en_US.UTF-8
       LC_ALL: en_US.UTF-8
@@ -68,41 +174,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Select latest Xcode
+      # The runner label pins Xcode 27; never `xcode-select` a shared machine.
+      - name: Show toolchain
         run: |
-          set -euo pipefail
-          shopt -s nullglob nocasematch
-          CANDIDATES=()
-          for app in /Applications/Xcode_27*.app; do
-            [[ "$app" == *beta* ]] && continue
-            CANDIDATES+=("$app")
-          done
-          if [ "${#CANDIDATES[@]}" -eq 0 ]; then
-            for app in /Applications/Xcode_*.app; do
-              [[ "$app" == *beta* ]] && continue
-              CANDIDATES+=("$app")
-            done
-          fi
-          if [ "${#CANDIDATES[@]}" -eq 0 ] && [ -d /Applications/Xcode.app ]; then
-            CANDIDATES=(/Applications/Xcode.app)
-          fi
-          if [ "${#CANDIDATES[@]}" -eq 0 ]; then
-            echo "::error::No Xcode installation found under /Applications."
-            exit 1
-          fi
-          XCODE_APP=$(printf '%s\n' "${CANDIDATES[@]}" | sort -V | tail -n 1)
-          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
+          swift --version
 
-      - name: Cache SwiftPM
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/Library/Caches/org.swift.swiftpm
-            Packages/*/.build
-          key: spm-deploy-${{ runner.os }}-${{ hashFiles('**/Package.resolved', '**/Package.swift') }}
-          restore-keys: |
-            spm-deploy-${{ runner.os }}-
+      # No `actions/cache` here: SwiftPM checkouts include the private QuantumLeap, and the caches of a public
+      # repository can be read by pull requests from forks.
 
       - name: Mint short-lived match token (GitHub App)
         id: match-token
@@ -117,11 +196,11 @@ jobs:
 
       - name: Mint short-lived QuantumLeap token (GitHub App)
         id: quantumleap-token
-        if: env.HAS_MATCH_APP == 'true'
+        if: env.HAS_QL_APP == 'true'
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          client-id: ${{ secrets.TESTFLIGHT_MATCH_APP_CLIENT_ID }}
-          private-key: ${{ secrets.TESTFLIGHT_MATCH_APP_PRIVATE_KEY }}
+          client-id: ${{ env.HAS_MATCH_APP == 'true' && secrets.TESTFLIGHT_MATCH_APP_CLIENT_ID || secrets.QTMLEAP_APP_CLIENT_ID }}
+          private-key: ${{ env.HAS_MATCH_APP == 'true' && secrets.TESTFLIGHT_MATCH_APP_PRIVATE_KEY || secrets.QTMLEAP_APP_PRIVATE_KEY }}
           owner: qtmleap
           repositories: QuantumLeap
           permission-contents: read
@@ -252,6 +331,8 @@ jobs:
           INPUT_VERSION: ${{ inputs.marketing_version }}
           ALLOW_MATCH_CREATE: ${{ inputs.allow_match_create }}
           CHANGELOG: ${{ inputs.changelog }}
+          # `VERSION` on a `develop` push; blank on a manual run.
+          RELEASE_VERSION: ${{ needs.check-release.outputs.version }}
         run: |
           set -euo pipefail
           if [ -n "$MATCH_APP_TOKEN" ]; then
@@ -269,6 +350,8 @@ jobs:
             MARKETING_VERSION="$INPUT_VERSION"
           elif [ "$GITHUB_REF_TYPE" = "tag" ] && [[ "$GITHUB_REF_NAME" == v* ]]; then
             MARKETING_VERSION="${GITHUB_REF_NAME#v}"
+          elif [ -n "$RELEASE_VERSION" ]; then
+            MARKETING_VERSION="${RELEASE_VERSION%%[-+]*}"
           else
             MARKETING_VERSION=""
           fi
@@ -306,3 +389,79 @@ jobs:
             security delete-keychain "$MATCH_KEYCHAIN_NAME" || true
           fi
           rm -rf "$RUNNER_TEMP"/*.p8 "$RUNNER_TEMP"/*.p12 || true
+
+  # Release completion (master/main only): tag and GitHub Release from the merged commit, with no upload.
+  # Tags are immutable: never moved. If this job fails, use `gh run rerun <run-id> --failed`.
+  release:
+    name: Tag & GitHub Release
+    needs: [check-release]
+    if: needs.check-release.outputs.should_tag == 'true'
+    concurrency:
+      group: shiori-release
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Create immutable tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check-release.outputs.tag }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Recheck live tag precedence under the serialized `shiori-release` concurrency lock so a delayed
+          # older merge cannot publish after a newer release.
+          RC=0
+          python3 - <<'PY' || RC=$?
+          import os, re, subprocess, sys
+
+          SEMVER = re.compile(
+              r"(v?)(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+              r"(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?"
+              r"(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+          )
+
+          def precedence(m):
+              pre = m[5]
+              ids = [] if pre is None else [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split(".")]
+              return (int(m[2]), int(m[3]), int(m[4]), pre is None, ids)
+
+          tag = os.environ["TAG"]
+          current = SEMVER.fullmatch(tag)
+          if not current:
+              print(f"::error::Invalid SemVer tag: {tag!r}", file=sys.stderr)
+              sys.exit(1)
+          raw = subprocess.run(
+              ["gh", "api", "--paginate", f"repos/{os.environ['GITHUB_REPOSITORY']}/git/matching-refs/tags", "--jq", ".[].ref"],
+              check=True, capture_output=True, text=True).stdout.splitlines()
+          tags = [r.removeprefix("refs/tags/") for r in raw if r.startswith("refs/tags/")]
+          newer = [m[0] for m in filter(None, map(SEMVER.fullmatch, tags)) if precedence(m) > precedence(current)]
+          if newer:
+              latest = max(filter(None, map(SEMVER.fullmatch, newer)), key=precedence)[0]
+              print(f"::notice::Skipping {tag}: newer tag {latest} already exists.")
+              sys.exit(42)
+          PY
+          if [ "$RC" -eq 42 ]; then exit 0; elif [ "$RC" -ne 0 ]; then exit "$RC"; fi
+
+          # matching-refs answers 200 with [] for a missing tag, so any API error fails closed here.
+          EXISTING=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" \
+            --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.type + \" \" + .object.sha")
+          if [ -n "$EXISTING" ]; then
+            read -r TYPE OBJECT <<< "$EXISTING"
+            if [ "$TYPE" = "tag" ]; then
+              OBJECT=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$OBJECT" --jq .object.sha)
+            fi
+            if [ "$OBJECT" != "$SHA" ]; then
+              echo "::error::Tag $TAG already exists at another commit; tags are immutable."
+              exit 1
+            fi
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "::notice::Release $TAG already exists."
+              exit 0
+            fi
+          fi
+          ARGS=(--repo "$GITHUB_REPOSITORY" --target "$SHA" --title "$TAG" --generate-notes)
+          if [[ "$TAG" == *-* ]]; then ARGS+=(--prerelease); fi
+          gh release create "$TAG" "${ARGS[@]}"
