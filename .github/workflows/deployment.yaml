@@ -1,7 +1,7 @@
 # Template: iOS / iPadOS TestFlight CD  ->  .github/workflows/deployment.yaml
 #
 # Stack:   Xcode app shipped through Fastlane (`fastlane ios <lane>`) + `match` signing repo (qtmleap/match)
-# Adapted:  Shiori (app folder at the repo root), self-hosted Mac runner, no SwiftPM cache (public repo).
+# Adapted:  Shiori (app folder at the repo root), GitHub-hosted `xcode-27` runner, no SwiftPM cache (public repo).
 # GitHub environment `testflight` secrets:
 #   TESTFLIGHT_ASC_KEY_ID / TESTFLIGHT_ASC_ISSUER_ID / TESTFLIGHT_ASC_KEY_CONTENT  App Store Connect API key (.p8 content)
 #   TESTFLIGHT_MATCH_PASSWORD                                                     match encryption passphrase
@@ -159,10 +159,12 @@ jobs:
     concurrency:
       group: shiori-testflight
       cancel-in-progress: false
-    runs-on: [self-hosted, macos, arm64, xcode-27]
+    runs-on: xcode-27
     environment: testflight
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
+      # The image keeps several Xcode 27 versions side by side; pick one explicitly.
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       HAS_MATCH_APP: ${{ secrets.TESTFLIGHT_MATCH_APP_CLIENT_ID != '' && secrets.TESTFLIGHT_MATCH_APP_PRIVATE_KEY != '' }}
       HAS_READ_APP: ${{ (secrets.TESTFLIGHT_MATCH_APP_CLIENT_ID != '' && secrets.TESTFLIGHT_MATCH_APP_PRIVATE_KEY != '') || (secrets.QTMLEAP_APP_CLIENT_ID != '' && secrets.QTMLEAP_APP_PRIVATE_KEY != '') }}
       # `builds` never runs match, and `setup_app` runs it only to create profiles. `verify` is always readonly.
@@ -178,7 +180,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # The runner label pins Xcode 27; never `xcode-select` a shared machine.
       - name: Show toolchain
         run: |
           xcodebuild -version
