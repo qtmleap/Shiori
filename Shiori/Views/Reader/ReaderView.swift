@@ -32,9 +32,17 @@ struct ReaderView: View {
     /// The app's toasts, which the full-screen cover hides; repeated here so that a failed save is seen while reading.
     @Environment(AppToastCenter.self) private var toastCenter: AppToastCenter?
 
-    var readingState: ReadingStateStore { libraryStore.readingState }
-    var settingsStore: SettingsStore { libraryStore.settingsStore }
-    var downloadManager: DownloadManager { libraryStore.downloadManager }
+    var readingState: ReadingStateStore {
+        libraryStore.readingState
+    }
+
+    var settingsStore: SettingsStore {
+        libraryStore.settingsStore
+    }
+
+    var downloadManager: DownloadManager {
+        libraryStore.downloadManager
+    }
 
     var isRegularWidth: Bool {
         sizeClass == .regular
@@ -93,9 +101,13 @@ struct ReaderView: View {
     @AppStorage(TextLineSpacingPreset.storageKey) private var textLineSpacing: TextLineSpacingPreset = .standard
     @AppStorage(TextMarginPreset.storageKey) private var textMargin: TextMarginPreset = .standard
 
-    var textLayoutOptions: TextLayoutOptions { TextLayoutOptions(lineSpacing: textLineSpacing, margin: textMargin) }
+    var textLayoutOptions: TextLayoutOptions {
+        TextLayoutOptions(lineSpacing: textLineSpacing, margin: textMargin)
+    }
 
-    var settings: ReaderSettings { settingsStore.settings }
+    var settings: ReaderSettings {
+        settingsStore.settings
+    }
 
     var isDoublePageActive: Bool {
         guard settings.layoutMode == .paged else { return false }
@@ -107,7 +119,9 @@ struct ReaderView: View {
     }
 
     /// Webtoon mode has no page container to take the loupe's snapshot from.
-    var isLoupeAvailable: Bool { settings.layoutMode != .webtoon }
+    var isLoupeAvailable: Bool {
+        settings.layoutMode != .webtoon
+    }
 
     var currentSlot: SpreadSlot? {
         slots.indices.contains(currentSlotIndex) ? slots[currentSlotIndex] : nil
@@ -220,7 +234,9 @@ struct ReaderView: View {
         }
         .overlay {
             // Clears the bottom HUD.
-            if let toastCenter { AppToastOverlay(center: toastCenter, bottomPadding: showHUD ? 136 : 48) }
+            if let toastCenter {
+                AppToastOverlay(center: toastCenter, bottomPadding: showHUD ? 136 : 48)
+            }
         }
         // Guarantees white status bar text on dark background & hides status bar reliably inside fullScreenCover
         .preferredColorScheme(darkBackground ? .dark : .light)

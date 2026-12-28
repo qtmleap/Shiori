@@ -8,7 +8,9 @@ enum TextLineSpacingPreset: String, CaseIterable, Identifiable, Hashable, Sendab
 
     static let storageKey = "reader.text.lineSpacing"
 
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     /// Line (or column) pitch in em. Ruby needs half an em between two lines, so no preset goes below 1.5.
     var lineHeightMultiple: CGFloat {
@@ -34,7 +36,9 @@ enum TextMarginPreset: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     static let storageKey = "reader.text.margin"
 
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     /// Points between the text and the safe area. The bottom never shrinks: the page number is shown there.
     var pageInsets: UIEdgeInsets {
@@ -196,7 +200,11 @@ enum TextPageTypography {
         var high = sorted.count
         while low < high {
             let middle = (low + high) / 2
-            if sorted[middle].location + sorted[middle].length <= range.location { low = middle + 1 } else { high = middle }
+            if sorted[middle].location + sorted[middle].length <= range.location {
+                low = middle + 1
+            } else {
+                high = middle
+            }
         }
         var end = low
         while end < sorted.count, sorted[end].location < NSMaxRange(range) {
@@ -320,10 +328,16 @@ enum TextPageTypography {
             options: checkCancellation ? .reportProgress : [],
             range: NSRange(location: 0, length: result.length),
         ) { match, _, stop in
-            if checkCancellation, Task.isCancelled { stop.pointee = true }
-            if let match { ranges.append(match.range) }
+            if checkCancellation, Task.isCancelled {
+                stop.pointee = true
+            }
+            if let match {
+                ranges.append(match.range)
+            }
         }
-        if checkCancellation { try Task.checkCancellation() }
+        if checkCancellation {
+            try Task.checkCancellation()
+        }
         for range in ranges where rubyAnnotations(ruby, intersecting: range).isEmpty {
             // Combined characters are already centered.
             result.removeAttribute(baselineOffsetKey, range: range)

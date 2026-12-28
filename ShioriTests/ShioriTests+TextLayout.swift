@@ -70,8 +70,13 @@ private final class TextLayoutFixture {
         window.isHidden = true
     }
 
-    var scroll: UIScrollView { view.webView.scrollView }
-    var geometry: TextScrollGeometry { view.geometry }
+    var scroll: UIScrollView {
+        view.webView.scrollView
+    }
+
+    var geometry: TextScrollGeometry {
+        view.geometry
+    }
 
     var snapshot: Snapshot {
         Snapshot(
@@ -101,7 +106,9 @@ private final class TextLayoutFixture {
     }
 
     /// Current reading progress derived from the live scroll offset.
-    var offsetProgress: Double { geometry.progress(at: scroll.contentOffset) }
+    var offsetProgress: Double {
+        geometry.progress(at: scroll.contentOffset)
+    }
 
     func isNearProgress(_ target: Double) -> Bool {
         abs(offsetProgress - target) <= Self.progressTolerance

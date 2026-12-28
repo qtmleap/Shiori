@@ -11,14 +11,20 @@ private final class MockAppIconApplier: AppIconApplying {
 
     func setAlternateIconName(_ name: String?) async throws {
         calls.append(name)
-        if calls.count == 1 { await onFirstChange?() }
-        if let error { throw error }
+        if calls.count == 1 {
+            await onFirstChange?()
+        }
+        if let error {
+            throw error
+        }
         alternateIconName = name
     }
 }
 
 private struct MockIconError: LocalizedError {
-    var errorDescription: String? { "boom" }
+    var errorDescription: String? {
+        "boom"
+    }
 }
 
 @MainActor extension ShioriTests {

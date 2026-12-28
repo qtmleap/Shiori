@@ -6,7 +6,9 @@ public enum ShelfAppearance: String, Codable, CaseIterable, Identifiable, Sendab
     case maple
     case system
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 
     public var label: String {
         switch self {
@@ -31,7 +33,9 @@ public enum ShelfLayout: String, Codable, CaseIterable, Identifiable, Sendable {
     case grid
     case list
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 
     public var label: String {
         switch self {
@@ -57,5 +61,7 @@ public enum ShelfTheme: String, Codable, CaseIterable, Identifiable, Sendable {
     case modernGrid
     case compactList
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 }

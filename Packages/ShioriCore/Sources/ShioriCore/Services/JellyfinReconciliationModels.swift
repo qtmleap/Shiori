@@ -45,9 +45,13 @@ public struct RemoteBookPatch: Sendable, Hashable {
         book.tags = tags
         book.genres = genres
         book.publicationYear = publicationYear
-        if let dateCreated { book.dateAdded = dateCreated }
+        if let dateCreated {
+            book.dateAdded = dateCreated
+        }
         book.remoteMissingSince = nil
-        if let remoteRunTimeTicks, remoteRunTimeTicks > 0 { book.remoteRunTimeTicks = remoteRunTimeTicks }
+        if let remoteRunTimeTicks, remoteRunTimeTicks > 0 {
+            book.remoteRunTimeTicks = remoteRunTimeTicks
+        }
         if !protectedFields.contains(.favorite), let isFavorite = remoteUserData?.isFavorite {
             book.isFavorite = isFavorite
         }
@@ -111,7 +115,9 @@ extension RemoteBookPatch {
                     return .unusable
                 }
                 book.isCompleted = false
-                if let lastPlayedDate { book.lastReadDate = lastPlayedDate }
+                if let lastPlayedDate {
+                    book.lastReadDate = lastPlayedDate
+                }
                 setPosition(of: &book, to: decoded, ticks: ticks)
                 return .adopted
         }
@@ -119,7 +125,9 @@ extension RemoteBookPatch {
 
     private static func adoptCompletion(on book: inout MangaItem, lastPlayedDate: Date?) -> RemoteProgressAdoption {
         if book.isCompleted {
-            if let lastPlayedDate, lastPlayedDate > (book.lastReadDate ?? .distantPast) { book.lastReadDate = lastPlayedDate }
+            if let lastPlayedDate, lastPlayedDate > (book.lastReadDate ?? .distantPast) {
+                book.lastReadDate = lastPlayedDate
+            }
             return .equivalent
         }
         if let lastPlayedDate {
@@ -142,7 +150,9 @@ extension RemoteBookPatch {
         lastPlayedDate: Date?,
         over book: MangaItem,
     ) -> Bool {
-        if book.isUnread { return true }
+        if book.isUnread {
+            return true
+        }
         switch (lastPlayedDate, book.lastReadDate) {
             case let (remoteDate?, localDate?):
                 return remoteDate > localDate.addingTimeInterval(dateTolerance)
@@ -173,7 +183,9 @@ extension RemoteBookPatch {
             book.chapterProgress = 0
             book.syncedPositionTicks = ticks
             if case let .ratio(ratio) = remote {
-                if abs((book.syncedProgressRatio ?? -1) - ratio) > 1e-6 { book.syncedProgressRatio = ratio }
+                if abs((book.syncedProgressRatio ?? -1) - ratio) > 1e-6 {
+                    book.syncedProgressRatio = ratio
+                }
             } else {
                 book.syncedProgressRatio = nil
             }

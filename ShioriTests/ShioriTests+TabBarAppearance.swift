@@ -66,7 +66,9 @@ extension ShioriTests {
         fixture.host(RootView())
         func tabBar(in controller: UIViewController?) -> UITabBar? {
             guard let controller else { return nil }
-            if let tabs = controller as? UITabBarController { return tabs.tabBar }
+            if let tabs = controller as? UITabBarController {
+                return tabs.tabBar
+            }
             return controller.children.lazy.compactMap { tabBar(in: $0) }.first
         }
         try await waitUntil("tab bar") { tabBar(in: fixture.window.rootViewController) != nil }

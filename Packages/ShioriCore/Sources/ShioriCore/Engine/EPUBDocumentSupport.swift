@@ -145,7 +145,9 @@ actor PageImageLoader {
             }
             return await existing.task.value
         }
-        if let expectedGeneration, expectedGeneration != generation { return nil }
+        if let expectedGeneration, expectedGeneration != generation {
+            return nil
+        }
         guard let document else { return nil }
 
         let task = Task.detached(priority: isForeground ? .userInitiated : .utility) {
@@ -176,7 +178,9 @@ actor PageImageLoader {
 
         prefetchDriver = Task.detached(priority: .utility) { [weak self] in
             for key in keys {
-                if Task.isCancelled { return }
+                if Task.isCancelled {
+                    return
+                }
                 _ = await self?.load(key, isForeground: false, isPrefetch: true, expectedGeneration: newGeneration)
             }
         }

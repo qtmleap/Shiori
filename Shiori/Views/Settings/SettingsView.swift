@@ -70,7 +70,9 @@ struct SettingsView: View {
                 libraryStore.saveSettings()
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { appIconController.refresh() }
+                if phase == .active {
+                    appIconController.refresh()
+                }
             }
             .task {
                 // P1-1: re-scan sizes off the main thread instead of stat-ing files during `body`.

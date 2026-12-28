@@ -8,7 +8,9 @@ public enum DownloadQuality: String, Codable, CaseIterable, Identifiable, Sendab
     case compact
     case ultraCompact
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 
     public var label: String {
         switch self {

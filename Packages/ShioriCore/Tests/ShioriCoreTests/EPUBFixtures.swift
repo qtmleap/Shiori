@@ -6,7 +6,9 @@ import XCTest
 enum EPUBFixtures {
     typealias Entry = (path: String, data: Data)
 
-    static func text(_ path: String, _ content: String) -> Entry { (path, Data(content.utf8)) }
+    static func text(_ path: String, _ content: String) -> Entry {
+        (path, Data(content.utf8))
+    }
 
     static func container(opf: String = "OEBPS/content.opf") -> Entry {
         text("META-INF/container.xml", """

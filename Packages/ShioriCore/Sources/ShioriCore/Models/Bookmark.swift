@@ -7,7 +7,9 @@ public enum BookmarkRibbonColor: String, Codable, CaseIterable, Identifiable, Se
     case amber
     case wisteria
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 
     public var label: String {
         switch self {

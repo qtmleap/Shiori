@@ -66,7 +66,9 @@ extension LibraryStore {
     /// Returns how many samples are in the library with a readable file.
     @discardableResult
     public func seedSampleEPUBsAsync() async -> Int {
-        if !catalog.isLoaded { await waitUntilLoaded() }
+        if !catalog.isLoaded {
+            await waitUntilLoaded()
+        }
         guard !isErasingLibrary else { return 0 }
         let generation = erasureGeneration
         let directory = downloadManager.booksDirectory
@@ -161,7 +163,9 @@ extension LibraryStore {
     /// row is queued for saving right away: if the app ends meanwhile, the next launch shows what was imported until then.
     public func importLocalBooks(from securityScopedURLs: [URL]) async -> LocalImportSummary {
         guard !securityScopedURLs.isEmpty else { return LocalImportSummary(imported: [], firstErrorMessage: nil) }
-        if !catalog.isLoaded { await waitUntilLoaded() }
+        if !catalog.isLoaded {
+            await waitUntilLoaded()
+        }
         guard !persistenceLoadFailed, let writer, !writer.isReadOnly else {
             return LocalImportSummary(imported: [], firstErrorMessage: Self.persistenceUnavailableMessage)
         }
@@ -197,7 +201,9 @@ extension LibraryStore {
             firstErrorMessage = firstErrorMessage ?? writeError.localizedDescription
         }
         // Not before: a failed import must not cost the user the samples.
-        if !inserted.isEmpty { pruneSampleBooksIfRealLibraryExists() }
+        if !inserted.isEmpty {
+            pruneSampleBooksIfRealLibraryExists()
+        }
         return LocalImportSummary(imported: inserted.map(\.item), firstErrorMessage: firstErrorMessage)
     }
 
@@ -236,7 +242,9 @@ extension LibraryStore {
         guard !isErasingLibrary, generation == erasureGeneration else { throw CancellationError() }
         let didAccess = securityScopedURL.startAccessingSecurityScopedResource()
         defer {
-            if didAccess { securityScopedURL.stopAccessingSecurityScopedResource() }
+            if didAccess {
+                securityScopedURL.stopAccessingSecurityScopedResource()
+            }
         }
         let booksDirectory = downloadManager.booksDirectory
 

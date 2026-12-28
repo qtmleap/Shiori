@@ -18,7 +18,9 @@ enum SameOriginPolicy {
     /// redirect within the origin, or such an upgrade on the same host. `current` is the address that redirects, not the
     /// first one, so a chain can never fall back to `http`.
     static func discoveryRedirect(of original: URLRequest?, from current: URL?, to request: URLRequest) -> URLRequest? {
-        if isSameOrigin(current, request.url) { return request }
+        if isSameOrigin(current, request.url) {
+            return request
+        }
         guard original?.value(forHTTPHeaderField: JellyfinClient.accessTokenHeader) == nil else { return nil }
         return isHTTPSUpgrade(from: current, to: request.url) ? request : nil
     }

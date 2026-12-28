@@ -82,10 +82,14 @@ struct DownloadsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .shioriScreenStyle(appearance)
         .deleteDownloadConfirmation(isPresented: $confirmingDeleteDownload) {
-            if let deletionTarget { libraryStore.deleteDownloadedFile(for: deletionTarget) }
+            if let deletionTarget {
+                libraryStore.deleteDownloadedFile(for: deletionTarget)
+            }
         }
         .removeFromLibraryConfirmation(isPresented: $confirmingRemove) {
-            if let deletionTarget { libraryStore.removeLocalBook(deletionTarget) }
+            if let deletionTarget {
+                libraryStore.removeLocalBook(deletionTarget)
+            }
         }
         // Collected outside `body`, which would otherwise follow the progress of every book in the library.
         .onChange(of: activityKey, initial: true) { _, key in

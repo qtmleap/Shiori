@@ -83,7 +83,9 @@ extension ReaderView {
         guard isTextPage(pageIndex, in: document) else { return }
         // Written here as well: a jump inside the chapter changes no page, so nothing else would report it.
         textProgressStore.setProgress(chapterProgress ?? 0, forPage: pageIndex)
-        if pageIndex == currentPage { noteUserProgress() }
+        if pageIndex == currentPage {
+            noteUserProgress()
+        }
     }
 
     // MARK: - Text Search
@@ -148,7 +150,9 @@ extension ReaderView {
     var isAtBookEnd: Bool {
         guard let document, document.pageCount > 0 else { return false }
         let last = document.pageCount - 1
-        if isTextPage(last, in: document) { return currentPage == last && displayedChapterProgress >= 1 }
+        if isTextPage(last, in: document) {
+            return currentPage == last && displayedChapterProgress >= 1
+        }
         guard settings.layoutMode == .paged else {
             // `currentPage` is the topmost page; short pages can fill the screen below it.
             return maxVisiblePage >= last && currentPage >= last - 2

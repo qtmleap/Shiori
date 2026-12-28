@@ -20,9 +20,18 @@ final class CredentialSafetyTests: LibrarySandboxTestCase {
 
     func testStoresWithoutTypedReadsStillWork() {
         struct Plain: JellyfinCredentialStoring {
-            func save(_: String, forKey _: String) -> Bool { true }
-            func load(forKey key: String) -> String? { key == "known" ? "value" : nil }
-            func delete(forKey _: String) -> Bool { true }
+            func save(_: String, forKey _: String) -> Bool {
+                true
+            }
+
+            func load(forKey key: String) -> String? {
+                key == "known" ? "value" : nil
+            }
+
+            func delete(forKey _: String) -> Bool {
+                true
+            }
+
             func erase(forKey _: String) throws {}
         }
         XCTAssertEqual(Plain().read(forKey: "known"), .found("value"))
@@ -102,13 +111,17 @@ final class CredentialSafetyTests: LibrarySandboxTestCase {
     // MARK: Authorization header
 
     func testTokenIsFoundInTheAuthorizationHeader() {
-        func token(_ header: String?) -> String? { JellyfinClient.accessToken(inAuthorizationHeader: header) }
+        func token(_ header: String?) -> String? {
+            JellyfinClient.accessToken(inAuthorizationHeader: header)
+        }
         for value in ["abc", "a b", "a=b, c", "a\"b"] {
             let header = JellyfinClient.authorizationHeader(deviceId: "d", deviceName: "My, Token=phone", token: value)
             XCTAssertEqual(token(header), value)
         }
         XCTAssertNil(token(JellyfinClient.authorizationHeader(deviceId: "d", token: nil)))
-        for header in [nil, "", "Bearer abc", "MediaBrowser Client=\"x\", Token=\"\""] { XCTAssertNil(token(header)) }
+        for header in [nil, "", "Bearer abc", "MediaBrowser Client=\"x\", Token=\"\""] {
+            XCTAssertNil(token(header))
+        }
     }
 }
 

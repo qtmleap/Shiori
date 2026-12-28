@@ -82,7 +82,9 @@ struct LocalImportCallToAction: View {
         Task {
             let isAvailable = await libraryStore.addSampleBooks(reportingTo: toasts)
             isAddingSamples = false
-            if isAvailable { onImported() }
+            if isAvailable {
+                onImported()
+            }
         }
     }
 
@@ -95,7 +97,9 @@ struct LocalImportCallToAction: View {
                     let summary = await libraryStore.importLocalBooks(from: urls)
                     isImporting = false
                     libraryStore.reportImport(summary, to: toasts)
-                    if !summary.imported.isEmpty { onImported() }
+                    if !summary.imported.isEmpty {
+                        onImported()
+                    }
                 }
             case let .failure(error):
                 toasts.show(error.localizedDescription, isError: true)

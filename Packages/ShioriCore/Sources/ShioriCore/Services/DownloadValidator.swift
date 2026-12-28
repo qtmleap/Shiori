@@ -93,10 +93,14 @@ public enum DownloadValidator {
             try Task.checkCancellation()
             switch document.pages[index].content {
                 case .image:
-                    if document.thumbnailImage(at: index, maxDimension: 64) != nil { return true }
+                    if document.thumbnailImage(at: index, maxDimension: 64) != nil {
+                        return true
+                    }
                 case let .text(title, body, _):
                     let text = (title ?? "") + body
-                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        return true
+                    }
             }
         }
         return false
@@ -137,7 +141,9 @@ struct StagedDownload: Sendable {
         directory.appendingPathComponent("\(namePrefix(for: token))\(UUID().uuidString).epub")
     }
 
-    static func namePrefix(for token: UUID) -> String { "transfer-\(token.uuidString)-" }
+    static func namePrefix(for token: UUID) -> String {
+        "transfer-\(token.uuidString)-"
+    }
 
     /// Must run synchronously inside `didFinishDownloadingTo`, before the system deletes `location`.
     /// Error bodies (non-2xx) are never copied. `token`: the attempt the file belongs to, if known.

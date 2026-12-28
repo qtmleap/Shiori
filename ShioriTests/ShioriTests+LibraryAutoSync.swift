@@ -35,7 +35,9 @@ private final class AutoSyncProbe {
     func waitUntil(timeout: TimeInterval = 3, _ condition: @MainActor () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
-            if Date() > deadline { return false }
+            if Date() > deadline {
+                return false
+            }
             try? await Task.sleep(for: .milliseconds(5))
         }
         return true

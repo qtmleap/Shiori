@@ -5,8 +5,8 @@
 # Secrets (optional, repo/org level — integration has no `environment:`):
 #   QTMLEAP_APP_CLIENT_ID / QTMLEAP_APP_PRIVATE_KEY  GitHub App (contents:read on qtmleap/QuantumLeap)
 #   QUANTUMLEAP_READ_TOKEN                           fallback fine-grained PAT (contents:read)
-# Runner:  `macos-15` (GitHub-hosted). To use the qtmleap self-hosted Mac, add this repo to the runner group
-#          first and switch `runs-on` to `[self-hosted, macos, arm64, xcode-27]` (keeping the fork-PR guard).
+# Runner:  `Unit Tests` runs on the qtmleap self-hosted Mac (`[self-hosted, macos, arm64, xcode-27]`), so it
+#          MUST keep its fork-PR guard. The Linux jobs run on GitHub-hosted `ubuntu-latest`.
 # CI gates (all 5 are mandatory in every integration.yaml): 1) linter  2) formatter check  3) max file length
 # (400 lines)  4) tests  5) commitlint. See README.md in this directory.
 name: Integration
@@ -111,13 +111,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # `xcode-27` is the self-hosted Mac's custom runner label, which actionlint cannot know about.
       - name: Lint workflows (actionlint)
         run: |
           docker run --rm \
             --volume "$PWD:/work:ro" \
             --workdir /work \
             rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
-            -verbose
+            -verbose -ignore 'label "xcode-27" is unknown'
 
       - name: Validate Fastlane Ruby syntax
         run: |
@@ -179,7 +180,7 @@ jobs:
 
   unit-tests:
     name: Unit Tests
-    runs-on: macos-15
+    runs-on: [self-hosted, macos, arm64, xcode-27]
     timeout-minutes: 45
     # Fork-PR guard: fork PRs get no secrets and must never execute on self-hosted runners.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -215,31 +216,9 @@ jobs:
           command -v swiftlint >/dev/null 2>&1 || brew install swiftlint
           swiftlint lint --strict --reporter github-actions-logging
 
-      - name: Select latest Xcode
+      # The runner label pins Xcode 27; never `xcode-select` a shared machine.
+      - name: Show toolchain
         run: |
-          set -euo pipefail
-          shopt -s nullglob nocasematch
-          CANDIDATES=()
-          for app in /Applications/Xcode_27*.app; do
-            [[ "$app" == *beta* ]] && continue
-            CANDIDATES+=("$app")
-          done
-          if [ "${#CANDIDATES[@]}" -eq 0 ]; then
-            for app in /Applications/Xcode_*.app; do
-              [[ "$app" == *beta* ]] && continue
-              CANDIDATES+=("$app")
-            done
-          fi
-          if [ "${#CANDIDATES[@]}" -eq 0 ] && [ -d /Applications/Xcode.app ]; then
-            CANDIDATES=(/Applications/Xcode.app)
-          fi
-          if [ "${#CANDIDATES[@]}" -eq 0 ]; then
-            echo "::error::No Xcode installation found under /Applications."
-            exit 1
-          fi
-          XCODE_APP=$(printf '%s\n' "${CANDIDATES[@]}" | sort -V | tail -n 1)
-          echo "Selected Xcode: $XCODE_APP"
-          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
           swift --version
 
@@ -284,17 +263,33 @@ jobs:
         run: |
           set -euo pipefail
           SELECTED=$(xcrun simctl list devices available -j | python3 -c "
-          import json, sys
+          import json, re, sys
           data = json.load(sys.stdin)['devices']
-          for runtime, devices in sorted(data.items(), reverse=True):
-              if 'iOS' not in runtime:
+          candidates = []
+          for runtime, devices in data.items():
+              m = re.search(r'SimRuntime\.iOS-(\d+)-(\d+)', runtime)
+              if not m:
                   continue
-              # Shut-down devices first: a booted one may be in use by someone else.
-              for d in sorted(devices, key=lambda d: d.get('state') == 'Booted'):
-                  if 'iPhone' in d['name'] and d.get('isAvailable'):
-                      print(f\"{d['udid']}\t{d.get('state', '')}\t{d['name']}\")
-                      sys.exit(0)
-          sys.exit(1)
+              major, minor = int(m.group(1)), int(m.group(2))
+              for d in devices:
+                  if 'iPhone' in d.get('name', '') and d.get('isAvailable'):
+                      is_fold = bool(re.search(r'Duo|Fold', d['name'], re.I))
+                      candidates.append((
+                          0 if not is_fold else 1,
+                          0 if major == 26 else 1,
+                          -major,
+                          -minor,
+                          0 if d.get('state') != 'Booted' else 1,
+                          0 if d['name'].endswith('Pro') else 1,
+                          d['name'],
+                          d['udid'],
+                          d.get('state', ''),
+                      ))
+          if not candidates:
+              sys.exit(1)
+          candidates.sort()
+          best = candidates[0]
+          print(f'{best[7]}\t{best[8]}\t{best[6]}')
           ")
           IFS=$'\t' read -r SIM_ID SIM_STATE SIM_NAME <<< "$SELECTED"
           echo "Using Simulator: $SIM_NAME ($SIM_ID, state=$SIM_STATE)"
@@ -303,9 +298,13 @@ jobs:
             echo "SIM_TO_SHUTDOWN=$SIM_ID" >> "$GITHUB_ENV"
           fi
 
-          # Boot now and wait until it is done. Left to `xcodebuild test`, the tests start on a simulator that is still
-          # setting itself up, where even plain file I/O can stall for many seconds and tests run into their timeouts.
-          xcrun simctl bootstatus "$SIM_ID" -b
+          # Boot now and wait until it is done. Retry once if launchd_sim fails on a cold VM boot.
+          if ! xcrun simctl bootstatus "$SIM_ID" -b; then
+            echo "::warning::First simulator boot attempt failed; resetting and retrying once."
+            xcrun simctl shutdown "$SIM_ID" >/dev/null 2>&1 || true
+            sleep 3
+            xcrun simctl bootstatus "$SIM_ID" -b
+          fi
 
           # Fails a test step that ran nothing or had failures, even if `xcodebuild` exited 0.
           cat > "$RUNNER_TEMP/assert-tests.py" <<'PY'

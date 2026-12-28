@@ -4,7 +4,9 @@ import XCTest
 /// "Sign out, keep downloads": only what can be opened stays visible, and the rest comes back with the next login.
 @MainActor
 final class RetainedDownloadsTests: LibrarySandboxTestCase {
-    private func visible(_ store: LibraryStore) -> Set<String> { Set(store.books.map(\.id)) }
+    private func visible(_ store: LibraryStore) -> Set<String> {
+        Set(store.books.map(\.id))
+    }
 
     /// Book 1 is downloaded, 2 is not, 3 was once but its file is gone, 4 is downloaded without the row knowing it.
     private func makeSignedInStore(_ sandbox: LibrarySandbox) async throws -> LibraryStore {
@@ -18,7 +20,9 @@ final class RetainedDownloadsTests: LibrarySandboxTestCase {
             bookmarks: books.map { ShioriBookmark(bookId: $0.id, bookTitle: "", pageIndex: 0, totalPages: 1) },
             history: books.map { ReadingHistoryEntry(bookId: $0.id, bookTitle: "", pageIndex: 0, totalPages: 1) },
         ))
-        for name in ["jf-1.epub", "jf-4.epub"] { try sandbox.writeBookFile(name) }
+        for name in ["jf-1.epub", "jf-4.epub"] {
+            try sandbox.writeBookFile(name)
+        }
         let store = await sandbox.launchAndLoad()
         signIn(store, "alice")
         XCTAssertEqual(visible(store), ["jf-1", "jf-2", "jf-3", "jf-4", "local"])
@@ -65,7 +69,9 @@ final class RetainedDownloadsTests: LibrarySandboxTestCase {
                 books: books,
                 bookmarks: books.map { ShioriBookmark(bookId: $0.id, bookTitle: "", pageIndex: 0, totalPages: 1) },
             ))
-            for name in ["jf-1.epub", "jf-4.epub"] { try sandbox.writeBookFile(name) }
+            for name in ["jf-1.epub", "jf-4.epub"] {
+                try sandbox.writeBookFile(name)
+            }
             let store = await sandbox.launchAndLoad()
 
             XCTAssertEqual(visible(store), ["jf-1", "jf-4", "local"])

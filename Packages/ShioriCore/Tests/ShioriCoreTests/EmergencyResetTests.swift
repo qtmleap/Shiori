@@ -23,7 +23,9 @@ final class EmergencyResetTests: LibrarySandboxTestCase {
                 jellyfinItemId: "2", generation: 1, updatedAt: Date(), favoriteValue: true,
             )],
         ))
-        for name in ["jf-1.epub", "private.epub", ".hidden.tmp"] { try sandbox.writeBookFile(name) }
+        for name in ["jf-1.epub", "private.epub", ".hidden.tmp"] {
+            try sandbox.writeBookFile(name)
+        }
         try Data("{}".utf8).write(to: sandbox.legacyURL)
         let backup = sandbox.backupsDirectory.appendingPathComponent("old", isDirectory: true)
         try FileManager.default.createDirectory(at: backup, withIntermediateDirectories: true)
@@ -137,11 +139,15 @@ final class EmergencyResetTests: LibrarySandboxTestCase {
         let (sandbox, store) = try await makeFullLibrary()
         let archive = try writeArchive([EPUBFixtures.image("1.png")], named: "Late.cbz")
         let importing = Task { try await store.importLocalEPUB(from: archive) }
-        while store.runningImports.isEmpty { await Task.yield() }
+        while store.runningImports.isEmpty {
+            await Task.yield()
+        }
         try await store.performEmergencyLockReset()
         let result = await importing.result
         // Either it was erased right after it finished, or it noticed the erasure.
-        if case let .failure(error) = result { XCTAssertTrue(error is CancellationError, "\(error)") }
+        if case let .failure(error) = result {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
         XCTAssertEqual(try sandbox.bookFiles(), [])
         XCTAssertTrue(store.books.isEmpty)
         XCTAssertTrue(store.runningImports.isEmpty)
@@ -157,6 +163,11 @@ struct UnavailableAuthenticator: BiometricAuthEvaluating {
 
     nonisolated init() {}
 
-    func unavailableReason() -> String? { "no passcode" }
-    func evaluate(reason _: String) async throws -> Bool { true }
+    func unavailableReason() -> String? {
+        "no passcode"
+    }
+
+    func evaluate(reason _: String) async throws -> Bool {
+        true
+    }
 }

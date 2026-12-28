@@ -18,7 +18,9 @@ extension PageCurlContainer {
 
         /// The page on screen, or the one being turned to while an animation runs.
         var displayedPage = ReaderPageAddress(slotIndex: 0, subPageIndex: 0)
-        var displayedSlotIndex: Int { displayedPage.slotIndex }
+        var displayedSlotIndex: Int {
+            displayedPage.slotIndex
+        }
 
         var lastSlotsRevision: Int = -1
         var lastSlotCount: Int = -1
@@ -56,7 +58,9 @@ extension PageCurlContainer {
         /// The first page is a text chapter waiting for the window's geometry, so that opening paginates it once.
         var awaitsViewport = false
         private let ownProgressStore = TextProgressStore()
-        var progressStore: TextProgressStore { parent.textProgressStore ?? ownProgressStore }
+        var progressStore: TextProgressStore {
+            parent.textProgressStore ?? ownProgressStore
+        }
 
         /// A slot written to SwiftUI has not come back in an update yet.
         private var awaitsSlotEcho = false
@@ -74,7 +78,9 @@ extension PageCurlContainer {
         var neighbourReloadPending = false
         var warmUpPending = false
 
-        var document: EPUBDocument { parent.document }
+        var document: EPUBDocument {
+            parent.document
+        }
 
         init(parent: PageCurlContainer) {
             self.parent = parent

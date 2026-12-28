@@ -75,7 +75,9 @@ extension DownloadManager {
             case .backgroundEventsFinished:
                 didFinishBackgroundEvents = true
                 // Whatever has not arrived by now never will. Before the reconciliation it is too early to tell.
-                if hasReconciledSurvivors { recoverInterruptedTransfers() }
+                if hasReconciledSurvivors {
+                    recoverInterruptedTransfers()
+                }
                 completeBackgroundEventsIfIdle()
         }
     }
@@ -87,7 +89,9 @@ extension DownloadManager {
     /// The attempt a callback belongs to; `nil` when it was cancelled or superseded. Callbacks can arrive before
     /// `reconcile(survivors:)` ran, so unknown tasks are looked up in the ledger.
     private func currentAttempt(of task: DownloadTaskReference) -> DownloadAttempt? {
-        if let attempt = taskToAttempt[task.taskId] { return isCurrent(attempt) ? attempt : nil }
+        if let attempt = taskToAttempt[task.taskId] {
+            return isCurrent(attempt) ? attempt : nil
+        }
         return BackgroundTaskMetadata(taskDescription: task.taskDescription).flatMap(adoptAttempt)
     }
 
@@ -96,7 +100,9 @@ extension DownloadManager {
         progressThrottle.clear(taskId: task.taskId)
         let attempt = currentAttempt(of: task)
         taskToAttempt.removeValue(forKey: task.taskId)
-        if let attempt { activeTasks.removeValue(forKey: attempt.bookId) }
+        if let attempt {
+            activeTasks.removeValue(forKey: attempt.bookId)
+        }
         return attempt
     }
 
@@ -145,7 +151,9 @@ extension DownloadManager {
             displayProfile: quality == .original ? nil : DeviceDisplayProfile.current(),
             validate: validateBook,
         )
-        if quality != .original { progressById[attempt.bookId]?.set(.downloading(progress: 0.85)) }
+        if quality != .original {
+            progressById[attempt.bookId]?.set(.downloading(progress: 0.85))
+        }
         let report: @Sendable (Double) -> Void = { [weak self] fraction in
             guard let self else { return }
             let mapped = 0.85 + min(max(fraction, 0.0), 1.0) * 0.15

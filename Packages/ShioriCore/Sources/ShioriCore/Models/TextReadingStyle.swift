@@ -14,7 +14,9 @@ public struct TextReadingStyle: Codable, Equatable, Hashable, Sendable {
         /// 丸ゴシック (rounded sans-serif).
         case rounded
 
-        public var id: String { rawValue }
+        public var id: String {
+            rawValue
+        }
 
         public var label: String {
             switch self {
@@ -47,8 +49,13 @@ public struct TextReadingStyle: Codable, Equatable, Hashable, Sendable {
     }
 
     /// Whether `size` can still be increased / decreased.
-    public var canIncreaseSize: Bool { size < Self.sizeRange.upperBound }
-    public var canDecreaseSize: Bool { size > Self.sizeRange.lowerBound }
+    public var canIncreaseSize: Bool {
+        size < Self.sizeRange.upperBound
+    }
+
+    public var canDecreaseSize: Bool {
+        size > Self.sizeRange.lowerBound
+    }
 
     private enum CodingKeys: String, CodingKey {
         case vertical, font, size

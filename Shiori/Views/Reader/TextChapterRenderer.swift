@@ -61,7 +61,9 @@ enum TextChapterFonts {
     /// Body font; never fails (falls back to the system font with the closest design).
     static func uiFont(for font: TextReadingStyle.Font, size: CGFloat) -> UIFont {
         for name in postScriptNames(for: font) {
-            if let face = UIFont(name: name, size: size) { return face }
+            if let face = UIFont(name: name, size: size) {
+                return face
+            }
         }
         let design: UIFontDescriptor.SystemDesign = switch font {
             case .mincho: .serif
@@ -250,7 +252,9 @@ struct TextScrollGeometry: Equatable {
     }
 
     /// The whole chapter is on screen at once, so there is nothing to scroll (and no progress to report).
-    var fitsInViewport: Bool { maxOffset <= 0.5 }
+    var fitsInViewport: Bool {
+        maxOffset <= 0.5
+    }
 
     func progress(at offset: CGPoint) -> Double {
         let span = maxOffset

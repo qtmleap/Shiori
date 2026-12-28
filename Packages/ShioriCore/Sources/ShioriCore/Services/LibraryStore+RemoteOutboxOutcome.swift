@@ -25,7 +25,9 @@ enum PushOutcome: Equatable {
     case abortTransient(String)
 
     var isTransientFailure: Bool {
-        if case .abortTransient = self { return true }
+        if case .abortTransient = self {
+            return true
+        }
         return false
     }
 
@@ -72,12 +74,16 @@ struct OutboxFlushReport: Sendable {
 
     /// `keys` were not tried because `outcome` stopped the flush.
     mutating func recordUntried(_ keys: some Sequence<PendingRemoteMutationKey>, after outcome: PushOutcome) {
-        for key in keys { note(outcome.failureReason, for: key) }
+        for key in keys {
+            note(outcome.failureReason, for: key)
+        }
     }
 
     private mutating func note(_ reason: String?, for key: PendingRemoteMutationKey) {
         failures.removeAll { $0.key == key }
-        if let reason { failures.append(Failure(key: key, reason: reason)) }
+        if let reason {
+            failures.append(Failure(key: key, reason: reason))
+        }
     }
 }
 

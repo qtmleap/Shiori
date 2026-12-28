@@ -20,7 +20,9 @@ public enum SampleEPUBGenerator {
         var chapters: [SampleNovelChapter] = []
 
         /// A reflowable novel set in vertical text instead of fixed-layout manga pages.
-        public var isVerticalText: Bool { !chapters.isEmpty }
+        public var isVerticalText: Bool {
+            !chapters.isEmpty
+        }
     }
 
     public static let defaultSamples: [SampleSpec] = [

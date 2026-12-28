@@ -201,7 +201,9 @@ final class ReadingStatePersistenceTests: MockDeviceTestCase {
     func testHistoryKeepsTheLatestHundredBooksOncePerBook() async throws {
         let ids = (0 ... ReadingStateStore.historyLimit).map { "b\($0)" }
         let device = try await makeDevice(makeServer([:]), books: ids.map { book($0) })
-        for id in ids { device.store.updateReadingProgress(bookId: id, currentPage: 1, totalPages: 50) }
+        for id in ids {
+            device.store.updateReadingProgress(bookId: id, currentPage: 1, totalPages: 50)
+        }
 
         XCTAssertEqual(ReadingStateStore.historyLimit, 100)
         XCTAssertEqual(device.store.history.map(\.bookId), ids.dropFirst().reversed())
@@ -229,7 +231,9 @@ final class ReadingStatePersistenceTests: MockDeviceTestCase {
         device.store.addShelf(name: "Kept")
         let gone = try XCTUnwrap(device.store.shelves.first { $0.name == "Gone" }).id
         let kept = try XCTUnwrap(device.store.shelves.first { $0.name == "Kept" }).id
-        for shelf in [gone, kept] { device.store.toggleBook("a", inShelf: shelf) }
+        for shelf in [gone, kept] {
+            device.store.toggleBook("a", inShelf: shelf)
+        }
         device.store.toggleBook("b", inShelf: gone)
         await device.store.flushPendingWrites()
 

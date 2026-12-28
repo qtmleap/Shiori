@@ -42,36 +42,6 @@ extension JellyfinError {
     }
 }
 
-/// Access token storage used by `JellyfinClient` (replaceable in tests).
-public protocol JellyfinCredentialStoring: Sendable {
-    /// Returns `false` when the value was not stored; an older value may then still be present.
-    func save(_ value: String, forKey key: String) -> Bool
-    func load(forKey key: String) -> String?
-    /// Like `load(forKey:)`, but tells a missing value from one that could not be read.
-    func read(forKey key: String) -> KeychainReadResult
-    @discardableResult
-    func delete(forKey key: String) -> Bool
-    /// Deletes the value and confirms that it is gone. Throws whenever that is not certain.
-    func erase(forKey key: String) throws
-}
-
-extension JellyfinCredentialStoring {
-    /// For stores that cannot tell the difference.
-    public func read(forKey key: String) -> KeychainReadResult {
-        load(forKey: key).map(KeychainReadResult.found) ?? .notFound
-    }
-}
-
-public struct KeychainCredentialStore: JellyfinCredentialStoring {
-    public init() {}
-
-    public func save(_ value: String, forKey key: String) -> Bool { KeychainStore.save(value, forKey: key) }
-    public func load(forKey key: String) -> String? { KeychainStore.load(forKey: key) }
-    public func read(forKey key: String) -> KeychainReadResult { KeychainStore.read(forKey: key) }
-    public func delete(forKey key: String) -> Bool { KeychainStore.delete(forKey: key) }
-    public func erase(forKey key: String) throws { try KeychainStore.erase(forKey: key) }
-}
-
 /// Jellyfin API client powered by MIT-licensed `Alamofire`. Every REST endpoint is a `RequestType` (see `JellyfinRequests`).
 /// Supports Quick Connect, password login, book library browsing, downloads, and reading progress/favorite sync.
 @Observable
@@ -154,7 +124,9 @@ public final class JellyfinClient {
             defaults.set(created, forKey: Self.deviceIdStorageKey)
             deviceId = created
         }
-        if restorePersistedSession { restoreSession() }
+        if restorePersistedSession {
+            restoreSession()
+        }
     }
 
     private var storedSession: JellyfinServerSession? {
@@ -309,7 +281,9 @@ public final class JellyfinClient {
     /// Call when a request sent with `token` outside of `authenticatedFetch` (a file download) was answered with HTTP 401.
     /// Says nothing about the current login when that has another token.
     func noteAuthenticationRefusal(ofToken token: String) {
-        if token == accessToken { markAuthenticationExpired() }
+        if token == accessToken {
+            markAuthenticationExpired()
+        }
     }
 
     /// Every authenticated API request goes through here, whether for the library, reading progress or the outbox. Maps
@@ -319,11 +293,15 @@ public final class JellyfinClient {
         let epoch = sessionEpoch
         do {
             let value = try await request()
-            if epoch == sessionEpoch, isAuthenticationExpired { isAuthenticationExpired = false }
+            if epoch == sessionEpoch, isAuthenticationExpired {
+                isAuthenticationExpired = false
+            }
             return value
         } catch {
             let mapped = mapError(error)
-            if epoch == sessionEpoch, JellyfinError.isAuthenticationRefusal(mapped) { markAuthenticationExpired() }
+            if epoch == sessionEpoch, JellyfinError.isAuthenticationRefusal(mapped) {
+                markAuthenticationExpired()
+            }
             throw mapped
         }
     }
@@ -344,7 +322,9 @@ public final class JellyfinClient {
     }
 
     private func notifySessionChangeObservers() {
-        for observer in sessionChangeObservers { observer.notify() }
+        for observer in sessionChangeObservers {
+            observer.notify()
+        }
     }
 
     // MARK: - Auth Header Helpers
@@ -369,7 +349,9 @@ public final class JellyfinClient {
 
     func authHeader(token: String?) -> String {
         let key = token ?? ""
-        if let cached = authHeaderCache[key] { return cached }
+        if let cached = authHeaderCache[key] {
+            return cached
+        }
         let header = Self.authorizationHeader(deviceId: deviceId, token: token)
         authHeaderCache[key] = header
         return header

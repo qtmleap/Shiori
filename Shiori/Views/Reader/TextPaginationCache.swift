@@ -74,7 +74,9 @@ final class TextPaginationCache {
         }
     }
 
-    var count: Int { layouts.count }
+    var count: Int {
+        layouts.count
+    }
 
     /// Synchronous pagination for tests; the reader uses `paginate`. Inset changes that leave the text area alone
     /// (HUD toggles) return the same instance.
@@ -91,7 +93,9 @@ final class TextPaginationCache {
             pageIndex: pageIndex, title: title, body: body, style: style, metrics: metrics,
         )
         let key = TextPaginationKey(request)
-        if let cached = cachedLayout(for: key) { return cached }
+        if let cached = cachedLayout(for: key) {
+            return cached
+        }
         let layout = TextPaginator.paginate(title: title, body: body, style: style, metrics: metrics)
         insert(layout, for: key)
         return layout
@@ -99,7 +103,9 @@ final class TextPaginationCache {
 
     func cachedLayout(for key: TextPaginationKey) -> TextChapterLayout? {
         guard let cached = layouts[key] else { return nil }
-        if let position = order.firstIndex(of: key) { order.remove(at: position) }
+        if let position = order.firstIndex(of: key) {
+            order.remove(at: position)
+        }
         order.append(key)
         return cached
     }
@@ -111,8 +117,12 @@ final class TextPaginationCache {
         priority: TaskPriority = .userInitiated,
     ) async -> TextChapterLayout? {
         let key = key ?? TextPaginationKey(request)
-        if Task.isCancelled { return nil }
-        if let cached = cachedLayout(for: key) { return cached }
+        if Task.isCancelled {
+            return nil
+        }
+        if let cached = cachedLayout(for: key) {
+            return cached
+        }
         let waiter = UUID()
         let job = inFlight[key] ?? Job(task: Task.detached(priority: priority) {
             try? TextPaginator.computePagination(request)
@@ -127,7 +137,9 @@ final class TextPaginationCache {
         release(waiter, of: job, for: key)
         guard !Task.isCancelled, let result else { return nil }
         // Another waiter of the same job may have stored it already.
-        if let cached = cachedLayout(for: key) { return cached }
+        if let cached = cachedLayout(for: key) {
+            return cached
+        }
         let layout = TextChapterLayout(result: result)
         insert(layout, for: key)
         return layout

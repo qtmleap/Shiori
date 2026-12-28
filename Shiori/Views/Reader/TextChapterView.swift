@@ -73,7 +73,9 @@ final class TextChapterView: UIView, WKNavigationDelegate, UIGestureRecognizerDe
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
     private static func makeConfiguration() -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
@@ -119,7 +121,9 @@ final class TextChapterView: UIView, WKNavigationDelegate, UIGestureRecognizerDe
 
     /// Renders `content`; a no-op when nothing changed. Keeps the reading position (pass `progress` to override).
     func render(_ content: Content, progress target: Double? = nil) {
-        if let target { progress = min(max(target, 0), 1) }
+        if let target {
+            progress = min(max(target, 0), 1)
+        }
         guard content != self.content else {
             if target != nil {
                 pendingProgress = progress
@@ -188,7 +192,9 @@ final class TextChapterView: UIView, WKNavigationDelegate, UIGestureRecognizerDe
         super.layoutSubviews()
         webView.frame = bounds
         if bounds.size != lastBoundsSize {
-            if lastBoundsSize != .zero, isLoaded { pendingProgress = progress }
+            if lastBoundsSize != .zero, isLoaded {
+                pendingProgress = progress
+            }
             lastBoundsSize = bounds.size
             applyPendingProgress()
         }
@@ -273,7 +279,9 @@ final class TextChapterView: UIView, WKNavigationDelegate, UIGestureRecognizerDe
         let location = gesture.location(in: self)
         let query = selectionQuery
         Task { [weak self] in
-            if await query?.value == true { return }
+            if await query?.value == true {
+                return
+            }
             self?.onTap?(location)
         }
     }

@@ -13,7 +13,9 @@ public enum DownloadState: Equatable, Hashable, Sendable {
     case failed(String)
 
     public var isDownloaded: Bool {
-        if case .downloaded = self { return true }
+        if case .downloaded = self {
+            return true
+        }
         return false
     }
 }
@@ -263,7 +265,9 @@ public struct MangaItem: Identifiable, Codable, Hashable, Sendable {
             currentPage = position.currentPage
             chapterProgress = position.chapterProgress
         }
-        if isImageBook { chapterProgress = 0 }
+        if isImageBook {
+            chapterProgress = 0
+        }
         syncedPositionTicks = nil
         syncedProgressRatio = nil
     }

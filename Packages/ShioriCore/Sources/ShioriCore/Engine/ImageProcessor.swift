@@ -39,7 +39,9 @@ public final class ImageProcessor {
         contentRectLock.lock()
         let cached = contentRectByImage.object(forKey: cgImage)
         contentRectLock.unlock()
-        if let cached { return cached.cgRectValue }
+        if let cached {
+            return cached.cgRectValue
+        }
 
         let rect = shared.normalizedMarginCropRect(for: image)
         contentRectLock.lock()
@@ -118,7 +120,9 @@ public final class ImageProcessor {
             let minPixels = max(2, sampleWidth / 60)
             for x in 0 ..< sampleWidth where isContentPixel(pixels[offset + x]) {
                 contentCount += 1
-                if contentCount >= minPixels { return true }
+                if contentCount >= minPixels {
+                    return true
+                }
             }
             return false
         }
@@ -129,22 +133,32 @@ public final class ImageProcessor {
             let minPixels = max(2, span / 60)
             for y in top ... bottom where isContentPixel(pixels[y * sampleWidth + x]) {
                 contentCount += 1
-                if contentCount >= minPixels { return true }
+                if contentCount >= minPixels {
+                    return true
+                }
             }
             return false
         }
 
         var top = 0
-        while top < sampleHeight / 3 && !rowHasContent(top) { top += 1 }
+        while top < sampleHeight / 3 && !rowHasContent(top) {
+            top += 1
+        }
 
         var bottom = sampleHeight - 1
-        while bottom > sampleHeight * 2 / 3 && !rowHasContent(bottom) { bottom -= 1 }
+        while bottom > sampleHeight * 2 / 3 && !rowHasContent(bottom) {
+            bottom -= 1
+        }
 
         var left = 0
-        while left < sampleWidth / 3 && !colHasContent(left, top: top, bottom: bottom) { left += 1 }
+        while left < sampleWidth / 3 && !colHasContent(left, top: top, bottom: bottom) {
+            left += 1
+        }
 
         var right = sampleWidth - 1
-        while right > sampleWidth * 2 / 3 && !colHasContent(right, top: top, bottom: bottom) { right -= 1 }
+        while right > sampleWidth * 2 / 3 && !colHasContent(right, top: top, bottom: bottom) {
+            right -= 1
+        }
 
         let padX = max(2, Int(Double(sampleWidth) * 0.024))
         let padY = max(2, Int(Double(sampleHeight) * 0.024))

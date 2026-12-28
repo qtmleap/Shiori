@@ -93,7 +93,9 @@ public actor ShioriPersistenceActor: ModelActor {
         do {
             let result = try body(context)
             try injectedFault(.save)
-            if context.hasChanges { try context.save() }
+            if context.hasChanges {
+                try context.save()
+            }
             return result
         } catch {
             context.rollback()
@@ -117,7 +119,9 @@ public actor ShioriPersistenceActor: ModelActor {
         // Books
         for id in batch.bookDeletes {
             let descriptor = FetchDescriptor<CachedBookEntity>(predicate: #Predicate { $0.id == id })
-            for entity in try context.fetch(descriptor) { context.delete(entity) }
+            for entity in try context.fetch(descriptor) {
+                context.delete(entity)
+            }
         }
         try ShioriBookWriter.upsert(Array(batch.bookUpserts.values), in: context)
 
@@ -126,11 +130,15 @@ public actor ShioriPersistenceActor: ModelActor {
         // Bookmarks
         for bookId in batch.bookmarkDeletesForBooks {
             let descriptor = FetchDescriptor<CachedBookmarkEntity>(predicate: #Predicate { $0.bookId == bookId })
-            for entity in try context.fetch(descriptor) { context.delete(entity) }
+            for entity in try context.fetch(descriptor) {
+                context.delete(entity)
+            }
         }
         for id in batch.bookmarkDeletes {
             let descriptor = FetchDescriptor<CachedBookmarkEntity>(predicate: #Predicate { $0.id == id })
-            for entity in try context.fetch(descriptor) { context.delete(entity) }
+            for entity in try context.fetch(descriptor) {
+                context.delete(entity)
+            }
         }
         for mark in batch.bookmarkUpserts.values {
             let targetId = mark.id
@@ -153,7 +161,9 @@ public actor ShioriPersistenceActor: ModelActor {
         }
         for bookId in batch.historyDeletesForBooks {
             let descriptor = FetchDescriptor<CachedReadingHistoryEntity>(predicate: #Predicate { $0.bookId == bookId })
-            for entity in try context.fetch(descriptor) { context.delete(entity) }
+            for entity in try context.fetch(descriptor) {
+                context.delete(entity)
+            }
         }
         for entry in batch.historyUpserts.values {
             let targetBookId = entry.bookId
@@ -185,7 +195,9 @@ public actor ShioriPersistenceActor: ModelActor {
             let descriptor = FetchDescriptor<CachedJellyfinFolderEntity>(
                 predicate: #Predicate { $0.serverId == serverId && $0.parentId == parentId },
             )
-            for existing in try context.fetch(descriptor) { context.delete(existing) }
+            for existing in try context.fetch(descriptor) {
+                context.delete(existing)
+            }
             for (idx, item) in save.items.enumerated() {
                 context.insert(CachedJellyfinFolderEntity(serverId: serverId, parentId: parentId, item: item, sortIndex: idx))
             }
@@ -211,7 +223,9 @@ enum ShioriBookWriter {
         if items.count > 24 {
             let all = try context.fetch(FetchDescriptor<CachedBookEntity>())
             byId.reserveCapacity(all.count)
-            for entity in all { byId[entity.id] = entity }
+            for entity in all {
+                byId[entity.id] = entity
+            }
         } else {
             for item in items {
                 let targetId = item.id

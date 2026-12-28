@@ -31,9 +31,18 @@ struct StatusBarHidingBridge: UIViewControllerRepresentable {
 
     final class HostingStatusBarController: UIViewController {
         var isStatusBarHidden: Bool = false
-        override var prefersStatusBarHidden: Bool { isStatusBarHidden }
-        override var prefersHomeIndicatorAutoHidden: Bool { isStatusBarHidden }
-        override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
+        override var prefersStatusBarHidden: Bool {
+            isStatusBarHidden
+        }
+
+        override var prefersHomeIndicatorAutoHidden: Bool {
+            isStatusBarHidden
+        }
+
+        override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation {
+            .fade
+        }
+
         override func viewDidLoad() {
             super.viewDidLoad()
             view.backgroundColor = .clear

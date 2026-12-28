@@ -50,13 +50,21 @@ public struct BookDerived: Hashable, Sendable {
         titleSortKey = title
 
         var haystack = book.title.lowercased()
-        if let author = book.author { haystack += "\u{1F}" + author.lowercased() }
-        if let rawSeries = book.seriesName { haystack += "\u{1F}" + rawSeries.lowercased() }
-        for tag in book.tags { haystack += "\u{1F}" + tag.lowercased() }
+        if let author = book.author {
+            haystack += "\u{1F}" + author.lowercased()
+        }
+        if let rawSeries = book.seriesName {
+            haystack += "\u{1F}" + rawSeries.lowercased()
+        }
+        for tag in book.tags {
+            haystack += "\u{1F}" + tag.lowercased()
+        }
         searchText = haystack
     }
 
-    public var primaryAuthorKey: String? { authorKeys.first }
+    public var primaryAuthorKey: String? {
+        authorKeys.first
+    }
 }
 
 extension MangaItem {

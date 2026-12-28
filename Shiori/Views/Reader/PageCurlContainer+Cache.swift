@@ -127,7 +127,9 @@ extension PageCurlContainer.Coordinator {
             guard let self, warmUpPending else { return }
             warmUpPending = false
             // A running page turn warms its own neighbours when it finishes.
-            if !isTransitioning { warmNeighbours() }
+            if !isTransitioning {
+                warmNeighbours()
+            }
         }
     }
 

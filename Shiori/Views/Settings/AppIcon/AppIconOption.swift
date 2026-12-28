@@ -12,9 +12,13 @@ enum AppIconOption: Int, CaseIterable, Identifiable, Sendable {
 
     static let defaultOption: AppIconOption = .ribbonS
 
-    var id: Int { rawValue }
+    var id: Int {
+        rawValue
+    }
 
-    var isDefault: Bool { self == Self.defaultOption }
+    var isDefault: Bool {
+        self == Self.defaultOption
+    }
 
     /// Argument for `UIApplication.setAlternateIconName(_:)`; `nil` selects the primary icon.
     var alternateIconName: String? {

@@ -21,7 +21,9 @@ enum BookTileAccessibility {
             let percent = ReadingProgressMath.displayPercent(progress: reading.progress, isCompleted: false)
             parts.append("\(percent)%")
         }
-        if reading.isFavorite { parts.append(String(localized: "お気に入り")) }
+        if reading.isFavorite {
+            parts.append(String(localized: "お気に入り"))
+        }
         if download.state.isDownloaded {
             parts.append(String(localized: "ダウンロード済み"))
         } else if !isSupported {
@@ -30,7 +32,9 @@ enum BookTileAccessibility {
         return parts.joined(separator: "、")
     }
 
-    static var openHint: String { String(localized: "ダブルタップで開きます") }
+    static var openHint: String {
+        String(localized: "ダブルタップで開きます")
+    }
 }
 
 extension View {
@@ -175,8 +179,14 @@ struct CategoryBooksGridView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var availableWidth: CGFloat = 0
 
-    private var appearance: ShelfAppearance { settingsStore.shelfAppearance }
-    private var palette: ShioriPalette { ShioriPalette(appearance: appearance) }
+    private var appearance: ShelfAppearance {
+        settingsStore.shelfAppearance
+    }
+
+    private var palette: ShioriPalette {
+        ShioriPalette(appearance: appearance)
+    }
+
     private var columnCount: Int {
         ShioriLayout.columnCount(for: availableWidth, isRegular: sizeClass == .regular)
     }

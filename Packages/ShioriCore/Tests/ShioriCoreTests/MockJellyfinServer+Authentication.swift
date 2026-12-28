@@ -16,10 +16,14 @@ extension MockJellyfinServer {
 
     static let quickConnectSecret = "qc secret+1"
 
-    var authenticationRequests: [URLRequest] { authentication.withLock { $0.requests } }
+    var authenticationRequests: [URLRequest] {
+        authentication.withLock { $0.requests }
+    }
 
     /// The user enters the code in the server's dashboard.
-    func approveQuickConnect(user: String) { authentication.withLock { $0.quickConnectUser = user } }
+    func approveQuickConnect(user: String) {
+        authentication.withLock { $0.quickConnectUser = user }
+    }
 
     /// `nil` when the request is not about signing in. A reverse-proxy prefix (`/jellyfin`) is accepted.
     func authenticationAnswer(to request: URLRequest) -> (Int, Data)? {
@@ -59,13 +63,17 @@ extension MockJellyfinServer {
         _ state: inout Authentication,
         _ request: URLRequest,
     ) -> (status: Int, body: String) {
-        if let forced = state.forcedLoginAnswer { return forced }
+        if let forced = state.forcedLoginAnswer {
+            return forced
+        }
         guard fields(of: request)["Secret"] == quickConnectSecret, let user = state.quickConnectUser else { return (401, "") }
         return (200, login(user: user))
     }
 
     private static func checkPassword(_ state: inout Authentication, _ request: URLRequest) -> (status: Int, body: String) {
-        if let forced = state.forcedLoginAnswer { return forced }
+        if let forced = state.forcedLoginAnswer {
+            return forced
+        }
         let fields = fields(of: request)
         guard let user = fields["Username"], let password = fields["Pw"], state.passwords[user] == password else {
             return (401, #"{"title":"Unauthorized","status":401}"#)

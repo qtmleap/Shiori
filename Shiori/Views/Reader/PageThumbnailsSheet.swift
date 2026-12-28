@@ -16,14 +16,21 @@ struct PageThumbnailsSheet: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var availableWidth: CGFloat = 0
 
-    private var readingState: ReadingStateStore { libraryStore.readingState }
+    private var readingState: ReadingStateStore {
+        libraryStore.readingState
+    }
 
     enum Tab: String, CaseIterable, Identifiable {
         case thumbnails = "ページ一覧"
         case bookmarks = "しおり"
         case toc = "目次"
-        var id: String { rawValue }
-        var title: LocalizedStringKey { LocalizedStringKey(rawValue) }
+        var id: String {
+            rawValue
+        }
+
+        var title: LocalizedStringKey {
+            LocalizedStringKey(rawValue)
+        }
     }
 
     @State private var selectedTab: Tab = .thumbnails
@@ -156,8 +163,12 @@ struct PageThumbnailsSheet: View {
 
     private func thumbnailLabel(page: Int, isWide: Bool, hasBookmark: Bool) -> String {
         var parts = [String(localized: "\(String(page + 1))ページ")]
-        if isWide { parts.append(String(localized: "見開き")) }
-        if hasBookmark { parts.append(String(localized: "しおり")) }
+        if isWide {
+            parts.append(String(localized: "見開き"))
+        }
+        if hasBookmark {
+            parts.append(String(localized: "しおり"))
+        }
         return parts.joined(separator: "、")
     }
 

@@ -39,7 +39,9 @@ final class BackgroundDownloadLedgerTests: LibrarySandboxTestCase {
         try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: directory.path)
     }
 
-    private func isCancelled(_ task: URLSessionTask) -> Bool { task.state == .canceling || task.state == .completed }
+    private func isCancelled(_ task: URLSessionTask) -> Bool {
+        task.state == .canceling || task.state == .completed
+    }
 
     private func makeManager() -> DownloadManager {
         DownloadManager(
@@ -177,7 +179,9 @@ final class BackgroundDownloadLedgerTests: LibrarySandboxTestCase {
     func testRelaunchAdoptsOnlyTransfersThatAreStillWanted() throws {
         let (wanted, cancelled, superseded) = (attempt("wanted"), attempt("cancelled"), attempt("superseded"))
         let previous = DownloadTransferLedger(fileURL: sandbox.ledgerURL)
-        for entry in [wanted, cancelled, superseded, attempt("superseded")] { previous.begin(entry) }
+        for entry in [wanted, cancelled, superseded, attempt("superseded")] {
+            previous.begin(entry)
+        }
         previous.cancel(bookId: "cancelled")
 
         let manager = makeManager()
@@ -205,7 +209,9 @@ final class BackgroundDownloadLedgerTests: LibrarySandboxTestCase {
     func testRelaunchIntoAnotherAccountDropsItsTransfers() async throws {
         let (hers, his) = (attempt("hers"), attempt("his", user: "bob"))
         let previous = DownloadTransferLedger(fileURL: sandbox.ledgerURL)
-        for entry in [hers, his] { previous.begin(entry) }
+        for entry in [hers, his] {
+            previous.begin(entry)
+        }
         let first = sandbox.launch()
         signIn(first, "alice")
         previous.begin(hers)

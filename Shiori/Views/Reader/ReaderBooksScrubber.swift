@@ -18,7 +18,9 @@ struct BooksThumbnailScrubberPill: View {
     @Environment(LibraryStore.self) private var libraryStore
     @State private var isDragging = false
 
-    private var pageCount: Int { max(document.pageCount, 1) }
+    private var pageCount: Int {
+        max(document.pageCount, 1)
+    }
 
     private var sampleCount: Int {
         min(pageCount, isRegularWidth ? 14 : 9)

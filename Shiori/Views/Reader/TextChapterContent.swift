@@ -41,7 +41,9 @@ struct TextChapterContent: Equatable, Sendable {
         if !rubyAnnotations.isEmpty, body.utf8.contains(13) {
             var previousWasReturn = false
             for (offset, unit) in body.utf16.enumerated() {
-                if previousWasReturn, unit == 10 { removed.append(offset - 1) }
+                if previousWasReturn, unit == 10 {
+                    removed.append(offset - 1)
+                }
                 previousWasReturn = unit == 13
             }
         }
@@ -87,7 +89,11 @@ struct TextChapterContent: Equatable, Sendable {
         var high = sorted.count
         while low < high {
             let middle = (low + high) / 2
-            if sorted[middle] < value { low = middle + 1 } else { high = middle }
+            if sorted[middle] < value {
+                low = middle + 1
+            } else {
+                high = middle
+            }
         }
         return low
     }

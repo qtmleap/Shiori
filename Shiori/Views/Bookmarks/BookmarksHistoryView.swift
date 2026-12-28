@@ -16,8 +16,13 @@ struct BookmarksHistoryView: View {
     enum Segment: String, CaseIterable, Identifiable {
         case bookmarks = "しおり"
         case history = "読書履歴"
-        var id: String { rawValue }
-        var title: LocalizedStringKey { LocalizedStringKey(rawValue) }
+        var id: String {
+            rawValue
+        }
+
+        var title: LocalizedStringKey {
+            LocalizedStringKey(rawValue)
+        }
     }
 
     @State private var segment: Segment = .bookmarks

@@ -63,7 +63,9 @@ struct ReaderSettingsSheet: View {
 
     private func sliderEditing(_ editing: Bool) {
         isDraggingSlider = editing
-        if !editing { scheduleCommit() }
+        if !editing {
+            scheduleCommit()
+        }
     }
 
     private func scheduleCommit() {
@@ -316,7 +318,9 @@ struct ReaderSettingsSheet: View {
             }
             // Debounced commit for toggles / pickers (sliders commit when the finger lifts).
             .onChange(of: draft) { _, _ in
-                if !isDraggingSlider { scheduleCommit() }
+                if !isDraggingSlider {
+                    scheduleCommit()
+                }
             }
             .onChange(of: bookDirection) { _, _ in scheduleCommit() }
             .onChange(of: singleCover) { _, _ in scheduleCommit() }

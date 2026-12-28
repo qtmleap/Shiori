@@ -104,7 +104,9 @@ struct BookshelfView: View {
             if isUnfilteredDefaultOrder {
                 let snapshotGroups = catalog.allSeriesGroups
                 // Stale-while-revalidate: right after the first sync the snapshot may still be empty.
-                if !snapshotGroups.isEmpty || catalog.isEmpty { return snapshotGroups }
+                if !snapshotGroups.isEmpty || catalog.isEmpty {
+                    return snapshotGroups
+                }
             }
             return libraryStore.groupIntoSeries(filteredBooks(), sortOrder: sortOrder)
         }
@@ -211,7 +213,9 @@ struct BookshelfView: View {
                 let text = searchText
                 if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     // Clearing applies immediately.
-                    if debouncedSearchText != text { debouncedSearchText = text }
+                    if debouncedSearchText != text {
+                        debouncedSearchText = text
+                    }
                     return
                 }
                 try? await Task.sleep(for: .milliseconds(150))
@@ -241,7 +245,11 @@ struct BookshelfView: View {
                 "本棚を削除しますか？",
                 isPresented: Binding(
                     get: { shelfPendingDeletion != nil },
-                    set: { if !$0 { shelfPendingDeletion = nil } },
+                    set: {
+                        if !$0 {
+                            shelfPendingDeletion = nil
+                        }
+                    },
                 ),
                 titleVisibility: .visible,
                 presenting: shelfPendingDeletion,

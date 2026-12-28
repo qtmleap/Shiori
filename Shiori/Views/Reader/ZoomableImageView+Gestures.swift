@@ -13,7 +13,9 @@ extension ReaderSlotViewController {
         // Text pages have no zoom or long-press loupe, so their taps need not wait for a possible double tap. A long
         // press looks a word up; it fails as soon as the finger lifts and never delays a tap.
         guard !isTextSlot else {
-            if let textPageView { singleTap.require(toFail: textPageView.lookUp.longPress) }
+            if let textPageView {
+                singleTap.require(toFail: textPageView.lookUp.longPress)
+            }
             return
         }
 
@@ -85,7 +87,9 @@ extension ReaderSlotViewController {
 
     /// What the reader currently shows for this slot (crop + colour overlays included), for the loupe.
     func makeSnapshot() -> UIImage? {
-        if let textPageView { return makeTextSnapshot(of: textPageView) }
+        if let textPageView {
+            return makeTextSnapshot(of: textPageView)
+        }
         guard contentView.bounds.width > 0, contentView.bounds.height > 0 else { return pageStates.first?.image }
         let format = UIGraphicsImageRendererFormat.preferred()
         let renderer = UIGraphicsImageRenderer(bounds: contentView.bounds, format: format)
@@ -115,7 +119,9 @@ extension ReaderSlotViewController {
 
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         reportZoomIfNeeded(force: false)
-        if scale > 1.35 { loadHiResIfNeeded() }
+        if scale > 1.35 {
+            loadHiResIfNeeded()
+        }
     }
 
     func reportZoomIfNeeded(force: Bool) {

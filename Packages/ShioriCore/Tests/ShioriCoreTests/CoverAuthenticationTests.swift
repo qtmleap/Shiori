@@ -142,7 +142,9 @@ final class CoverAuthenticationTests: XCTestCase {
     func testRedirectPolicy() throws {
         func redirect(_ from: String, _ to: String, header: String?) throws -> Bool {
             var original = try URLRequest(url: XCTUnwrap(URL(string: from)))
-            if let header { original.setValue("secret", forHTTPHeaderField: header) }
+            if let header {
+                original.setValue("secret", forHTTPHeaderField: header)
+            }
             return try SameOriginPolicy.redirect(of: original, to: URLRequest(url: XCTUnwrap(URL(string: to)))) != nil
         }
         for header in ["Authorization", "X-Emby-Token"] {
@@ -177,18 +179,33 @@ private final class CoverProtocol: URLProtocol {
         set { state.withLock { $0.answer = newValue } }
     }
 
-    static var requests: [URLRequest] { state.withLock { $0.requests } }
-    static func reset() { state.withLock { $0 = State() } }
+    static var requests: [URLRequest] {
+        state.withLock { $0.requests }
+    }
 
-    override static func canInit(with _: URLRequest) -> Bool { true }
-    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    static func reset() {
+        state.withLock { $0 = State() }
+    }
+
+    override static func canInit(with _: URLRequest) -> Bool {
+        true
+    }
+
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
     override func stopLoading() {}
 
     override func startLoading() {
         let request = request
         let answer = Self.state.withLock { state in
             state.requests.append(request)
-            defer { if case .redirect = state.answer { state.answer = .image } }
+            defer {
+                if case .redirect = state.answer {
+                    state.answer = .image
+                }
+            }
             return state.answer
         }
         guard let url = request.url else { return }

@@ -46,12 +46,16 @@ extension LibraryStore {
         defer { catalog.isSyncingJellyfin = false }
 
         let isSessionCurrent: @MainActor () -> Bool = { [weak self] in self?.currentJellyfinSyncKey() == key }
-        if !catalog.isLoaded { await waitUntilLoaded() }
+        if !catalog.isLoaded {
+            await waitUntilLoaded()
+        }
         guard !persistenceLoadFailed, hasHydratedOutbox else {
             return finishJellyfinSync(.failed(Self.persistenceUnavailableMessage))
         }
         let outbound = await flushOutbox(checkServerRecency: true)
-        if let stop = syncInterruption(isSessionCurrent) { return finishJellyfinSync(stop) }
+        if let stop = syncInterruption(isSessionCurrent) {
+            return finishJellyfinSync(stop)
+        }
 
         let fence = captureReconciliationFence(for: JellyfinLibraryScope(session: key.session))
         let remote: [JellyfinBaseItem]
@@ -113,9 +117,15 @@ extension LibraryStore {
         fence: ReconciliationFence,
         isSessionCurrent: @escaping @MainActor () -> Bool,
     ) async -> JellyfinSyncOutcome {
-        if let stop = syncInterruption(isSessionCurrent) { return stop }
-        if !catalog.isLoaded { await waitUntilLoaded() }
-        if let stop = syncInterruption(isSessionCurrent) { return stop }
+        if let stop = syncInterruption(isSessionCurrent) {
+            return stop
+        }
+        if !catalog.isLoaded {
+            await waitUntilLoaded()
+        }
+        if let stop = syncInterruption(isSessionCurrent) {
+            return stop
+        }
         // Never reconcile against a library that failed to load (it would look empty), and never start destructive
         // changes while earlier writes cannot be committed.
         guard !persistenceLoadFailed, hasHydratedOutbox, let writer else {
@@ -126,7 +136,9 @@ extension LibraryStore {
         } catch {
             return .failed(error.localizedDescription)
         }
-        if let stop = syncInterruption(isSessionCurrent) { return stop }
+        if let stop = syncInterruption(isSessionCurrent) {
+            return stop
+        }
 
         let active = catalog.peekAll()
         let hidden = Array(hiddenRemoteBooks.values)
@@ -147,7 +159,9 @@ extension LibraryStore {
                 verifiedLegacyOwner: legacyOwner,
             )
         }.value
-        if let stop = syncInterruption(isSessionCurrent) { return stop }
+        if let stop = syncInterruption(isSessionCurrent) {
+            return stop
+        }
 
         // From here to the single persistence enqueue everything is synchronous on the main actor (atomic with
         // respect to cancellation and session changes).
@@ -160,7 +174,9 @@ extension LibraryStore {
             return .failed(error.localizedDescription)
         }
         // Edits made while a row was hidden can be sent now.
-        if summary.restored > 0 { flushPendingRemoteMutationsInBackground() }
+        if summary.restored > 0 {
+            flushPendingRemoteMutationsInBackground()
+        }
         return .completed(summary)
     }
 
@@ -169,8 +185,12 @@ extension LibraryStore {
     }
 
     private func syncInterruption(_ isSessionCurrent: @MainActor () -> Bool) -> JellyfinSyncOutcome? {
-        if Task.isCancelled { return .cancelled }
-        if !isSessionCurrent() { return .sessionChanged }
+        if Task.isCancelled {
+            return .cancelled
+        }
+        if !isSessionCurrent() {
+            return .sessionChanged
+        }
         return nil
     }
 
@@ -245,7 +265,9 @@ extension LibraryStore {
         }
         guard !hiddenIds.isEmpty else { return hiddenIds }
         catalog.remove(ids: hiddenIds)
-        if let lastActiveBookId, hiddenIds.contains(lastActiveBookId) { self.lastActiveBookId = nil }
+        if let lastActiveBookId, hiddenIds.contains(lastActiveBookId) {
+            self.lastActiveBookId = nil
+        }
         summary.hidden = hiddenIds.count
         return hiddenIds
     }
@@ -324,9 +346,15 @@ extension LibraryStore {
     // MARK: Outcome
 
     private static func outcome(for error: Error) -> JellyfinSyncOutcome {
-        if error is CancellationError || Task.isCancelled { return .cancelled }
-        if let snapshotError = error as? JellyfinSnapshotError, snapshotError == .sessionChanged { return .sessionChanged }
-        if case JellyfinError.notAuthenticated = error { return .notConnected }
+        if error is CancellationError || Task.isCancelled {
+            return .cancelled
+        }
+        if let snapshotError = error as? JellyfinSnapshotError, snapshotError == .sessionChanged {
+            return .sessionChanged
+        }
+        if case JellyfinError.notAuthenticated = error {
+            return .notConnected
+        }
         return .failed(error.localizedDescription)
     }
 

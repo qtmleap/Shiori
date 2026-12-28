@@ -8,7 +8,9 @@ final class PersistenceWriteErrorTests: LibrarySandboxTestCase {
         await store.writer?.persistenceActor().injectFaults(.save, count: count)
     }
 
-    private func comic(_ name: String) throws -> URL { try writeArchive([EPUBFixtures.image("1.png")], named: name) }
+    private func comic(_ name: String) throws -> URL {
+        try writeArchive([EPUBFixtures.image("1.png")], named: name)
+    }
 
     func testWriteErrorAppearsAndDisappearsWithTheOutcomeOfTheWrites() async throws {
         let sandbox = try makeSandbox()

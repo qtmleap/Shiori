@@ -8,7 +8,9 @@ final class FirstCallGate: Sendable {
     private let released = AsyncStream<Void>.makeStream()
     private let count = OSAllocatedUnfairLock(initialState: 0)
 
-    var calls: Int { count.withLock { $0 } }
+    var calls: Int {
+        count.withLock { $0 }
+    }
 
     func pass() async {
         let isFirst = count.withLock { count in
@@ -19,10 +21,14 @@ final class FirstCallGate: Sendable {
         reached.fulfill()
         let release = released.stream
         // Unstructured, so that a cancelled caller still waits for the test.
-        await Task.detached { for await _ in release { break } }.value
+        await Task.detached { for await _ in release {
+            break
+        } }.value
     }
 
-    func release() { released.continuation.yield() }
+    func release() {
+        released.continuation.yield()
+    }
 
     /// Reads the directory first, so the held result describes it as it was before the test changes it.
     func scan(_ directory: URL) async -> LocalFileScan {
@@ -36,7 +42,9 @@ final class FirstCallGate: Sendable {
 @MainActor
 final class ConcurrencyGenerationTests: XCTestCase {
     private var harness: DownloadHarness!
-    private var manager: DownloadManager { harness.manager }
+    private var manager: DownloadManager {
+        harness.manager
+    }
 
     override func setUp() async throws {
         harness = try DownloadHarness()
@@ -51,7 +59,9 @@ final class ConcurrencyGenerationTests: XCTestCase {
     private func settleScans() async {
         while let task = manager.refreshTask {
             await task.value
-            if manager.refreshTask == task { return }
+            if manager.refreshTask == task {
+                return
+            }
         }
     }
 

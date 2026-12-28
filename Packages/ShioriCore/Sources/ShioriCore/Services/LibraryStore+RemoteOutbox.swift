@@ -47,8 +47,12 @@ extension LibraryStore {
         let mutation = Self.jellyfinOutboxTarget(for: book).map { registerMutation(for: book, target: $0, edit: edit) }
         let sequence = writer?.enqueue { batch in
             batch.upsertBook(book)
-            if let history { batch.upsertHistory(history) }
-            if let mutation { batch.upsertPendingMutation(mutation) }
+            if let history {
+                batch.upsertHistory(history)
+            }
+            if let mutation {
+                batch.upsertPendingMutation(mutation)
+            }
         }
         guard let mutation, let sequence else { return }
         pendingPersistenceSeq[mutation.key] = sequence
@@ -60,7 +64,11 @@ extension LibraryStore {
         target: JellyfinOutboxTarget,
         edit: UserDataEdit,
     ) -> PendingRemoteMutation {
-        let field: RemoteMutationField = if case .favorite = edit { .favorite } else { .progress }
+        let field: RemoteMutationField = if case .favorite = edit {
+            .favorite
+        } else {
+            .progress
+        }
         let key = PendingRemoteMutationKey(serverId: target.serverId, userId: target.userId, bookId: book.id, field: field)
         var mutation = PendingRemoteMutation(
             key: key,
@@ -124,7 +132,9 @@ extension LibraryStore {
 
     /// Forgets all edits after their rows were erased. Generations start over with the new database.
     func clearOutboxState() {
-        for key in pendingRemoteMutations.keys { clearPendingState(for: key) }
+        for key in pendingRemoteMutations.keys {
+            clearPendingState(for: key)
+        }
         pendingMutationHighWater.removeAll()
         lastTouchedSequence.removeAll()
         lastProgressPushAt.removeAll()
@@ -170,8 +180,12 @@ extension LibraryStore {
         var changed: [MangaItem] = []
         for index in loaded.indices {
             guard let fields = fieldsById[loaded[index].id], let edited = memoryById[loaded[index].id] else { continue }
-            if fields.contains(.favorite) { loaded[index].isFavorite = edited.isFavorite }
-            if fields.contains(.progress) { loaded[index].copyReadingProgress(from: edited) }
+            if fields.contains(.favorite) {
+                loaded[index].isFavorite = edited.isFavorite
+            }
+            if fields.contains(.progress) {
+                loaded[index].copyReadingProgress(from: edited)
+            }
             changed.append(loaded[index])
         }
         return changed
@@ -209,7 +223,9 @@ extension MangaItem {
     fileprivate mutating func copyReadingProgress(from other: MangaItem) {
         currentPage = other.currentPage
         chapterProgress = other.chapterProgress
-        if other.totalPages > 0 { totalPages = other.totalPages }
+        if other.totalPages > 0 {
+            totalPages = other.totalPages
+        }
         isCompleted = other.isCompleted
         lastReadDate = other.lastReadDate
         syncedPositionTicks = other.syncedPositionTicks

@@ -83,7 +83,9 @@ extension LibraryStore {
     ) {
         mutateReaderOptions(bookId: bookId) { book in
             book.resolveSyncedProgressIfNeeded(totalPages: totalPages, isImageBook: isImageBook)
-            if book.preferredDirection == nil { book.preferredDirection = direction }
+            if book.preferredDirection == nil {
+                book.preferredDirection = direction
+            }
         }
     }
 
@@ -210,7 +212,9 @@ extension LibraryStore {
         if var existing = edited ?? onSamePage {
             existing.note = note
             existing.ribbonColor = ribbonColor
-            if edited == nil || existing.pageIndex == pageIndex { existing.chapterTitle = chapterTitle }
+            if edited == nil || existing.pageIndex == pageIndex {
+                existing.chapterTitle = chapterTitle
+            }
             existing.updatedAt = Date()
             mark = existing
         } else {

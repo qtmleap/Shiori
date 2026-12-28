@@ -107,14 +107,18 @@ final class BookOpener {
                 guard readerLaunch == nil, let book = library?.activeBook(id: bookId) else { return }
                 present(book, request)
             case let .failed(bookId, message):
-                if pendingOpen?.bookId == bookId { pendingOpen = nil }
+                if pendingOpen?.bookId == bookId {
+                    pendingOpen = nil
+                }
                 toasts?.show(message, isError: true)
         }
     }
 
     /// Also forgets that the book was meant to open, so a later download does not open it unexpectedly.
     func cancelDownload(bookId: String) {
-        if pendingOpen?.bookId == bookId { pendingOpen = nil }
+        if pendingOpen?.bookId == bookId {
+            pendingOpen = nil
+        }
         library?.downloadManager.cancelDownload(bookId: bookId)
     }
 
@@ -136,7 +140,9 @@ final class BookOpener {
     func sessionDidChange() {
         pendingOpen = nil
         nextVolumeId = nil
-        if let book = readerLaunch?.book, library?.activeBook(id: book.id) == nil { readerLaunch = nil }
+        if let book = readerLaunch?.book, library?.activeBook(id: book.id) == nil {
+            readerLaunch = nil
+        }
     }
 }
 

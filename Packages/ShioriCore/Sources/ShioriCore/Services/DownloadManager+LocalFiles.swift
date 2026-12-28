@@ -31,14 +31,20 @@ extension DownloadManager {
                 applyFileNames(scan.names)
                 localFilesRevision &+= 1
             }
-            if downloadedBytes != scan.totalBytes { downloadedBytes = scan.totalBytes }
+            if downloadedBytes != scan.totalBytes {
+                downloadedBytes = scan.totalBytes
+            }
             for (bookId, progress) in progressById where !isTransferInFlight(bookId: bookId) {
-                if case .failed = progress.state { continue }
+                if case .failed = progress.state {
+                    continue
+                }
                 let onDisk = self.expectedFileNameById[bookId].map(self.cachedFileNames.contains) ?? self.cachedFileStems
                     .contains(bookId)
                 progress.set(onDisk ? .downloaded : .notDownloaded)
             }
-            if namesChanged { onLocalFilesRescanned?() }
+            if namesChanged {
+                onLocalFilesRescanned?()
+            }
         }
     }
 
@@ -72,14 +78,18 @@ extension DownloadManager {
         cachedFileStems.insert((fileName as NSString).deletingPathExtension)
         if inserted {
             localFilesRevision &+= 1
-            if let sizeBytes { downloadedBytes += sizeBytes }
+            if let sizeBytes {
+                downloadedBytes += sizeBytes
+            }
         }
         if let bookId {
             expectedFileNameById[bookId] = fileName
             progressById[bookId]?.lastErrorMessage = nil
             progressById[bookId]?.set(.downloaded)
         }
-        if sizeBytes == nil { refreshLocalFileIndex() }
+        if sizeBytes == nil {
+            refreshLocalFileIndex()
+        }
     }
 
     /// Takes the files of Jellyfin books among `books` out of device backups; for files stored by earlier versions.
@@ -88,7 +98,9 @@ extension DownloadManager {
         let urls = books.filter { $0.source == .jellyfin }.compactMap(localURL(for:))
         guard !urls.isEmpty else { return }
         await Task.detached(priority: .utility) {
-            for url in urls { FileManager.default.excludeFromBackup(url) }
+            for url in urls {
+                FileManager.default.excludeFromBackup(url)
+            }
         }.value
     }
 
@@ -97,7 +109,9 @@ extension DownloadManager {
     /// `true` when a previously downloaded or imported file for this book is still indexed and on disk.
     func hasExistingLocalFile(bookId: String) -> Bool {
         var candidates = ["\(bookId).epub"]
-        if let expected = expectedFileNameById[bookId] { candidates.append(expected) }
+        if let expected = expectedFileNameById[bookId] {
+            candidates.append(expected)
+        }
         if cachedFileStems.contains(bookId) {
             candidates += cachedFileNames.filter { ($0 as NSString).deletingPathExtension == bookId }
         }
@@ -149,7 +163,9 @@ extension DownloadManager {
         if let existing = progressById[item.id] {
             if let fileName = item.localFileName, expectedFileNameById[item.id] != fileName {
                 expectedFileNameById[item.id] = fileName
-                if !isTransferInFlight(bookId: item.id), cachedFileNames.contains(fileName) { existing.set(.downloaded) }
+                if !isTransferInFlight(bookId: item.id), cachedFileNames.contains(fileName) {
+                    existing.set(.downloaded)
+                }
             }
             return existing
         }
@@ -162,7 +178,9 @@ extension DownloadManager {
     /// Per-book observable progress when only the ID is known. Prefer `progress(for: MangaItem)` when the item is
     /// available (it resolves custom `localFileName`s precisely).
     public func progress(for bookId: String) -> BookDownloadProgress {
-        if let existing = progressById[bookId] { return existing }
+        if let existing = progressById[bookId] {
+            return existing
+        }
         let created = BookDownloadProgress(
             bookId: bookId,
             state: cachedFileStems.contains(bookId) ? .downloaded : .notDownloaded,
@@ -201,7 +219,9 @@ extension DownloadManager {
     /// The same for any number of books.
     func deleteDownloadedFiles(for items: [MangaItem]) {
         cancelDownloads(bookIds: Set(items.map(\.id)))
-        for item in items { deleteLocalFile(of: item) }
+        for item in items {
+            deleteLocalFile(of: item)
+        }
     }
 
     private func deleteLocalFile(of item: MangaItem) {

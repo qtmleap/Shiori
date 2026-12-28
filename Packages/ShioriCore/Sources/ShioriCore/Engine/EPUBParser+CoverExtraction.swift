@@ -43,7 +43,9 @@ extension EPUBParser {
         // CBZ / broken EPUB: first image in natural order.
         let sorted = imagePaths.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         for path in sorted.prefix(3) {
-            if let image = decode(path) { return image }
+            if let image = decode(path) {
+                return image
+            }
         }
         return nil
     }
@@ -64,7 +66,9 @@ extension EPUBParser {
         if let metaNodes = try? opfDoc.select("*|metadata > *|meta").array() {
             for meta in metaNodes where ((try? meta.attr("name").lowercased()) ?? "") == "cover" {
                 let content = (try? meta.attr("content")) ?? ""
-                if !content.isEmpty { coverMetaId = content }
+                if !content.isEmpty {
+                    coverMetaId = content
+                }
             }
         }
         var firstImageHref: String?
@@ -79,12 +83,18 @@ extension EPUBParser {
                 let props = (try? el.attr("properties")) ?? ""
                 let isImage = mediaType.hasPrefix("image/") || isImagePath(href)
                 guard isImage else { continue }
-                if props.contains("cover-image") { coverByProperty = coverByProperty ?? href }
-                if let coverMetaId, id == coverMetaId { coverByMeta = coverByMeta ?? href }
+                if props.contains("cover-image") {
+                    coverByProperty = coverByProperty ?? href
+                }
+                if let coverMetaId, id == coverMetaId {
+                    coverByMeta = coverByMeta ?? href
+                }
                 if coverByName == nil, id.lowercased().contains("cover") || href.lowercased().contains("cover") {
                     coverByName = href
                 }
-                if firstImageHref == nil { firstImageHref = href }
+                if firstImageHref == nil {
+                    firstImageHref = href
+                }
             }
         }
         guard let href = coverByProperty ?? coverByMeta ?? coverByName ?? firstImageHref else { return nil }

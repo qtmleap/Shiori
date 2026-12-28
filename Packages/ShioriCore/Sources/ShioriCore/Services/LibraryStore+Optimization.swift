@@ -197,7 +197,9 @@ extension LibraryStore {
                         summary.optimizedCount += 1
                         summary.savedBytes += savedBytes
                 }
-                if summary.wasCancelled { break }
+                if summary.wasCancelled {
+                    break
+                }
                 self.optimizationCompletedCount += 1
             }
             return summary
@@ -228,7 +230,9 @@ extension LibraryStore {
         let worker = Task.detached(priority: .utility) {
             let result = try await compress(localURL, tempOut, quality, displayProfile, report)
             // An unreadable copy must never replace a readable download.
-            if result.isSmaller { _ = try validate(tempOut) }
+            if result.isSmaller {
+                _ = try validate(tempOut)
+            }
             return result
         }
         let compression = await withTaskCancellationHandler {
@@ -238,7 +242,9 @@ extension LibraryStore {
         }
 
         // Nothing below suspends, so what is checked here still holds when the file is replaced.
-        if Task.isCancelled { return .cancelled }
+        if Task.isCancelled {
+            return .cancelled
+        }
         guard case let .success(result) = compression,
               downloadManager.downloadGeneration(for: id) == generation,
               localFileURL(forBookId: id) == localURL,
@@ -281,7 +287,9 @@ extension LibraryStore {
         if let updated = catalog.update(id: id, { item in
             item.fileSizeBytes = newSize
             // An unchanged file still has the quality it had before.
-            if replaced { item.optimizedQuality = quality }
+            if replaced {
+                item.optimizedQuality = quality
+            }
         }) {
             catalog.publish(updated.impact)
             writer?.upsertBook(updated.book)
@@ -320,7 +328,9 @@ extension LibraryStore {
 }
 
 extension EPUBCompressor.Result {
-    fileprivate var isSmaller: Bool { compressedBytes > 0 && compressedBytes < originalBytes }
+    fileprivate var isSmaller: Bool {
+        compressedBytes > 0 && compressedBytes < originalBytes
+    }
 }
 
 /// Lock-protected throttle for per-book page compression progress callbacks.

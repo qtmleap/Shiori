@@ -76,7 +76,9 @@ extension EPUBParser {
     /// `true` when the book or this spine item is pre-paginated (fixed layout), honoring per-item overrides.
     static func isFixedLayoutSpineItem(bookIsFixedLayout: Bool, itemProperties: String?) -> Bool {
         let properties = (itemProperties ?? "").lowercased()
-        if properties.contains("rendition:layout-reflowable") { return false }
+        if properties.contains("rendition:layout-reflowable") {
+            return false
+        }
         return bookIsFixedLayout || properties.contains("rendition:layout-pre-paginated")
     }
 }

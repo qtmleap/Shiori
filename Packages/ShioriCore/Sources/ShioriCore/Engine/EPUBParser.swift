@@ -77,13 +77,17 @@ public enum EPUBParser {
 
     /// - Parameter didOpenArchive: Runs between opening and parsing (used by tests to replace the file meanwhile).
     static func open(url: URL, persistMeta: Bool, didOpenArchive: () throws -> Void) throws -> EPUBDocument {
-        if PDFDocumentReader.isPDF(at: url) { return try openPDF(url: url) }
+        if PDFDocumentReader.isPDF(at: url) {
+            return try openPDF(url: url)
+        }
 
         // Taken before the file is opened and compared again afterwards: unless both agree, it is unknown which
         // version of the file `archive` reads, and the structure cache must not be used.
         // A `nil` fingerprint also turns every later `persistMeta()` on the returned document into a no-op.
         let fingerprint = persistMeta ? EPUBFileFingerprint(url: url) : nil
-        func isUnchanged() -> Bool { fingerprint != nil && fingerprint == EPUBFileFingerprint(url: url) }
+        func isUnchanged() -> Bool {
+            fingerprint != nil && fingerprint == EPUBFileFingerprint(url: url)
+        }
 
         let archive: Archive
         do {
@@ -165,14 +169,22 @@ public enum EPUBParser {
 
     public static func normalizePath(_ path: String) -> String {
         var cleaned = path.replacingOccurrences(of: "\\", with: "/")
-        while cleaned.hasPrefix("./") { cleaned.removeFirst(2) }
-        while cleaned.hasPrefix("/") { cleaned.removeFirst() }
+        while cleaned.hasPrefix("./") {
+            cleaned.removeFirst(2)
+        }
+        while cleaned.hasPrefix("/") {
+            cleaned.removeFirst()
+        }
         let parts = cleaned.split(separator: "/", omittingEmptySubsequences: true)
         var resolved: [Substring] = []
         for part in parts {
-            if part == "." { continue }
+            if part == "." {
+                continue
+            }
             if part == ".." {
-                if !resolved.isEmpty { resolved.removeLast() }
+                if !resolved.isEmpty {
+                    resolved.removeLast()
+                }
             } else {
                 resolved.append(part)
             }

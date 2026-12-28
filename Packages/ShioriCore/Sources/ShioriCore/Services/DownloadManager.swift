@@ -176,7 +176,9 @@ public final class DownloadManager: NSObject {
 
     func refreshActiveDownloadCount() {
         let count = activeTasks.count + activeCompressionTasks.count + pendingQueue.count + processingQueue.count
-        if activeDownloadCount != count { activeDownloadCount = count }
+        if activeDownloadCount != count {
+            activeDownloadCount = count
+        }
     }
 
     func downloadGeneration(for bookId: String) -> Int {

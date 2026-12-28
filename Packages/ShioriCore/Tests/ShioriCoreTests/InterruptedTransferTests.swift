@@ -31,7 +31,9 @@ final class InterruptedTransferTests: XCTestCase {
         harness.tearDown()
     }
 
-    private var ledgerOnDisk: [PersistedDownloadAttempt] { DownloadTransferLedger(fileURL: harness.ledgerURL).activeAttempts }
+    private var ledgerOnDisk: [PersistedDownloadAttempt] {
+        DownloadTransferLedger(fileURL: harness.ledgerURL).activeAttempts
+    }
 
     /// As `didFinishDownloadingTo` leaves it right before the app ends.
     private func stageFile(pages: Int = 2) throws -> StagedDownload {

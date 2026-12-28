@@ -203,7 +203,9 @@ extension EPUBParser {
         let coverPageIndex: Int? = coverPath.flatMap { path in
             let target = normalizePath(path).lowercased()
             return pages.firstIndex {
-                if case let .image(path) = $0.content { return normalizePath(path).lowercased() == target }
+                if case let .image(path) = $0.content {
+                    return normalizePath(path).lowercased() == target
+                }
                 return false
             }
         }
@@ -214,7 +216,9 @@ extension EPUBParser {
             language: language?.isEmpty == true ? nil : language,
             pageProgressionDirection: direction,
             isFixedLayout: isFixedLayout || pages.allSatisfy {
-                if case .image = $0.content { return true }
+                if case .image = $0.content {
+                    return true
+                }
                 return false
             },
             coverImagePath: coverPath,

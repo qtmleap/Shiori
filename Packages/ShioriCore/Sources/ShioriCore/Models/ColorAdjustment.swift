@@ -7,7 +7,9 @@ public enum ColorFilterPreset: String, Codable, CaseIterable, Identifiable, Send
     case crispManga
     case nightInvert
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 
     public var label: String {
         switch self {

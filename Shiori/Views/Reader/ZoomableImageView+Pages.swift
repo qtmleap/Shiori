@@ -39,14 +39,20 @@ extension ReaderSlotViewController {
     }
 
     func cachedCrop(for state: PageState, image: UIImage? = nil) -> CGRect? {
-        if let rect = ImageProcessor.cachedNormalizedContentRect(forKey: cropKey(for: state)) { return rect }
-        if let image = image ?? state.image { return ImageProcessor.cachedNormalizedContentRect(for: image) }
+        if let rect = ImageProcessor.cachedNormalizedContentRect(forKey: cropKey(for: state)) {
+            return rect
+        }
+        if let image = image ?? state.image {
+            return ImageProcessor.cachedNormalizedContentRect(for: image)
+        }
         return nil
     }
 
     func requestCropIfNeeded(for state: PageState) {
         guard configuration.marginCropEnabled, !state.cropRequested, let image = state.image else { return }
-        if cachedCrop(for: state, image: image) != nil { return }
+        if cachedCrop(for: state, image: image) != nil {
+            return
+        }
         state.cropRequested = true
         let key = cropKey(for: state)
         Task.detached(priority: .userInitiated) { [weak self] in
@@ -66,9 +72,13 @@ extension ReaderSlotViewController {
         if let image = state.image, image.size.width > 0, image.size.height > 0 {
             let width = image.size.width * state.crop.width
             let height = image.size.height * state.crop.height
-            if width > 0, height > 0 { return width / height }
+            if width > 0, height > 0 {
+                return width / height
+            }
         }
-        if let known = document.pageAspectRatio(at: state.pageIndex), known > 0.05 { return known }
+        if let known = document.pageAspectRatio(at: state.pageIndex), known > 0.05 {
+            return known
+        }
         return 0.7
     }
 
@@ -78,7 +88,9 @@ extension ReaderSlotViewController {
         let bounds = view.bounds.size
         guard bounds.width > 0, bounds.height > 0, !pageStates.isEmpty else { return }
 
-        if scrollView.zoomScale != 1 { scrollView.setZoomScale(1, animated: false) }
+        if scrollView.zoomScale != 1 {
+            scrollView.setZoomScale(1, animated: false)
+        }
         let ratios = pageStates.map(aspect(of:))
         let total = max(ratios.reduce(0, +), 0.05)
         var height = bounds.height
@@ -127,7 +139,11 @@ extension ReaderSlotViewController {
 
     func refreshPlaceholders() {
         let missing = pageStates.contains { !$0.isText && $0.image == nil }
-        if missing { spinner.startAnimating() } else { spinner.stopAnimating() }
+        if missing {
+            spinner.startAnimating()
+        } else {
+            spinner.stopAnimating()
+        }
     }
 
     // MARK: Loading
@@ -137,7 +153,9 @@ extension ReaderSlotViewController {
     func startLoading(foreground: Bool) {
         for state in pageStates where !state.isText && state.image == nil {
             if let existing = loadTasks[state.pageIndex] {
-                if existing.foreground || !foreground { continue }
+                if existing.foreground || !foreground {
+                    continue
+                }
                 existing.task.cancel()
             }
             let pageIndex = state.pageIndex

@@ -4,7 +4,9 @@ import XCTest
 /// Series grouping: volume order inside a stack and the order of the stacks.
 @MainActor
 final class CatalogSeriesGroupingTests: XCTestCase {
-    private func date(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: seconds) }
+    private func date(_ seconds: TimeInterval) -> Date {
+        Date(timeIntervalSince1970: seconds)
+    }
 
     private func permutations<T>(_ items: [T]) -> [[T]] {
         guard items.count > 1 else { return [items] }
@@ -172,7 +174,9 @@ final class CatalogFilterMatrixTests: XCTestCase {
             downloadManager: DownloadManager(booksDirectory: directory),
             inMemoryStore: true,
         )
-        func date(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: seconds) }
+        func date(_ seconds: TimeInterval) -> Date {
+            Date(timeIntervalSince1970: seconds)
+        }
         store.books = [
             MangaItem(id: "a1", title: "Alpha 1", author: "Carol", currentPage: 3, totalPages: 9, isFavorite: true,
                       lastReadDate: date(50), dateAdded: date(1), shelfIds: ["s"], publicationYear: 2019),

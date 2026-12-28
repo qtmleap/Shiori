@@ -10,8 +10,14 @@ struct AuthorsDirectoryView: View {
         case recentlyRead = "最近読んだ順"
         case random = "ランダム"
 
-        var id: String { rawValue }
-        var title: LocalizedStringKey { LocalizedStringKey(rawValue) }
+        var id: String {
+            rawValue
+        }
+
+        var title: LocalizedStringKey {
+            LocalizedStringKey(rawValue)
+        }
+
         var icon: String {
             switch self {
                 case .bookCountDescending: "number"
@@ -77,7 +83,9 @@ struct AuthorsDirectoryView: View {
         switch sortOrder {
             case .bookCountDescending:
                 known.sort { lhs, rhs in
-                    if lhs.books.count != rhs.books.count { return lhs.books.count > rhs.books.count }
+                    if lhs.books.count != rhs.books.count {
+                        return lhs.books.count > rhs.books.count
+                    }
                     return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
                 }
             case .nameAscending:
@@ -86,8 +94,12 @@ struct AuthorsDirectoryView: View {
                 known.sort { lhs, rhs in
                     let lDate = lhs.books.compactMap(\.lastReadDate).max() ?? .distantPast
                     let rDate = rhs.books.compactMap(\.lastReadDate).max() ?? .distantPast
-                    if lDate != rDate { return lDate > rDate }
-                    if lhs.books.count != rhs.books.count { return lhs.books.count > rhs.books.count }
+                    if lDate != rDate {
+                        return lDate > rDate
+                    }
+                    if lhs.books.count != rhs.books.count {
+                        return lhs.books.count > rhs.books.count
+                    }
                     return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
                 }
             case .random:
@@ -110,7 +122,9 @@ struct AuthorsDirectoryView: View {
         }
         for i in stride(from: copy.count - 1, through: 1, by: -1) {
             let j = Int(nextRandom() % UInt64(i + 1))
-            if i != j { copy.swapAt(i, j) }
+            if i != j {
+                copy.swapAt(i, j)
+            }
         }
         return copy
     }
@@ -134,7 +148,9 @@ struct AuthorsDirectoryView: View {
             let series = book.displaySeriesName
             if !series.isEmpty && seen.insert(series).inserted {
                 names.append(series)
-                if names.count >= 3 { break }
+                if names.count >= 3 {
+                    break
+                }
             }
         }
         return names.joined(separator: "・")

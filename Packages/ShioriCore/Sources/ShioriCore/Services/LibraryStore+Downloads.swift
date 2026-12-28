@@ -40,7 +40,9 @@ extension LibraryStore {
         downloadManager.onAuthenticationRefused = { [weak self] accessToken in
             self?.jellyfinClient.noteAuthenticationRefusal(ofToken: accessToken)
         }
-        if boundScope != nil { downloadManager.cancelDownloads(notMatchingScope: boundScope) }
+        if boundScope != nil {
+            downloadManager.cancelDownloads(notMatchingScope: boundScope)
+        }
         downloadManager.resumeWaitingDownloads(with: jellyfinClient)
     }
 
@@ -65,7 +67,9 @@ extension LibraryStore {
         // Captured before suspending: the attempt itself has already ended.
         let generation = downloadManager.downloadGeneration(for: result.bookId)
         let token = downloadManager.ledger.completion(forBookId: result.bookId)?.token
-        if let token { finalizingDownloads.insert(token) }
+        if let token {
+            finalizingDownloads.insert(token)
+        }
         await waitUntilLoaded()
         await saveDownloadedBook(result, token: token, generation: generation)
     }
@@ -106,7 +110,11 @@ extension LibraryStore {
 
     /// Ends the completion record `token` once the outcome is on disk, or when there is nothing to save.
     private func saveDownloadedBook(_ result: DownloadCompletionResult, token: UUID?, generation: Int) async {
-        defer { if let token { finalizingDownloads.remove(token) } }
+        defer {
+            if let token {
+                finalizingDownloads.remove(token)
+            }
+        }
         // Nothing is known about the book yet, and nothing could be saved.
         guard !persistenceLoadFailed else { return }
         switch await finalizeDownloadedBook(result, generation: generation) {
@@ -122,7 +130,9 @@ extension LibraryStore {
                     return
                 }
         }
-        if let token { downloadManager.ledger.discardCompletion(bookId: result.bookId, token: token) }
+        if let token {
+            downloadManager.ledger.discardCompletion(bookId: result.bookId, token: token)
+        }
     }
 
     private enum FinalizedDownload {
@@ -149,14 +159,20 @@ extension LibraryStore {
         }
         func apply(to book: inout MangaItem) {
             book.localFileName = localURL.lastPathComponent
-            if let size = info.size { book.fileSizeBytes = size }
+            if let size = info.size {
+                book.fileSizeBytes = size
+            }
             book.resolveSyncedProgressIfNeeded(totalPages: info.pageCount, isImageBook: info.isImageBook)
-            if book.preferredDirection == nil, let direction = info.direction { book.preferredDirection = direction }
+            if book.preferredDirection == nil, let direction = info.direction {
+                book.preferredDirection = direction
+            }
             book.optimizedQuality = result.appliedQuality == .original ? nil : result.appliedQuality
         }
 
         // A downloaded book must stay visible: revive it if a reconciliation hid it meanwhile.
-        if !catalog.contains(id: bookId) { unhideRemoteBook(id: bookId) }
+        if !catalog.contains(id: bookId) {
+            unhideRemoteBook(id: bookId)
+        }
         guard let update = catalog.update(id: bookId, { apply(to: &$0) }) else {
             // Finished just before its account was switched away: the file is there when the account comes back.
             guard var row = inactiveAccountRemoteBooks[bookId] else {
@@ -234,7 +250,9 @@ extension LibraryStore {
 
     /// Removes what the user may remove: a local book entirely, of a Jellyfin book only the downloaded copy.
     public func deleteBook(_ item: MangaItem) {
-        if !removeLocalBook(item) { deleteDownloadedFile(for: item) }
+        if !removeLocalBook(item) {
+            deleteDownloadedFile(for: item)
+        }
     }
 
     /// Deletes books of any kind and account with everything stored about them. For account wipes and maintenance; user
@@ -250,7 +268,9 @@ extension LibraryStore {
             ambiguousLegacyRemoteBooks[id] = nil
         }
         readingState.remove(bookIds: ids)
-        if let lastActiveBookId, ids.contains(lastActiveBookId) { self.lastActiveBookId = nil }
+        if let lastActiveBookId, ids.contains(lastActiveBookId) {
+            self.lastActiveBookId = nil
+        }
         forgetPendingMutations(forBookIds: ids)
         writer?.enqueue { batch in
             for id in ids {

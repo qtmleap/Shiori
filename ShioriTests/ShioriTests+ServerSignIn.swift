@@ -58,7 +58,9 @@ final class SignInHarness {
 private final class HeldAuthProvider: JellyfinAuthProvider {
     private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
 
-    func isWaiting(for username: String) -> Bool { waiting[username] != nil }
+    func isWaiting(for username: String) -> Bool {
+        waiting[username] != nil
+    }
 
     func answer(_ username: String) {
         waiting.removeValue(forKey: username)?.resume()
@@ -74,32 +76,60 @@ private final class HeldAuthProvider: JellyfinAuthProvider {
         return AuthenticatedSession(account: account, accessToken: "token-\(username)")
     }
 
-    func discoverServer(rawInput _: String) async throws -> DiscoveredServer { throw CancellationError() }
-    func initiateQuickConnect(serverURL _: URL) async throws -> QuickConnectSession { throw CancellationError() }
+    func discoverServer(rawInput _: String) async throws -> DiscoveredServer {
+        throw CancellationError()
+    }
+
+    func initiateQuickConnect(serverURL _: URL) async throws -> QuickConnectSession {
+        throw CancellationError()
+    }
+
     func pollQuickConnect(
         _: QuickConnectSession, serverInfo _: PublicServerInfo?,
-    ) async throws -> QuickConnectPollStatus { throw CancellationError() }
+    ) async throws -> QuickConnectPollStatus {
+        throw CancellationError()
+    }
 }
 
 /// Fails every request, as cancelled unless told otherwise.
 private struct FailingAuthProvider: JellyfinAuthProvider {
     var error: any Error = CancellationError()
 
-    func discoverServer(rawInput _: String) async throws -> DiscoveredServer { throw error }
+    func discoverServer(rawInput _: String) async throws -> DiscoveredServer {
+        throw error
+    }
+
     func authenticate(
         serverURL _: URL, serverInfo _: PublicServerInfo?, username _: String, password _: String,
-    ) async throws -> AuthenticatedSession { throw error }
-    func initiateQuickConnect(serverURL _: URL) async throws -> QuickConnectSession { throw error }
+    ) async throws -> AuthenticatedSession {
+        throw error
+    }
+
+    func initiateQuickConnect(serverURL _: URL) async throws -> QuickConnectSession {
+        throw error
+    }
+
     func pollQuickConnect(
         _: QuickConnectSession, serverInfo _: PublicServerInfo?,
-    ) async throws -> QuickConnectPollStatus { throw error }
+    ) async throws -> QuickConnectPollStatus {
+        throw error
+    }
 }
 
 /// A Keychain that refuses every write.
 private struct UnwritableCredentialStore: JellyfinCredentialStoring {
-    func save(_: String, forKey _: String) -> Bool { false }
-    func load(forKey _: String) -> String? { nil }
-    func delete(forKey _: String) -> Bool { true }
+    func save(_: String, forKey _: String) -> Bool {
+        false
+    }
+
+    func load(forKey _: String) -> String? {
+        nil
+    }
+
+    func delete(forKey _: String) -> Bool {
+        true
+    }
+
     func erase(forKey _: String) throws {}
 }
 

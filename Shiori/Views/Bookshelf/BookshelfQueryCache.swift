@@ -6,7 +6,9 @@ struct CategorizedShelf: Identifiable {
     let group: MangaSeriesGroup
     let seriesPreview: [MangaSeriesGroup]?
 
-    var id: String { group.id }
+    var id: String {
+        group.id
+    }
 }
 
 /// A shelf row with a stable identity (the first element's ID), so rows are not rebuilt on every change.
@@ -54,35 +56,45 @@ final class BookshelfQueryCache {
     }
 
     func books(_ compute: () -> [MangaItem]) -> [MangaItem] {
-        if let cachedBooks { return cachedBooks }
+        if let cachedBooks {
+            return cachedBooks
+        }
         let result = compute()
         cachedBooks = result
         return result
     }
 
     func seriesGroups(_ compute: () -> [MangaSeriesGroup]) -> [MangaSeriesGroup] {
-        if let cachedSeriesGroups { return cachedSeriesGroups }
+        if let cachedSeriesGroups {
+            return cachedSeriesGroups
+        }
         let result = compute()
         cachedSeriesGroups = result
         return result
     }
 
     func categorized(_ compute: () -> [CategorizedShelf]) -> [CategorizedShelf] {
-        if let cachedCategorized { return cachedCategorized }
+        if let cachedCategorized {
+            return cachedCategorized
+        }
         let result = compute()
         cachedCategorized = result
         return result
     }
 
     func seriesRows(columns: Int, _ groups: () -> [MangaSeriesGroup]) -> [ShelfRow<MangaSeriesGroup>] {
-        if let cachedSeriesRows, cachedSeriesRows.columns == columns { return cachedSeriesRows.rows }
+        if let cachedSeriesRows, cachedSeriesRows.columns == columns {
+            return cachedSeriesRows.rows
+        }
         let rows = Self.rows(from: groups(), columns: columns)
         cachedSeriesRows = (columns, rows)
         return rows
     }
 
     func bookRows(columns: Int, _ books: () -> [MangaItem]) -> [ShelfRow<MangaItem>] {
-        if let cachedBookRows, cachedBookRows.columns == columns { return cachedBookRows.rows }
+        if let cachedBookRows, cachedBookRows.columns == columns {
+            return cachedBookRows.rows
+        }
         let rows = Self.rows(from: books(), columns: columns)
         cachedBookRows = (columns, rows)
         return rows

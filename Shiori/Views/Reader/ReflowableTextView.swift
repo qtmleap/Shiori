@@ -80,7 +80,9 @@ struct CoreTextRubyTextView: View {
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.width
                 } action: { newWidth in
-                    if abs(newWidth - width) > 0.5 { width = newWidth }
+                    if abs(newWidth - width) > 0.5 {
+                        width = newWidth
+                    }
                 }
             if width > 0 {
                 ForEach(cache.blocks(
@@ -122,7 +124,9 @@ final class RubyBlockCache {
         lineSpacing: TextLineSpacingPreset = .standard, width: CGFloat,
     ) -> [RubyTextBlock] {
         let next = Key(text: text, ruby: ruby, style: style, lineSpacing: lineSpacing, width: width)
-        if next == key { return cached }
+        if next == key {
+            return cached
+        }
         key = next
         let content = TextChapterContent(title: nil, body: text, rubyAnnotations: ruby)
         var horizontal = style
@@ -213,11 +217,15 @@ private final class RubyBlockView: UIView {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
     func configure(block: RubyTextBlock, color: UIColor) {
         guard block.attributed !== self.block?.attributed || color != self.color else { return }
-        if block.attributed !== self.block?.attributed { lookUp.cancel() }
+        if block.attributed !== self.block?.attributed {
+            lookUp.cancel()
+        }
         self.block = block
         self.color = color
         setNeedsDisplay()

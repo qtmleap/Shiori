@@ -39,7 +39,9 @@ final class EPUBSecurityLimitsTests: XCTestCase {
             XCTAssertEqual(EPUBParser.extractCoverImageFast(from: url) != nil, isAccepted)
 
             let output = url.deletingLastPathComponent().appendingPathComponent("out.epub")
-            func compress() throws { _ = try EPUBCompressor.compress(inputURL: url, outputURL: output, quality: .high) }
+            func compress() throws {
+                _ = try EPUBCompressor.compress(inputURL: url, outputURL: output, quality: .high)
+            }
             if isAccepted {
                 XCTAssertNoThrow(try compress())
             } else {

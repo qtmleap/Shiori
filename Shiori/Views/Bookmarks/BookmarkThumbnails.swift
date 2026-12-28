@@ -85,11 +85,15 @@ enum BookmarkThumbnailCache {
         {
             return cached.preparingForDisplay() ?? cached
         }
-        if Task.isCancelled { return nil }
+        if Task.isCancelled {
+            return nil
+        }
         // Serialized per process so several cold rows of the same book parse the EPUB once
         // (later callers hit `EPUBParser`'s document cache).
         guard let doc = await DocumentOpener.shared.open(epubURL) else { return nil }
-        if Task.isCancelled { return nil }
+        if Task.isCancelled {
+            return nil
+        }
         guard let thumb = await doc.loadThumbnail(at: pageIndex, maxDimension: maxDimension) else { return nil }
         if let cacheURL, let data = thumb.jpegData(compressionQuality: 0.82) {
             try? data.write(to: cacheURL, options: .atomic)

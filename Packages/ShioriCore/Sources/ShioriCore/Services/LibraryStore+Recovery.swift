@@ -54,7 +54,9 @@ extension LibraryStore {
         _ = await optimizationTask?.value
         activeOutboxFlush?.task.cancel()
         resetOutboxBackoff()
-        for task in progressPushDelayTasks.values { task.cancel() }
+        for task in progressPushDelayTasks.values {
+            task.cancel()
+        }
         progressPushDelayTasks.removeAll()
         catalog.cancelRevalidation()
     }
@@ -92,7 +94,9 @@ extension LibraryStore {
         await closeStore()
         if let storeURL = storeSpec.storeURL {
             var files = PersistentStoreFiles(storeURL: storeURL)
-            if let moveStoreFile { files.move = moveStoreFile }
+            if let moveStoreFile {
+                files.move = moveStoreFile
+            }
             _ = try files.backUp(into: corruptedStoreBackupsDirectory)
         }
         do {
@@ -149,7 +153,9 @@ extension LibraryStore {
         await cancelLibraryWork()
         _ = await loadTask?.value
         // Their files would otherwise appear after the directory was emptied.
-        for task in runningImports.values { await task.value }
+        for task in runningImports.values {
+            await task.value
+        }
         try await downloadManager.wipeAllDownloadsAndState()
 
         try jellyfinClient.signOutErasingCredentials()
@@ -157,11 +163,15 @@ extension LibraryStore {
         legacyVerifiedOwners = [:]
 
         await closeStore()
-        if let storeURL = storeSpec.storeURL { try PersistentStoreFiles(storeURL: storeURL).erase() }
+        if let storeURL = storeSpec.storeURL {
+            try PersistentStoreFiles(storeURL: storeURL).erase()
+        }
         try Self.removeIfPresent(corruptedStoreBackupsDirectory)
         try openStore()
 
-        if let legacyStateURL { try Self.removeIfPresent(legacyStateURL) }
+        if let legacyStateURL {
+            try Self.removeIfPresent(legacyStateURL)
+        }
         defaults?.set(true, forKey: Self.legacyMigratedKey)
         try sharedCaches.eraseAll()
         clearMemoryAfterErasure()

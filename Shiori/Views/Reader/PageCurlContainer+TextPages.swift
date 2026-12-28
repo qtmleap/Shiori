@@ -77,7 +77,9 @@ extension PageCurlContainer.Coordinator {
         let slot = min(max(parent.currentSlotIndex, 0), max(0, parent.slots.count - 1))
         displayedPage = ReaderPageAddress(slotIndex: slot, subPageIndex: 0)
         awaitsViewport = pageViewController?.view.window == nil && isTextSlot(slot)
-        if !awaitsViewport { presentFirstPage() }
+        if !awaitsViewport {
+            presentFirstPage()
+        }
     }
 
     private func presentFirstPage() {
@@ -167,7 +169,9 @@ extension PageCurlContainer.Coordinator {
         let progress = isTextSlot(index) ? request.chapterProgress ?? 0 : nil
         let isSameSlot = index == displayedSlotIndex
         if awaitsViewport {
-            if let progress { progressStore.setProgress(progress, forPage: request.pageIndex) }
+            if let progress {
+                progressStore.setProgress(progress, forPage: request.pageIndex)
+            }
         } else if !isSameSlot || progress != nil {
             jump(toSlot: index, progress: progress)
         }

@@ -90,7 +90,9 @@ extension PageCurlContainer.Coordinator {
         if slotPaginationStates.count >= Self.maxReadyLayouts {
             // Far chapters come back from the pagination cache.
             for (slot, state) in slotPaginationStates where abs(slot - displayedSlotIndex) > 2 {
-                if case .ready = state { slotPaginationStates[slot] = nil }
+                if case .ready = state {
+                    slotPaginationStates[slot] = nil
+                }
             }
         }
         slotPaginationStates[index] = .ready(layout)
@@ -187,7 +189,9 @@ extension PageCurlContainer.Coordinator {
             neighbourReloadPending = true
         } else {
             setNeedsNeighbourReload()
-            if !playQueuedSteps() { setNeedsWarmUp() }
+            if !playQueuedSteps() {
+                setNeedsWarmUp()
+            }
         }
     }
 

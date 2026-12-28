@@ -35,7 +35,9 @@ enum JellyfinRequests {
 
         let method = HTTPMethod.get
         let pathSegments = ["QuickConnect", "Connect"]
-        var queryItems: [URLQueryItem] { [URLQueryItem(name: "secret", value: secret)] }
+        var queryItems: [URLQueryItem] {
+            [URLQueryItem(name: "secret", value: secret)]
+        }
     }
 
     struct AuthenticateWithQuickConnect: RequestType {
@@ -53,7 +55,9 @@ enum JellyfinRequests {
 
         let method = HTTPMethod.post
         let pathSegments = ["Users", "AuthenticateWithQuickConnect"]
-        var body: (any Encodable & Sendable)? { Body(secret: secret) }
+        var body: (any Encodable & Sendable)? {
+            Body(secret: secret)
+        }
     }
 
     // MARK: - Signing Out
@@ -74,7 +78,9 @@ enum JellyfinRequests {
         let userId: String
 
         let method = HTTPMethod.get
-        var pathSegments: [String] { ["Users", userId, "Views"] }
+        var pathSegments: [String] {
+            ["Users", userId, "Views"]
+        }
     }
 
     struct UserItems: RequestType {
@@ -84,7 +90,9 @@ enum JellyfinRequests {
         let queryItems: [URLQueryItem]
 
         let method = HTTPMethod.get
-        var pathSegments: [String] { ["Users", userId, "Items"] }
+        var pathSegments: [String] {
+            ["Users", userId, "Items"]
+        }
 
         init(userId: String, query: [(String, String?)]) {
             self.userId = userId
@@ -101,7 +109,9 @@ enum JellyfinRequests {
         let itemId: String
 
         let method = HTTPMethod.get
-        var pathSegments: [String] { ["Users", userId, "Items", itemId, "UserData"] }
+        var pathSegments: [String] {
+            ["Users", userId, "Items", itemId, "UserData"]
+        }
     }
 
     struct UpdateUserData: RequestType {
@@ -112,8 +122,13 @@ enum JellyfinRequests {
         let update: JellyfinUserDataUpdate
 
         let method = HTTPMethod.post
-        var pathSegments: [String] { ["Users", userId, "Items", itemId, "UserData"] }
-        var body: (any Encodable & Sendable)? { update }
+        var pathSegments: [String] {
+            ["Users", userId, "Items", itemId, "UserData"]
+        }
+
+        var body: (any Encodable & Sendable)? {
+            update
+        }
     }
 
     struct SetFavorite: RequestType {
@@ -123,8 +138,13 @@ enum JellyfinRequests {
         let itemId: String
         let isFavorite: Bool
 
-        var method: HTTPMethod { isFavorite ? .post : .delete }
-        var pathSegments: [String] { ["Users", userId, "FavoriteItems", itemId] }
+        var method: HTTPMethod {
+            isFavorite ? .post : .delete
+        }
+
+        var pathSegments: [String] {
+            ["Users", userId, "FavoriteItems", itemId]
+        }
     }
 
     /// Also resets the position on the server.
@@ -135,6 +155,8 @@ enum JellyfinRequests {
         let itemId: String
 
         let method = HTTPMethod.delete
-        var pathSegments: [String] { ["Users", userId, "PlayedItems", itemId] }
+        var pathSegments: [String] {
+            ["Users", userId, "PlayedItems", itemId]
+        }
     }
 }

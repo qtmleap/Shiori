@@ -126,7 +126,9 @@ extension ShioriTests {
         let fixture = try LockHostFixture(lockEnabled: false)
         addTeardownBlock { @MainActor in await fixture.tearDown() }
         fixture.host(RootView(initialReaderLaunch: ReaderLaunchRequest(book: fixture.book, initialPage: 1)))
-        var reader: UIViewController? { fixture.window.rootViewController?.presentedViewController }
+        var reader: UIViewController? {
+            fixture.window.rootViewController?.presentedViewController
+        }
         try await waitUntil("reader") { reader?.viewIfLoaded?.window != nil }
 
         // Raised through the opener, which writes to the same center as a failed save does.

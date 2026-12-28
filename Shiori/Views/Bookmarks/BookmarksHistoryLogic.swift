@@ -9,7 +9,9 @@ enum HistoryDateBucket: CaseIterable, Equatable {
     case earlier
 
     static func bucket(for date: Date, now: Date, calendar: Calendar) -> HistoryDateBucket {
-        if calendar.isDate(date, inSameDayAs: now) { return .today }
+        if calendar.isDate(date, inSameDayAs: now) {
+            return .today
+        }
         if let dayBefore = calendar.date(byAdding: .day, value: -1, to: now),
            calendar.isDate(date, inSameDayAs: dayBefore)
         {

@@ -22,7 +22,9 @@ extension ReaderSlotViewController {
 
     /// Text slots show one discrete page of their chapter instead of the zoomable image surfaces. Nothing scrolls, so
     /// the page view controller handles their swipes exactly like image pages.
-    var isTextSlot: Bool { document.textChapter(in: slot) != nil }
+    var isTextSlot: Bool {
+        document.textChapter(in: slot) != nil
+    }
 
     /// Where this controller sits in the book.
     var page: ReaderPageAddress {

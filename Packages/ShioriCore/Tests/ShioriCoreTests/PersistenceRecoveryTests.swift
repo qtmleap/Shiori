@@ -82,7 +82,9 @@ final class PersistenceRecoveryTests: LibrarySandboxTestCase {
         for suffix in ["", "-wal", "-shm"] {
             let (target, source) = (sandbox.storeURL.path + suffix, intact.storeURL.path + suffix)
             try FileManager.default.removeItem(atPath: target)
-            if FileManager.default.fileExists(atPath: source) { try FileManager.default.copyItem(atPath: source, toPath: target) }
+            if FileManager.default.fileExists(atPath: source) {
+                try FileManager.default.copyItem(atPath: source, toPath: target)
+            }
         }
         signIn(store, "alice")
         let succeeded = await store.retryLoadPersistedState()
@@ -151,7 +153,9 @@ final class PersistenceRecoveryTests: LibrarySandboxTestCase {
             let sandbox = try makeSandbox()
             let store = try await launchCorrupted(sandbox)
             store.moveStoreFile = { source, destination in
-                if source.lastPathComponent == failingFile { throw MoveFailed() }
+                if source.lastPathComponent == failingFile {
+                    throw MoveFailed()
+                }
                 try FileManager.default.moveItem(at: source, to: destination)
             }
             do {

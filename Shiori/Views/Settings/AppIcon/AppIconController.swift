@@ -11,8 +11,13 @@ protocol AppIconApplying {
 
 @MainActor
 struct SystemAppIconApplier: AppIconApplying {
-    var supportsAlternateIcons: Bool { UIApplication.shared.supportsAlternateIcons }
-    var alternateIconName: String? { UIApplication.shared.alternateIconName }
+    var supportsAlternateIcons: Bool {
+        UIApplication.shared.supportsAlternateIcons
+    }
+
+    var alternateIconName: String? {
+        UIApplication.shared.alternateIconName
+    }
 
     func setAlternateIconName(_ name: String?) async throws {
         try await UIApplication.shared.setAlternateIconName(name)
@@ -45,8 +50,13 @@ final class AppIconController {
 
     @ObservationIgnored private let applier: any AppIconApplying
 
-    var isSupported: Bool { applier.supportsAlternateIcons }
-    var isChanging: Bool { pending != nil }
+    var isSupported: Bool {
+        applier.supportsAlternateIcons
+    }
+
+    var isChanging: Bool {
+        pending != nil
+    }
 
     /// `applier` defaults to the system implementation; resolved inside the main-actor init body because default
     /// argument expressions are evaluated in the (nonisolated) caller context.

@@ -48,7 +48,9 @@ extension JellyfinClient {
     static func resolvedServerId(authServerId: String?, publicInfoId: String?, serverURL: String) -> String {
         for candidate in [authServerId, publicInfoId] {
             let trimmed = candidate?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !trimmed.isEmpty { return trimmed }
+            if !trimmed.isEmpty {
+                return trimmed
+            }
         }
         return "url-\(shortDigest(of: JellyfinLibraryScope.normalizedURL(serverURL)))"
     }

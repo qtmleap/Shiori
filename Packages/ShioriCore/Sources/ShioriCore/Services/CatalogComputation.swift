@@ -139,7 +139,9 @@ public enum CatalogComputation {
                 unknownAuthor
             } else {
                 spellingCounts[key]?.max { lhs, rhs in
-                    if lhs.value != rhs.value { return lhs.value < rhs.value }
+                    if lhs.value != rhs.value {
+                        return lhs.value < rhs.value
+                    }
                     return lhs.key.count < rhs.key.count
                 }?.key ?? key
             }
@@ -150,81 +152,17 @@ public enum CatalogComputation {
             ))
         }
         return groups.sorted { lhs, rhs in
-            if lhs.name == unknownAuthor { return false }
-            if rhs.name == unknownAuthor { return true }
+            if lhs.name == unknownAuthor {
+                return false
+            }
+            if rhs.name == unknownAuthor {
+                return true
+            }
             if lhs.books.count != rhs.books.count {
                 return lhs.books.count > rhs.books.count
             }
             return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
         }
-    }
-
-    // MARK: Genre / Year
-
-    public static func genreGroups(from items: [MangaItem], derived: [String: BookDerived],
-                                   otherGenre: String) -> [MangaSeriesGroup]
-    {
-        var bucket: [String: [MangaItem]] = [:]
-        for book in items {
-            let keys: [String] = if !book.genres.isEmpty {
-                book.genres
-            } else if !book.tags.isEmpty {
-                book.tags
-            } else if let imprint = Self.derived(book, derived).imprint {
-                [imprint]
-            } else {
-                [otherGenre]
-            }
-            for key in keys {
-                bucket[key, default: []].append(book)
-            }
-        }
-        return bucket.map { name, books in
-            MangaSeriesGroup(id: "genre-\(name)", name: name, books: sortedByTitle(books, derived: derived))
-        }.sorted { lhs, rhs in
-            if lhs.name == otherGenre { return false }
-            if rhs.name == otherGenre { return true }
-            return lhs.books.count > rhs.books.count
-        }
-    }
-
-    public static func yearGroups(
-        from items: [MangaItem],
-        derived: [String: BookDerived],
-        unknownYear: String,
-        yearLabel: (Int) -> String,
-    ) -> [MangaSeriesGroup] {
-        var bucket: [String: [MangaItem]] = [:]
-        for book in items {
-            let key = book.publicationYear.map(yearLabel) ?? unknownYear
-            bucket[key, default: []].append(book)
-        }
-        return bucket.map { name, books in
-            MangaSeriesGroup(id: "year-\(name)", name: name, books: sortedByTitle(books, derived: derived))
-        }.sorted { lhs, rhs in
-            if lhs.name == unknownYear { return false }
-            if rhs.name == unknownYear { return true }
-            return lhs.name > rhs.name
-        }
-    }
-
-    /// Decorate-sort-undecorate by pre-computed `BookDerived.titleSortKey` (no regex in the comparator).
-    public static func sortedByTitle(_ books: [MangaItem], derived: [String: BookDerived],
-                                     ascending: Bool = true) -> [MangaItem]
-    {
-        let decorated = books.map { ($0, Self.derived($0, derived).titleSortKey) }
-        let wanted: ComparisonResult = ascending ? .orderedAscending : .orderedDescending
-        return decorated.sorted { $0.1.localizedStandardCompare($1.1) == wanted }.map(\.0)
-    }
-
-    /// Books without a valid author come last, whatever script the other names use.
-    public static func sortedByAuthor(_ books: [MangaItem], derived: [String: BookDerived]) -> [MangaItem] {
-        let decorated = books.map { ($0, Self.derived($0, derived).displayAuthor) }
-        return decorated.sorted { lhs, rhs in
-            guard let left = lhs.1 else { return false }
-            guard let right = rhs.1 else { return true }
-            return left.localizedStandardCompare(right) == .orderedAscending
-        }.map(\.0)
     }
 
     // MARK: Recently Added
@@ -235,7 +173,9 @@ public enum CatalogComputation {
         }
         return decorated
             .sorted { lhs, rhs in
-                if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
+                if lhs.1 != rhs.1 {
+                    return lhs.1 > rhs.1
+                }
                 return lhs.0.name.localizedStandardCompare(rhs.0.name) == .orderedAscending
             }
             .prefix(limit)
@@ -261,7 +201,9 @@ public enum CatalogComputation {
             let info = Self.derived(book, derived)
             likedAuthors.formUnion(info.authorKeys)
             likedGenres.formUnion(info.genreKeys)
-            if let imprint = info.imprintKey { likedImprints.insert(imprint) }
+            if let imprint = info.imprintKey {
+                likedImprints.insert(imprint)
+            }
         }
 
         let unreadGroups = allGroups.filter { group in group.books.allSatisfy(\.isUnread) }
@@ -288,14 +230,26 @@ public enum CatalogComputation {
                 let info = Self.derived(book, derived)
                 groupAuthors.formUnion(info.authorKeys)
                 groupGenres.formUnion(info.genreKeys)
-                if let imprint = info.imprintKey { groupImprints.insert(imprint) }
+                if let imprint = info.imprintKey {
+                    groupImprints.insert(imprint)
+                }
             }
             var score = 0
-            if !groupAuthors.isDisjoint(with: likedAuthors) { score += 50 }
-            if !groupGenres.isDisjoint(with: likedGenres) { score += 25 }
-            if !groupImprints.isDisjoint(with: likedImprints) { score += 15 }
-            if group.books.count >= 2 { score += 10 }
-            if group.representativeBook?.primaryImageTag != nil { score += 5 }
+            if !groupAuthors.isDisjoint(with: likedAuthors) {
+                score += 50
+            }
+            if !groupGenres.isDisjoint(with: likedGenres) {
+                score += 25
+            }
+            if !groupImprints.isDisjoint(with: likedImprints) {
+                score += 15
+            }
+            if group.books.count >= 2 {
+                score += 10
+            }
+            if group.representativeBook?.primaryImageTag != nil {
+                score += 5
+            }
 
             var hash: UInt64 = 14695981039346656037 ^ daySeed
             for byte in group.id.utf8 {
@@ -313,7 +267,9 @@ public enum CatalogComputation {
             ))
         }
         ranked.sort { lhs, rhs in
-            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            if lhs.score != rhs.score {
+                return lhs.score > rhs.score
+            }
             return lhs.hash < rhs.hash
         }
 
@@ -324,14 +280,28 @@ public enum CatalogComputation {
         var imprintCounts: [String: Int] = [:]
         var genreCounts: [String: Int] = [:]
         for entry in ranked {
-            if pool.count >= limit { break }
-            if let key = entry.primaryAuthor, authorCounts[key, default: 0] >= 2 { continue }
-            if let key = entry.primaryImprint, imprintCounts[key, default: 0] >= 2 { continue }
-            if let key = entry.primaryGenre, genreCounts[key, default: 0] >= 2 { continue }
+            if pool.count >= limit {
+                break
+            }
+            if let key = entry.primaryAuthor, authorCounts[key, default: 0] >= 2 {
+                continue
+            }
+            if let key = entry.primaryImprint, imprintCounts[key, default: 0] >= 2 {
+                continue
+            }
+            if let key = entry.primaryGenre, genreCounts[key, default: 0] >= 2 {
+                continue
+            }
             pool.append(entry)
-            if let key = entry.primaryAuthor { authorCounts[key, default: 0] += 1 }
-            if let key = entry.primaryImprint { imprintCounts[key, default: 0] += 1 }
-            if let key = entry.primaryGenre { genreCounts[key, default: 0] += 1 }
+            if let key = entry.primaryAuthor {
+                authorCounts[key, default: 0] += 1
+            }
+            if let key = entry.primaryImprint {
+                imprintCounts[key, default: 0] += 1
+            }
+            if let key = entry.primaryGenre {
+                genreCounts[key, default: 0] += 1
+            }
         }
 
         // Interleave so neighbours never share imprint/author when avoidable (pool ≤ limit, keys pre-computed).

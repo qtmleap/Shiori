@@ -11,9 +11,13 @@ extension JellyfinClient {
     /// Returns a cached `Session` for (baseURL, token); creates one (and its `URLSession`) only on first use.
     func makeSession(baseURL: String, token: String? = nil) throws -> Session {
         let cacheKey = "\(baseURL)\u{1F}\(token ?? "")"
-        if let cached = sessionCache[cacheKey] { return cached }
+        if let cached = sessionCache[cacheKey] {
+            return cached
+        }
         let session = try makeUncachedSession(baseURL: baseURL, token: token, authHeader: authHeader(token: token))
-        if sessionCache.count > 8 { sessionCache.removeAll() }
+        if sessionCache.count > 8 {
+            sessionCache.removeAll()
+        }
         sessionCache[cacheKey] = session
         return session
     }
@@ -33,7 +37,9 @@ extension JellyfinClient {
             configuration.protocolClasses = sessionConfiguration.protocolClasses
             configuration.timeoutIntervalForRequest = sessionConfiguration.timeoutIntervalForRequest
         }
-        if let totalTimeout { configuration.timeoutIntervalForResource = totalTimeout }
+        if let totalTimeout {
+            configuration.timeoutIntervalForResource = totalTimeout
+        }
         let redirector = Redirector(behavior: .modify { task, request, _ in
             SameOriginPolicy.redirect(of: task.originalRequest, to: request)
         })
@@ -74,12 +80,18 @@ extension JellyfinClient {
             .serializingData(automaticallyCancelling: true, emptyResponseCodes: Self.allHTTPStatusCodes)
             .response
 
-        if Task.isCancelled { throw CancellationError() }
-        if let error = response.error, Self.isCancellation(error) { throw CancellationError() }
+        if Task.isCancelled {
+            throw CancellationError()
+        }
+        if let error = response.error, Self.isCancellation(error) {
+            throw CancellationError()
+        }
         if let statusCode = response.response?.statusCode, !(200 ..< 300).contains(statusCode) {
             throw JellyfinError.httpError(statusCode: statusCode, message: nil)
         }
-        if let error = response.error { throw mapError(error) }
+        if let error = response.error {
+            throw mapError(error)
+        }
         guard let statusCode = response.response?.statusCode else { throw URLError(.badServerResponse) }
         let value = try await Self.decode(response.data ?? Data(), statusCode: statusCode, for: request)
         try Task.checkCancellation()
@@ -98,7 +110,9 @@ extension JellyfinClient {
             }
             return empty
         }
-        if let raw = data as? R.ResponseType { return raw }
+        if let raw = data as? R.ResponseType {
+            return raw
+        }
         do {
             return try JSONDecoder().decode(R.ResponseType.self, from: data)
         } catch {
@@ -108,7 +122,9 @@ extension JellyfinClient {
 
     /// The error callers know, for one of Alamofire's. Everything else is returned as it is.
     func mapError(_ error: any Error) -> any Error {
-        if Self.isCancellation(error) { return CancellationError() }
+        if Self.isCancellation(error) {
+            return CancellationError()
+        }
         guard let error = error as? AFError else { return error }
         switch error {
             case let .responseValidationFailed(reason: .unacceptableStatusCode(code)):
@@ -125,7 +141,9 @@ extension JellyfinClient {
     }
 
     private static func isCancellation(_ error: any Error) -> Bool {
-        if error is CancellationError || (error as? URLError)?.code == .cancelled { return true }
+        if error is CancellationError || (error as? URLError)?.code == .cancelled {
+            return true
+        }
         guard let error = error as? AFError else { return false }
         return error.isExplicitlyCancelledError || error.underlyingError.map(isCancellation) ?? false
     }

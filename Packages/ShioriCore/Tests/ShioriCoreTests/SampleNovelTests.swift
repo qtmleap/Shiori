@@ -68,7 +68,9 @@ final class SampleNovelTests: XCTestCase {
                 let range = NSRange(location: ruby.location, length: ruby.length)
                 readings[(body as NSString).substring(with: range)] = ruby.reading
             }
-            if body.contains("栞") { chaptersWithMatch += 1 }
+            if body.contains("栞") {
+                chaptersWithMatch += 1
+            }
         }
         XCTAssertEqual(readings["栞"], "しおり")
         XCTAssertEqual(readings["珈琲"], "コーヒー")

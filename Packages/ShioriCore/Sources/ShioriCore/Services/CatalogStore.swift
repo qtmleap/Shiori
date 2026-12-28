@@ -34,10 +34,10 @@ public final class CatalogStore {
 
     // MARK: Storage (not observed directly)
 
-    @ObservationIgnored private var storage: [MangaItem] = []
+    @ObservationIgnored private(set) var storage: [MangaItem] = []
     @ObservationIgnored private var indexById: [String: Int] = [:]
     /// Live ID → item map maintained alongside `storage` (true O(1) `booksById`).
-    @ObservationIgnored private var itemsById: [String: MangaItem] = [:]
+    @ObservationIgnored private(set) var itemsById: [String: MangaItem] = [:]
     @ObservationIgnored private(set) var derivedById: [String: BookDerived] = [:]
     @ObservationIgnored private(set) var revalidateTask: Task<Void, Never>?
     @ObservationIgnored private var cachedRandom: RandomCacheEntry?
@@ -50,67 +50,31 @@ public final class CatalogStore {
 
     public init() {}
 
-    // MARK: Book Access
-
-    /// All books (live values). Subscribes the caller to `revision`.
-    public var books: [MangaItem] {
-        _ = revision
-        return storage
-    }
-
-    public var isEmpty: Bool {
-        _ = revision
-        return storage.isEmpty
-    }
-
-    public var count: Int {
-        _ = revision
-        return storage.count
-    }
-
-    /// O(1) live lookup. Always returns current reading progress (unlike snapshot group copies).
-    public func book(id: String) -> MangaItem? {
-        _ = revision
-        return itemsById[id]
-    }
-
-    /// O(k) live lookup preserving the given order; unknown IDs are skipped.
-    public func books(ids: [String]) -> [MangaItem] {
-        _ = revision
-        return ids.compactMap { itemsById[$0] }
-    }
-
-    /// Live ID → item dictionary (maintained incrementally; returning it is O(1) copy-on-write).
-    public var booksById: [String: MangaItem] {
-        _ = revision
-        return itemsById
-    }
-
-    /// Returns the live copy of `book` (falls back to `book` when it is no longer in the catalog).
-    public func live(_ item: MangaItem) -> MangaItem {
-        book(id: item.id) ?? item
-    }
-
-    /// Pre-computed derived keys for a catalog book (computed on demand for unknown books).
-    public func derived(for book: MangaItem) -> BookDerived {
-        if let cached = derivedById[book.id], let stored = peek(id: book.id), stored.hasSameCatalogFields(as: book) {
-            return cached
-        }
-        return BookDerived(book: book)
-    }
-
-    public func derived(forBookId id: String) -> BookDerived? {
-        derivedById[id]
-    }
-
     // MARK: Derived Groupings (stale-while-revalidate, O(1))
 
-    public var allSeriesGroups: [MangaSeriesGroup] { snapshot.allSeriesGroups }
-    public var allAuthorGroups: [MangaSeriesGroup] { snapshot.allAuthorGroups }
-    public var discoverAuthorGroups: [MangaSeriesGroup] { snapshot.discoverAuthorGroups }
-    public var discoverTitleGroups: [MangaSeriesGroup] { snapshot.discoverTitleGroups }
-    public var seriesIndex: [String: [String]] { snapshot.seriesIndex }
-    public var authorIndex: [String: [String]] { snapshot.authorIndex }
+    public var allSeriesGroups: [MangaSeriesGroup] {
+        snapshot.allSeriesGroups
+    }
+
+    public var allAuthorGroups: [MangaSeriesGroup] {
+        snapshot.allAuthorGroups
+    }
+
+    public var discoverAuthorGroups: [MangaSeriesGroup] {
+        snapshot.discoverAuthorGroups
+    }
+
+    public var discoverTitleGroups: [MangaSeriesGroup] {
+        snapshot.discoverTitleGroups
+    }
+
+    public var seriesIndex: [String: [String]] {
+        snapshot.seriesIndex
+    }
+
+    public var authorIndex: [String: [String]] {
+        snapshot.authorIndex
+    }
 
     /// O(1) prefix of the pre-computed top-60 list for `limit <= 60`.
     public func recentlyAddedSeries(limit: Int = 12) -> [MangaSeriesGroup] {
@@ -161,7 +125,9 @@ public final class CatalogStore {
     }
 
     private func overflow(key: String, generation: Int, compute: () -> [MangaSeriesGroup]) -> [MangaSeriesGroup] {
-        if let cached = cachedOverflow[key], cached.generation == generation { return cached.groups }
+        if let cached = cachedOverflow[key], cached.generation == generation {
+            return cached.groups
+        }
         let result = compute()
         cachedOverflow[key] = (generation, result)
         return result
@@ -233,7 +199,9 @@ public final class CatalogStore {
         while snapshot.generation != catalogGeneration || revalidateTask != nil {
             if let task = revalidateTask {
                 await task.value
-                if revalidateTask == task { revalidateTask = nil }
+                if revalidateTask == task {
+                    revalidateTask = nil
+                }
             } else {
                 scheduleRevalidate()
             }
@@ -308,12 +276,18 @@ public final class CatalogStore {
         itemsById = items
     }
 
-    func contains(id: String) -> Bool { indexById[id] != nil }
+    func contains(id: String) -> Bool {
+        indexById[id] != nil
+    }
 
     /// Raw storage read without observation (internal bookkeeping).
-    func peek(id: String) -> MangaItem? { itemsById[id] }
+    func peek(id: String) -> MangaItem? {
+        itemsById[id]
+    }
 
-    func peekAll() -> [MangaItem] { storage }
+    func peekAll() -> [MangaItem] {
+        storage
+    }
 
     func insert(_ items: [MangaItem], atFront: Bool) {
         insert(items.map { ($0, nil) }, atFront: atFront)
@@ -347,7 +321,9 @@ public final class CatalogStore {
     func remove(ids: Set<String>) {
         guard !ids.isEmpty, ids.contains(where: { indexById[$0] != nil }) else { return }
         storage.removeAll { ids.contains($0.id) }
-        for id in ids { derivedById.removeValue(forKey: id) }
+        for id in ids {
+            derivedById.removeValue(forKey: id)
+        }
         reindex()
         invalidateDerived()
     }

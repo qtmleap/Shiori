@@ -13,7 +13,9 @@ struct OptimizationProgressSheet: View {
 
     private var activeBookId: String? {
         libraryStore.optimizationItems.first { item in
-            if case .processing = item.status { return true }
+            if case .processing = item.status {
+                return true
+            }
             return false
         }?.id
     }

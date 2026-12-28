@@ -13,7 +13,9 @@ final class DownloadCompletionRecordTests: LibrarySandboxTestCase {
         signIn(sandbox.launch(), "alice")
     }
 
-    private var recordsOnDisk: [PersistedDownloadCompletion] { DownloadTransferLedger(fileURL: sandbox.ledgerURL).completions }
+    private var recordsOnDisk: [PersistedDownloadCompletion] {
+        DownloadTransferLedger(fileURL: sandbox.ledgerURL).completions
+    }
 
     private func persistedRow() async throws -> MangaItem? {
         try await sandbox.persisted().books.first { $0.id == "jf-1" }

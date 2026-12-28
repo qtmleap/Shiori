@@ -97,51 +97,13 @@ public final class CoverImageCache {
         }
     }
 
-    // MARK: - Keys & Requests
-
-    /// Stable cache key for a book's cover. Includes `primaryImageTag` so a changed server artwork busts the cache.
-    public nonisolated static func cacheKey(bookId: String, imageTag: String?) -> String {
-        if let imageTag, !imageTag.isEmpty {
-            return "\(bookId)#\(imageTag)"
-        }
-        return bookId
-    }
-
-    public nonisolated static func cacheKey(for item: MangaItem) -> String {
-        cacheKey(bookId: item.id, imageTag: item.primaryImageTag)
-    }
-
-    private static func placeholderURL(forKey key: String) -> URL {
-        var safe = String()
-        safe.reserveCapacity(key.count)
-        for scalar in key.unicodeScalars {
-            let value = scalar.value
-            let isSafe = (value >= 48 && value <= 57) || (value >= 65 && value <= 90) || (value >= 97 && value <= 122) ||
-                value ==
-                45 || value == 95
-            safe.unicodeScalars.append(isSafe ? scalar : UnicodeScalar(95)!)
-        }
-        return URL(string: "shiori-cover://\(safe)")!
-    }
-
-    /// The single request builder used for every lookup / store / load, so memory-cache keys always match
-    /// (Nuke's memory key includes `imageID` **and** processors).
-    /// Remote loads do not write to the caches themselves, because Nuke could not tell that the key was invalidated.
-    private func request(forKey key: String, remoteRequest: URLRequest? = nil) -> ImageRequest {
-        var request = ImageRequest(
-            urlRequest: remoteRequest ?? URLRequest(url: Self.placeholderURL(forKey: key)),
-            processors: [.resize(size: Self.remoteCoverSize)],
-            options: remoteRequest == nil ? [] : [.disableMemoryCacheWrites, .disableDiskCacheWrites],
-        )
-        request.imageID = "shiori-cover/\(key)"
-        return request
-    }
-
     // MARK: - Synchronous Lookup
 
     /// Memory-only O(1) lookup safe to call synchronously inside SwiftUI `body` (zero disk I/O).
     public func cachedImage(forKey key: String) -> UIImage? {
-        if let hit = decodedCovers.object(forKey: key as NSString) { return hit }
+        if let hit = decodedCovers.object(forKey: key as NSString) {
+            return hit
+        }
         guard let image = pipeline.cache.cachedImage(for: request(forKey: key), caches: [.memory])?.image else { return nil }
         remember(image, forKey: key)
         return image
@@ -219,7 +181,9 @@ public final class CoverImageCache {
         remoteRequest: URLRequest?,
     ) async -> UIImage? {
         let key = Self.cacheKey(bookId: bookId, imageTag: imageTag)
-        if let hit = cachedImage(forKey: key) { return hit }
+        if let hit = cachedImage(forKey: key) {
+            return hit
+        }
 
         let startGeneration = generation
         let entry: InFlightLoad
@@ -257,7 +221,9 @@ public final class CoverImageCache {
                 self?.releaseWaiter(forKey: key, token: token)
             }
         }
-        if Task.isCancelled { return nil }
+        if Task.isCancelled {
+            return nil
+        }
         entry.waiters = max(0, entry.waiters - 1)
         guard isCurrent(startGeneration, forKey: key) else { return cachedImage(forKey: key) }
         return result
@@ -297,7 +263,9 @@ public final class CoverImageCache {
 
     /// The only place where a load publishes its result.
     private func finishLoad(forKey key: String, token: UUID, generation: UInt64, resolved: ResolvedCover?) {
-        if inFlight[key]?.token == token { inFlight[key] = nil }
+        if inFlight[key]?.token == token {
+            inFlight[key] = nil
+        }
         guard let resolved, isCurrent(generation, forKey: key) else { return }
         storeInMemory(resolved.image, forKey: key)
         if !resolved.isOnDisk, !Task.isCancelled {
@@ -323,7 +291,9 @@ public final class CoverImageCache {
         if let disk = pipeline.cache.cachedImage(for: placeholderRequest, caches: [.disk])?.image {
             return ResolvedCover(image: disk, isOnDisk: true)
         }
-        if Task.isCancelled { return nil }
+        if Task.isCancelled {
+            return nil
+        }
 
         // 2. Local EPUB: down-sampled fast extraction (no document cache pollution, no full-resolution decode).
         if let localFileURL, FileManager.default.fileExists(atPath: localFileURL.path),
@@ -331,7 +301,9 @@ public final class CoverImageCache {
         {
             return ResolvedCover(image: extracted)
         }
-        if Task.isCancelled { return nil }
+        if Task.isCancelled {
+            return nil
+        }
 
         // 3. Remote Jellyfin artwork via the pipeline.
         guard let remoteRequest, let image = try? await pipeline.image(for: remoteRequest) else { return nil }
@@ -383,7 +355,9 @@ public final class CoverImageCache {
         generation &+= 1
         clearedGeneration = generation
         invalidatedKeys.removeAll()
-        for entry in inFlight.values { entry.task.cancel() }
+        for entry in inFlight.values {
+            entry.task.cancel()
+        }
         inFlight.removeAll()
         decodedCovers.removeAllObjects()
         pipeline.cache.removeAll()

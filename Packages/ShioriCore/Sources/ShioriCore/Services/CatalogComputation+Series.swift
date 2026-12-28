@@ -10,7 +10,9 @@ extension CatalogComputation {
         var buckets: [String: [MangaItem]] = [:]
         for book in items {
             let name = Self.derived(book, derived).seriesName
-            if buckets[name] == nil { names.append(name) }
+            if buckets[name] == nil {
+                names.append(name)
+            }
             buckets[name, default: []].append(book)
         }
         return names.map { name in
@@ -46,7 +48,9 @@ extension CatalogComputation {
         // Decorate: compute each group's activity date once instead of inside the comparator.
         groups.map { ($0, $0.latestActivityDate) }
             .sorted { lhs, rhs in
-                if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
+                if lhs.1 != rhs.1 {
+                    return lhs.1 > rhs.1
+                }
                 return lhs.0.name.localizedStandardCompare(rhs.0.name) == .orderedAscending
             }
             .map(\.0)

@@ -76,7 +76,9 @@ final class EPUBDocumentReplacementTests: XCTestCase {
     func testReplacementWhileOpeningNeverPersistsTheOldStructure() throws {
         for isAlreadyCached in [false, true] {
             let url = try writeArchive(pages("a"))
-            if isAlreadyCached { _ = try EPUBParser.open(url: url) }
+            if isAlreadyCached {
+                _ = try EPUBParser.open(url: url)
+            }
 
             let document = try EPUBParser.open(url: url, persistMeta: true) {
                 try replace(url, with: pages("b", count: 5, width: 90))
@@ -133,7 +135,11 @@ private final class LockedWidths: @unchecked Sendable {
     private let lock = NSLock()
     private var storage: [CGFloat?] = []
 
-    var values: [CGFloat?] { lock.withLock { storage } }
+    var values: [CGFloat?] {
+        lock.withLock { storage }
+    }
 
-    func append(_ width: CGFloat?) { lock.withLock { storage.append(width) } }
+    func append(_ width: CGFloat?) {
+        lock.withLock { storage.append(width) }
+    }
 }

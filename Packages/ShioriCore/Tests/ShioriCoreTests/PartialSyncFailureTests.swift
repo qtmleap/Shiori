@@ -23,7 +23,9 @@ final class PartialSyncFailureTests: MockDeviceTestCase {
     func testForbiddenEditWithSuccessfulListingIsAPartialFailure() async throws {
         let server = makeServer(["1": .init(), "2": .init(), "new": .init()])
         let device = try await makeDevice(server, ["1", "2"])
-        for id in ["1", "2"] { device.store.toggleFavorite(bookId: "jf-\(id)") }
+        for id in ["1", "2"] {
+            device.store.toggleFavorite(bookId: "jf-\(id)")
+        }
         server.setStatus(403, itemId: "1")
         device.signIn()
 
@@ -62,7 +64,9 @@ final class PartialSyncFailureTests: MockDeviceTestCase {
         for status in [401, 500] {
             let server = makeServer(["1": .init(), "2": .init(), "3": .init()])
             let device = try await makeDevice(server, ["1", "2", "3"])
-            for id in ["1", "2", "3"] { device.store.toggleFavorite(bookId: "jf-\(id)") }
+            for id in ["1", "2", "3"] {
+                device.store.toggleFavorite(bookId: "jf-\(id)")
+            }
             server.setStatus(status, itemId: "1")
             device.signIn()
 
@@ -112,8 +116,13 @@ final class PartialSyncFailureTests: MockDeviceTestCase {
 final class DownloadAuthenticationTests: XCTestCase {
     private var harness: DownloadHarness!
 
-    override func setUp() async throws { harness = try DownloadHarness() }
-    override func tearDown() async throws { harness.tearDown() }
+    override func setUp() async throws {
+        harness = try DownloadHarness()
+    }
+
+    override func tearDown() async throws {
+        harness.tearDown()
+    }
 
     func testOnlyA401OfTheCurrentLoginMarksIt() async throws {
         let store = LibraryStore(jellyfinClient: harness.client, downloadManager: harness.manager, inMemoryStore: true)

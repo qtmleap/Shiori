@@ -85,7 +85,13 @@ struct WebtoonTextFeed<Cell: View>: View {
         let isInline = !style.vertical && textPages.contains(target)
         _ = position.jump(to: target, progress: isInline ? progress : 0)
         currentPage = target
-        proxy.scrollTo(target, anchor: .top)
+        // A measured cell goes straight to the position, since going through its top first races the restore.
+        // It is deferred so that the command is not issued inside this view update.
+        switch position.aim() {
+            case let .scroll(anchor): Task { proxy.scrollTo(target, anchor: anchor) }
+            case nil: proxy.scrollTo(target, anchor: .top)
+            default: break
+        }
         checkRestore(proxy)
     }
 
@@ -168,6 +174,13 @@ final class WebtoonTextPosition {
     func cancelRestore() {
         pending = nil
         hasUserScrolled = true
+    }
+
+    /// Starts a jump into a measured cell (`.none`: already there); `nil` while it still has to be materialized.
+    func aim() -> Action? {
+        guard let pending, let page, let height = layout?.viewport.height,
+              let frame = previousFrames[page], frame.height > 0 else { return nil }
+        return restore(pending, frame: frame, height: height)
     }
 
     /// The restore command to issue again when the latest sample shows it has not landed. Bounded per chapter height.
@@ -376,7 +389,9 @@ final class WebtoonTextPosition {
         alignedHeight = frame.height
         retries = 0
         // Short final chapters can be clamped by the end of the book.
-        if frame.height < height { pending = nil }
+        if frame.height < height {
+            pending = nil
+        }
         ignoresNextScroll = true
         return .scroll(UnitPoint(x: 0.5, y: fraction))
     }

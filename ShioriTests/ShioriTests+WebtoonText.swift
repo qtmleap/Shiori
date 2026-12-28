@@ -284,7 +284,9 @@ extension ShioriTests {
             EPUBDocument.defaultPageMaxPixelDimension = previousPixelLimit
         }
 
-        func feed() -> UIScrollView? { host.view.descendants(of: UIScrollView.self).first }
+        func feed() -> UIScrollView? {
+            host.view.descendants(of: UIScrollView.self).first
+        }
         func atProgress(_ value: Double) -> Bool {
             guard let scroll = feed() else { return false }
             let span = scroll.contentSize.height - scroll.bounds.height
@@ -342,7 +344,9 @@ extension ShioriTests {
             EPUBDocument.defaultPageMaxPixelDimension = previousPixelLimit
         }
 
-        func feed() -> UIScrollView? { host.view.descendants(of: UIScrollView.self).first }
+        func feed() -> UIScrollView? {
+            host.view.descendants(of: UIScrollView.self).first
+        }
         guard await waitForWebtoon("vertical feed", until: {
             guard let scroll = feed() else { return false }
             return scroll.bounds.height > 0 && scroll.contentSize.height > scroll.bounds.height * 1.5
@@ -364,7 +368,9 @@ extension ShioriTests {
         var matches = 0
         while ContinuousClock.now < deadline {
             matches = condition() ? matches + 1 : 0
-            if matches == 3 { return true }
+            if matches == 3 {
+                return true
+            }
             try? await Task.sleep(for: .milliseconds(40))
         }
         XCTFail("Timed out waiting for Webtoon \(label)", file: file, line: line)

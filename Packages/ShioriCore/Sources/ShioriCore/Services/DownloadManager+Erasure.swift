@@ -7,7 +7,9 @@ struct LocalFileErasureError: LocalizedError {
     /// Files of books deleted earlier are still there. They no longer say whose they were.
     let leftoverError: (any Error)?
 
-    var errorDescription: String? { PersistenceRecoveryError.filesNotErased.errorDescription }
+    var errorDescription: String? {
+        PersistenceRecoveryError.filesNotErased.errorDescription
+    }
 }
 
 extension DownloadManager {
@@ -25,7 +27,9 @@ extension DownloadManager {
         } catch {
             leftoverError = error
             // The directory itself is not readable, so nothing is known about any file.
-            for item in items { failures[item.id] = error }
+            for item in items {
+                failures[item.id] = error
+            }
         }
         for item in items where failures[item.id] == nil {
             ledger.discardCompletion(bookId: item.id)
@@ -54,7 +58,9 @@ extension DownloadManager {
             var candidates = Set(namesByStem[item.id] ?? [])
             // Left behind by an interrupted replacement (see `DownloadCommitContext.install(at:)`).
             candidates.formUnion(hiddenNames.filter { $0.hasPrefix(".\(item.id).") })
-            if let name = item.localFileName, existing.contains(name) { candidates.insert(name) }
+            if let name = item.localFileName, existing.contains(name) {
+                candidates.insert(name)
+            }
             namesByBook[item.id] = candidates
         }
         var sizes: [String: Int64] = [:]

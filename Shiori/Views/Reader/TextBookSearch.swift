@@ -20,8 +20,13 @@ struct TextSearchMatch: Identifiable, Hashable, Sendable {
     let matchedText: String
     let snippetSuffix: String
 
-    var id: Position { Position(chapterIndex: chapterIndex, matchOffset: matchOffset) }
-    var snippet: String { snippetPrefix + matchedText + snippetSuffix }
+    var id: Position {
+        Position(chapterIndex: chapterIndex, matchOffset: matchOffset)
+    }
+
+    var snippet: String {
+        snippetPrefix + matchedText + snippetSuffix
+    }
 }
 
 struct TextSearchResult: Equatable, Sendable {
@@ -35,7 +40,9 @@ struct TextSearchResult: Equatable, Sendable {
         let chapterTitle: String?
         var matches: [TextSearchMatch]
 
-        var id: Int { chapterIndex }
+        var id: Int {
+            chapterIndex
+        }
     }
 
     var chapterGroups: [ChapterGroup] {
@@ -102,7 +109,9 @@ struct TextBookSearch: Sendable {
         for chapter in chapters {
             guard !Task.isCancelled else { break }
             append(matchesOf: needle, in: chapter, limit: limit, to: &result)
-            if result.isTruncated { break }
+            if result.isTruncated {
+                break
+            }
         }
         return result
     }
@@ -159,7 +168,9 @@ struct TextBookSearch: Sendable {
                 result.append(character)
                 continue
             }
-            if result.last != " " { result.append(" ") }
+            if result.last != " " {
+                result.append(" ")
+            }
         }
         return result
     }

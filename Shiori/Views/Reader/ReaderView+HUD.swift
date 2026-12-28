@@ -47,7 +47,9 @@ extension ReaderView {
                 },
                 onToggleLoupe: {
                     loupeModeActive.toggle()
-                    if !loupeModeActive { loupe.end() }
+                    if !loupeModeActive {
+                        loupe.end()
+                    }
                 },
                 onBookmark: { showBookmarkEditor() },
                 onSearch: document?.hasTextPages == true ? { showingTextSearch = true } : nil,
@@ -106,7 +108,9 @@ extension ReaderView {
                         onShowThumbnails: { showingThumbnailsSheet = true },
                         onToggleLoupe: {
                             loupeModeActive.toggle()
-                            if !loupeModeActive { loupe.end() }
+                            if !loupeModeActive {
+                                loupe.end()
+                            }
                         },
                     )
                 }

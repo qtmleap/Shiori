@@ -217,10 +217,14 @@ public struct JellyfinBaseItem: Codable, Identifiable, Hashable, Sendable {
         case runTimeTicks = "RunTimeTicks"
     }
 
-    public var primaryImageTag: String? { imageTags?["Primary"] }
+    public var primaryImageTag: String? {
+        imageTags?["Primary"]
+    }
 
     public var isDirectory: Bool {
-        if isFolder == true { return true }
+        if isFolder == true {
+            return true
+        }
         return ["CollectionFolder", "Folder", "UserView", "BoxSet", "Series"].contains(type ?? "")
     }
 
@@ -231,7 +235,9 @@ public struct JellyfinBaseItem: Codable, Identifiable, Hashable, Sendable {
     }
 
     public var resolvedYear: Int? {
-        if let productionYear, productionYear > 1900 { return productionYear }
+        if let productionYear, productionYear > 1900 {
+            return productionYear
+        }
         if let premiereDate, premiereDate.count >= 4, let y = Int(premiereDate.prefix(4)), y > 1900 {
             return y
         }
@@ -290,7 +296,9 @@ public struct JellyfinUserData: Codable, Hashable, Sendable {
         self.playedPercentage = playedPercentage
     }
 
-    public var parsedLastPlayedDate: Date? { JellyfinDateCoding.parse(lastPlayedDate) }
+    public var parsedLastPlayedDate: Date? {
+        JellyfinDateCoding.parse(lastPlayedDate)
+    }
 
     enum CodingKeys: String, CodingKey {
         case playbackPositionTicks = "PlaybackPositionTicks"

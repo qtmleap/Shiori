@@ -39,14 +39,18 @@ final class ComicInfoParsingTests: XCTestCase {
             Row("empty", "<Title> </Title><Series/>", ComicInfo()),
             Row("nested ones do not count", "<Pages><Page Image=\"0\"><Title>p</Title></Page></Pages>", ComicInfo()),
         ]
-        for row in table { XCTAssertEqual(info(row.fields), row.expected, row.name) }
+        for row in table {
+            XCTAssertEqual(info(row.fields), row.expected, row.name)
+        }
         for number in ["", "x", "-1", "1a", "1e3", "nan", "0x10", "½", "1,5"] {
             XCTAssertNil(info("<Number>\(number)</Number>")?.number, number)
         }
     }
 
     func testOtherDocumentsAreNoComicInfo() {
-        for xml in ["", "no xml", "<package><Series>S</Series></package>"] { XCTAssertNil(ComicInfo(xml: xml), xml) }
+        for xml in ["", "no xml", "<package><Series>S</Series></package>"] {
+            XCTAssertNil(ComicInfo(xml: xml), xml)
+        }
         XCTAssertEqual(ComicInfo(xml: "\u{FEFF}<ComicInfo><Series>S</Series></ComicInfo>")?.series, "S", "byte order mark")
     }
 

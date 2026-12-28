@@ -40,9 +40,13 @@ struct TextSearchSheet: View {
         _query = State(initialValue: initialQuery)
     }
 
-    private var palette: ShioriPalette { ShioriPalette(appearance: appearance) }
+    private var palette: ShioriPalette {
+        ShioriPalette(appearance: appearance)
+    }
 
-    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     var body: some View {
         NavigationStack {
@@ -65,7 +69,9 @@ struct TextSearchSheet: View {
         .shioriSheetStyle(appearance)
         .onAppear {
             // With the results of the last search on screen the keyboard would only cover them.
-            if trimmedQuery.isEmpty { isFieldFocused = true }
+            if trimmedQuery.isEmpty {
+                isFieldFocused = true
+            }
         }
         .task {
             let document = document

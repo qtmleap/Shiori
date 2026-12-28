@@ -4,7 +4,9 @@ public enum ReadingDirection: String, Codable, CaseIterable, Identifiable, Senda
     case rtl
     case ltr
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 
     public var label: String {
         switch self {
@@ -13,14 +15,18 @@ public enum ReadingDirection: String, Codable, CaseIterable, Identifiable, Senda
         }
     }
 
-    public var shortLabel: String { label }
+    public var shortLabel: String {
+        label
+    }
 }
 
 public enum ReaderLayoutMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case paged
     case webtoon
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 
     public var label: String {
         switch self {
@@ -35,7 +41,9 @@ public enum PageTransitionStyle: String, Codable, CaseIterable, Identifiable, Se
     case slide
     case fade
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 
     public var label: String {
         switch self {
@@ -51,7 +59,9 @@ public enum SpreadMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case single
     case double
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 
     public var label: String {
         switch self {
@@ -74,7 +84,9 @@ public enum ReaderInteractionMode: String, Codable, CaseIterable, Identifiable, 
     case kindle
     case books
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 
     public var label: String {
         switch self {
@@ -101,7 +113,9 @@ public enum ReaderInteractionMode: String, Codable, CaseIterable, Identifiable, 
         switch self {
             case .kindle:
                 // Top strip toggles HUD; generous 72% reading side advances; 28% opposite edge goes back
-                if y < 0.18 { return .toggleHUD }
+                if y < 0.18 {
+                    return .toggleHUD
+                }
                 if direction == .rtl {
                     return x < 0.72 ? .nextPage : .previousPage
                 } else {

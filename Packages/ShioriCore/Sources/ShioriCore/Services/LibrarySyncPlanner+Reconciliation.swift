@@ -109,7 +109,9 @@ extension LibrarySyncPlanner {
         let scope: JellyfinLibraryScope
         let verifiedLegacyOwner: JellyfinLibraryScope?
 
-        func owns(_ book: MangaItem) -> Bool { scope.owns(book, verifiedLegacyOwner: verifiedLegacyOwner) }
+        func owns(_ book: MangaItem) -> Bool {
+            scope.owns(book, verifiedLegacyOwner: verifiedLegacyOwner)
+        }
     }
 
     private static func resolve(
@@ -126,14 +128,18 @@ extension LibrarySyncPlanner {
         if let row = rows.hidden.byId[patch.bookId] {
             return owner.owns(row) && !claimed.contains(row.id) ? .hidden(row) : .collision
         }
-        if reservedIds.contains(patch.bookId) { return .collision }
+        if reservedIds.contains(patch.bookId) {
+            return .collision
+        }
         if let row = rows.active.firstAdoptable(jellyfinItemId: patch.jellyfinItemId, owner: owner, claimed: claimed) {
             return .active(row)
         }
         if let row = rows.hidden.firstAdoptable(jellyfinItemId: patch.jellyfinItemId, owner: owner, claimed: claimed) {
             return .hidden(row)
         }
-        if claimed.contains(patch.bookId) { return .collision }
+        if claimed.contains(patch.bookId) {
+            return .collision
+        }
         return .new
     }
 
@@ -145,7 +151,9 @@ extension LibrarySyncPlanner {
         init(_ rows: [MangaItem]) {
             byId.reserveCapacity(rows.count)
             for row in rows {
-                if byId[row.id] == nil { byId[row.id] = row }
+                if byId[row.id] == nil {
+                    byId[row.id] = row
+                }
                 if row.source == .jellyfin, let jfId = row.jellyfinItemId {
                     byJellyfinId[jfId, default: []].append(row)
                 }

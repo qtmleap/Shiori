@@ -71,7 +71,9 @@ extension EPUBDocument {
         fingerprint: EPUBFileFingerprint,
     ) -> EPUBDocument? {
         let imagesExist = record.pages.allSatisfy { page in
-            if page.isText { return true }
+            if page.isText {
+                return true
+            }
             guard let path = page.imagePath.map(EPUBParser.normalizePath) else { return false }
             return entryLookup[path] != nil || entryLookup[path.lowercased()] != nil
         }

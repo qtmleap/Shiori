@@ -140,7 +140,9 @@ struct SeriesHeaderCard: View {
                 best = (index, date)
             }
         }
-        if let best { return best.index }
+        if let best {
+            return best.index
+        }
         return states.firstIndex(where: { !$0.isCompleted }) ?? (states.isEmpty ? nil : 0)
     }
 

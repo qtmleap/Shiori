@@ -187,14 +187,18 @@ final class FakeCredentialStore: JellyfinCredentialStoring, @unchecked Sendable 
     /// Called on the reading thread after each `read(forKey:)`, before it returns.
     var onRead: (@Sendable () -> Void)?
 
-    var values: [String: String] { state.withLock { $0.values } }
+    var values: [String: String] {
+        state.withLock { $0.values }
+    }
 
     func setFailures(saves: Bool, deletes: Bool) {
         state.withLock { ($0.savesFail, $0.deletesFail) = (saves, deletes) }
     }
 
     /// A Keychain that cannot tell whether a value is there.
-    func setReadsFail(_ fail: Bool) { state.withLock { $0.readsFail = fail } }
+    func setReadsFail(_ fail: Bool) {
+        state.withLock { $0.readsFail = fail }
+    }
 
     func save(_ value: String, forKey key: String) -> Bool {
         onAccess?()

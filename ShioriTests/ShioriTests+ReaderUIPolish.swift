@@ -140,14 +140,18 @@ private final class FadeReader {
     @Observable
     final class Model {
         var slot: Int
-        init(slot: Int) { self.slot = slot }
+        init(slot: Int) {
+            self.slot = slot
+        }
     }
 
     private struct Host: View {
         @Bindable var model: Model
         let container: (Binding<Int>) -> PageCurlContainer
 
-        var body: some View { container($model.slot).ignoresSafeArea() }
+        var body: some View {
+            container($model.slot).ignoresSafeArea()
+        }
     }
 
     static let textSlot = 4
@@ -210,7 +214,9 @@ private final class FadeReader {
 
     // MARK: On screen
 
-    var visible: ReaderSlotViewController? { pages.viewControllers?.first as? ReaderSlotViewController }
+    var visible: ReaderSlotViewController? {
+        pages.viewControllers?.first as? ReaderSlotViewController
+    }
 
     /// UIKit runs a cross-dissolve as a transition on the container's own layer.
     var isDissolving: Bool {

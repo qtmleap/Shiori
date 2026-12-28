@@ -26,7 +26,9 @@ extension JellyfinClient {
 
     /// The server requests of the sign-in screen. Nothing is stored or active before `installSession(_:)`.
     public var loginProvider: any JellyfinAuthProvider {
-        if let cachedLoginProvider { return cachedLoginProvider }
+        if let cachedLoginProvider {
+            return cachedLoginProvider
+        }
         let provider = makeLoginProvider()
         cachedLoginProvider = provider
         return provider
