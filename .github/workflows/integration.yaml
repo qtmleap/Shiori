@@ -5,8 +5,7 @@
 # Secrets (optional, repo/org level — integration has no `environment:`):
 #   QTMLEAP_APP_CLIENT_ID / QTMLEAP_APP_PRIVATE_KEY  GitHub App (contents:read on qtmleap/QuantumLeap)
 #   QUANTUMLEAP_READ_TOKEN                           fallback fine-grained PAT (contents:read)
-# Runner:  `Unit Tests` runs on the qtmleap self-hosted Mac (`[self-hosted, macos, arm64, xcode-27]`), so it
-#          MUST keep its fork-PR guard. The Linux jobs run on GitHub-hosted `ubuntu-latest`.
+# Runner:  every job is GitHub-hosted: `Unit Tests` on `xcode-27` (macOS 27), the others on `ubuntu-latest`.
 # CI gates (all 5 are mandatory in every integration.yaml): 1) linter  2) formatter check  3) max file length
 # (400 lines)  4) tests  5) commitlint. See README.md in this directory.
 name: Integration
@@ -112,7 +111,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # `xcode-27` is the self-hosted Mac's custom runner label, which actionlint cannot know about.
+      # `xcode-27` is a GitHub-hosted label that this actionlint version does not know yet.
       - name: Lint workflows (actionlint)
         run: |
           docker run --rm \
@@ -181,11 +180,13 @@ jobs:
 
   unit-tests:
     name: Unit Tests
-    runs-on: [self-hosted, macos, arm64, xcode-27]
-    timeout-minutes: 45
-    # Fork-PR guard: fork PRs get no secrets and must never execute on self-hosted runners.
+    runs-on: xcode-27
+    timeout-minutes: 90
+    # Fork-PR guard: fork PRs get no secrets, so they cannot resolve the private QuantumLeap package.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     env:
+      # The image keeps several Xcode 27 versions side by side; pick one explicitly.
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       HAS_QL_APP: ${{ secrets.QTMLEAP_APP_CLIENT_ID != '' && secrets.QTMLEAP_APP_PRIVATE_KEY != '' }}
       # Shared by both test steps, so packages are checked out once. Modules are still compiled once per step,
       # because Xcode does not reuse build products between the package's workspace and the app project.
@@ -217,7 +218,6 @@ jobs:
           command -v swiftlint >/dev/null 2>&1 || brew install swiftlint
           swiftlint lint --strict --reporter github-actions-logging
 
-      # The runner label pins Xcode 27; never `xcode-select` a shared machine.
       - name: Show toolchain
         run: |
           xcodebuild -version
@@ -234,8 +234,8 @@ jobs:
           repositories: QuantumLeap
           permission-contents: read
 
-      # Job-scoped git config via GIT_CONFIG_COUNT — never `git config --global` (would leak into
-      # ~/.gitconfig on self-hosted runners).
+      # Job-scoped git config via GIT_CONFIG_COUNT — never `git config --global` (keeps the
+      # token out of ~/.gitconfig).
       - name: Configure QuantumLeap SPM access (scoped)
         env:
           SPM_TOKEN: ${{ steps.quantumleap-token.outputs.token || secrets.QUANTUMLEAP_READ_TOKEN || secrets.MATCH_GIT_TOKEN }}
