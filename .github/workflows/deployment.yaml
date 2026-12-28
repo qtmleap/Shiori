@@ -9,7 +9,8 @@
 #   (fallbacks) ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_CONTENT, MATCH_PASSWORD, MATCH_GIT_TOKEN,
 #               legacy APP_STORE_CONNECT_API_KEY_KEY_ID / _ISSUER_ID / _KEY, ASC_KEY_P8_BASE64,
 #               MATCH_GIT_BASIC_AUTHORIZATION, QUANTUMLEAP_READ_TOKEN
-# Repo secrets (QuantumLeap token fallback): QTMLEAP_APP_CLIENT_ID / QTMLEAP_APP_PRIVATE_KEY
+# Repo secrets (used for both tokens when TESTFLIGHT_MATCH_APP_* is unset): QTMLEAP_APP_CLIENT_ID / QTMLEAP_APP_PRIVATE_KEY
+#               This App must be installed on qtmleap/match and QuantumLeap; it is read-only, so `allow_match_create` needs another credential.
 # Fastfile:  pass `use_system_scm: true` to `build_app` so the scoped QuantumLeap auth applies to
 #            both `-resolvePackageDependencies` and archive.
 # TestFlight: merge to `develop` builds and uploads (no tag); a docs-only push is skipped.
@@ -163,7 +164,10 @@ jobs:
     timeout-minutes: 60
     env:
       HAS_MATCH_APP: ${{ secrets.TESTFLIGHT_MATCH_APP_CLIENT_ID != '' && secrets.TESTFLIGHT_MATCH_APP_PRIVATE_KEY != '' }}
-      HAS_QL_APP: ${{ (secrets.TESTFLIGHT_MATCH_APP_CLIENT_ID != '' && secrets.TESTFLIGHT_MATCH_APP_PRIVATE_KEY != '') || (secrets.QTMLEAP_APP_CLIENT_ID != '' && secrets.QTMLEAP_APP_PRIVATE_KEY != '') }}
+      HAS_READ_APP: ${{ (secrets.TESTFLIGHT_MATCH_APP_CLIENT_ID != '' && secrets.TESTFLIGHT_MATCH_APP_PRIVATE_KEY != '') || (secrets.QTMLEAP_APP_CLIENT_ID != '' && secrets.QTMLEAP_APP_PRIVATE_KEY != '') }}
+      # `builds` never runs match, and `setup_app` runs it only to create profiles. `verify` is always readonly.
+      NEEDS_MATCH: ${{ inputs.lane != 'builds' && (inputs.lane != 'setup_app' || inputs.allow_match_create) }}
+      MATCH_WRITE: ${{ inputs.allow_match_create && inputs.lane != 'builds' && inputs.lane != 'verify' }}
       GIT_TERMINAL_PROMPT: "0"
       LANG: en_US.UTF-8
       LC_ALL: en_US.UTF-8
@@ -185,18 +189,19 @@ jobs:
 
       - name: Mint short-lived match token (GitHub App)
         id: match-token
-        if: env.HAS_MATCH_APP == 'true'
+        # The read-only fallback App never handles writes, so MATCH_GIT_* stays usable for creating profiles.
+        if: env.NEEDS_MATCH == 'true' && (env.HAS_MATCH_APP == 'true' || (env.HAS_READ_APP == 'true' && env.MATCH_WRITE != 'true'))
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          client-id: ${{ secrets.TESTFLIGHT_MATCH_APP_CLIENT_ID }}
-          private-key: ${{ secrets.TESTFLIGHT_MATCH_APP_PRIVATE_KEY }}
+          client-id: ${{ env.HAS_MATCH_APP == 'true' && secrets.TESTFLIGHT_MATCH_APP_CLIENT_ID || secrets.QTMLEAP_APP_CLIENT_ID }}
+          private-key: ${{ env.HAS_MATCH_APP == 'true' && secrets.TESTFLIGHT_MATCH_APP_PRIVATE_KEY || secrets.QTMLEAP_APP_PRIVATE_KEY }}
           owner: qtmleap
           repositories: match
-          permission-contents: ${{ inputs.allow_match_create && 'write' || 'read' }}
+          permission-contents: ${{ env.MATCH_WRITE == 'true' && 'write' || 'read' }}
 
       - name: Mint short-lived QuantumLeap token (GitHub App)
         id: quantumleap-token
-        if: env.HAS_QL_APP == 'true'
+        if: env.HAS_READ_APP == 'true'
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ env.HAS_MATCH_APP == 'true' && secrets.TESTFLIGHT_MATCH_APP_CLIENT_ID || secrets.QTMLEAP_APP_CLIENT_ID }}
