@@ -126,6 +126,36 @@ final class PureUILogicTests: XCTestCase {
         XCTAssertEqual(page(50, .ltr, count: 0), 0)
     }
 
+    func testBooksScrubberHandleStaysInsideTheStripAndTracksTheFinger() {
+        let width: CGFloat = 330
+        func center(_ page: Int, _ direction: ReadingDirection, count: Int = 201) -> CGFloat {
+            BooksScrubberLayout.centerX(forPage: page, pageCount: count, stripWidth: width, direction: direction)
+        }
+        XCTAssertEqual(center(0, .ltr), 15)
+        XCTAssertEqual(center(200, .ltr), 315)
+        XCTAssertEqual(center(0, .rtl), 315)
+        XCTAssertEqual(center(200, .rtl), 15)
+        XCTAssertEqual(center(100, .rtl), 165)
+        XCTAssertEqual(center(500, .ltr), 315)
+        XCTAssertEqual(center(0, .ltr, count: 1), 15)
+
+        for direction in [ReadingDirection.ltr, .rtl] {
+            for page in [0, 1, 96, 150, 200] {
+                let touched = BooksScrubberLayout.page(
+                    atX: center(page, direction), pageCount: 201, stripWidth: width, direction: direction,
+                )
+                XCTAssertEqual(touched, page)
+            }
+        }
+        XCTAssertEqual(BooksScrubberLayout.page(atX: 0, pageCount: 201, stripWidth: width, direction: .rtl), 200)
+        XCTAssertEqual(BooksScrubberLayout.page(atX: width, pageCount: 201, stripWidth: width, direction: .rtl), 0)
+
+        // Narrow and zero widths clamp the effective handle width so the center never overflows.
+        XCTAssertEqual(BooksScrubberLayout.centerX(forPage: 100, pageCount: 201, stripWidth: 20, direction: .ltr), 10)
+        XCTAssertEqual(BooksScrubberLayout.centerX(forPage: 0, pageCount: 201, stripWidth: 0, direction: .rtl), 0)
+        XCTAssertEqual(BooksScrubberLayout.page(atX: 10, pageCount: 201, stripWidth: 20, direction: .ltr), 0)
+    }
+
     // MARK: - History date buckets
 
     private var calendar: Calendar {

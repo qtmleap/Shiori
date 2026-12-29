@@ -2,6 +2,40 @@ import ShioriCore
 import SwiftUI
 import UIKit
 
+// MARK: - Layout
+
+/// Metrics of the filmstrip scrubber, and the mapping between pages and positions on the strip.
+enum BooksScrubberLayout {
+    static let stripHeight: CGFloat = 36
+    static let stripPadding: CGFloat = 8
+    static let containerCornerRadius: CGFloat = 16
+    /// Concentric with the container.
+    static let stripCornerRadius = containerCornerRadius - stripPadding
+    static let handleWidth: CGFloat = 30
+    static let handleHeight = stripHeight + 8
+
+    /// Center of the handle (or a bookmark marker) for `page`, keeping the whole handle inside the strip.
+    static func centerX(forPage page: Int, pageCount: Int, stripWidth: CGFloat, direction: ReadingDirection) -> CGFloat {
+        let clampedWidth = max(stripWidth, 0)
+        let effectiveHandleWidth = min(handleWidth, clampedWidth)
+        let ratio = pageCount > 1 ? min(max(CGFloat(page) / CGFloat(pageCount - 1), 0), 1) : 0
+        let visualRatio = direction == .rtl ? (1.0 - ratio) : ratio
+        return effectiveHandleWidth / 2 + visualRatio * max(clampedWidth - effectiveHandleWidth, 0)
+    }
+
+    /// Inverse of `centerX`, so the handle stays centered under the finger.
+    static func page(atX x: CGFloat, pageCount: Int, stripWidth: CGFloat, direction: ReadingDirection) -> Int {
+        let clampedWidth = max(stripWidth, 0)
+        let effectiveHandleWidth = min(handleWidth, clampedWidth)
+        return ReaderScrubbing.pageIndex(
+            atX: x - effectiveHandleWidth / 2,
+            width: clampedWidth - effectiveHandleWidth,
+            pageCount: pageCount,
+            direction: direction,
+        )
+    }
+}
+
 // MARK: - Apple Books Floating Thumbnail Filmstrip Scrubber Pill
 
 struct BooksThumbnailScrubberPill: View {
@@ -62,81 +96,99 @@ struct BooksThumbnailScrubberPill: View {
 
             GeometryReader { geo in
                 let stripWidth = max(geo.size.width, 1)
-                let ratio = pageCount > 1 ? CGFloat(displayedPage) / CGFloat(pageCount - 1) : 0
-                let visualRatio = direction == .rtl ? (1.0 - ratio) : ratio
-                let lensWidth = max(22, min(36, stripWidth / CGFloat(max(sampleCount, 1))))
-                let usableTravel = max(0, stripWidth - lensWidth)
-                let lensX = visualRatio * usableTravel + lensWidth / 2
 
-                ZStack(alignment: .leading) {
-                    // Miniature page filmstrip
-                    HStack(spacing: 2) {
-                        ForEach(Array(samplePages.enumerated()), id: \.offset) { _, pageIndex in
-                            BooksFilmstripThumb(document: document, pageIndex: pageIndex, darkBackground: darkBackground)
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                ZStack(alignment: .topLeading) {
+                    filmstrip(width: stripWidth)
 
-                    // Bookmark markers along top edge of filmstrip
-                    let marks = libraryStore.readingState.bookmarks(forBookId: bookId)
-                    if !marks.isEmpty && pageCount > 1 {
-                        ForEach(marks) { mark in
-                            let markRatio = CGFloat(mark.pageIndex) / CGFloat(pageCount - 1)
-                            let markVisual = direction == .rtl ? (1.0 - markRatio) : markRatio
-                            Circle()
-                                .fill(mark.ribbonColor.color)
-                                .frame(width: 6, height: 6)
-                                .overlay(Circle().stroke(.white.opacity(0.9), lineWidth: 1))
-                                .position(x: markVisual * stripWidth, y: 2)
-                        }
-                        .allowsHitTesting(false)
-                    }
+                    BooksCurrentPageHandle(
+                        document: document,
+                        pageIndex: displayedPage,
+                        darkBackground: darkBackground,
+                        isDragging: isDragging,
+                    )
+                    .position(x: centerX(forPage: displayedPage, width: stripWidth), y: BooksScrubberLayout.stripHeight / 2)
 
-                    // Current position high-contrast lens frame
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(Color.accentColor.opacity(isDragging ? 0.24 : 0.14))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .strokeBorder(Color.accentColor, lineWidth: 2),
-                        )
-                        .shadow(color: .black.opacity(0.45), radius: 2.5, y: 1)
-                        .frame(width: lensWidth, height: geo.size.height + 4)
-                        .position(x: lensX, y: geo.size.height / 2)
-                        .allowsHitTesting(false)
+                    bookmarkMarkers(width: stripWidth)
                 }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let target = pageIndex(forX: value.location.x, width: stripWidth)
-                            if !isDragging {
-                                isDragging = true
-                                onScrubEditing(true)
-                            }
-                            onScrubChanged(target)
-                        }
-                        .onEnded { value in
-                            let target = pageIndex(forX: value.location.x, width: stripWidth)
-                            onScrubChanged(target)
-                            isDragging = false
-                            onScrubEditing(false)
-                        },
-                )
+                .frame(width: stripWidth, height: BooksScrubberLayout.stripHeight)
+                // The handle is taller than the strip, so the whole container accepts touches.
+                .contentShape(Rectangle().inset(by: -BooksScrubberLayout.stripPadding))
+                .gesture(scrubGesture(width: stripWidth))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("ページ")
+                .accessibilityValue("\(displayedPage + 1) / \(pageCount)")
+                .accessibilityAdjustableAction { adjustDirection in
+                    let delta = adjustDirection == .increment ? 1 : -1
+                    let target = min(max(displayedPage + delta, 0), pageCount - 1)
+                    guard target != displayedPage else { return }
+                    onScrubEditing(true)
+                    onScrubChanged(target)
+                    onScrubEditing(false)
+                }
             }
-            .frame(height: 36)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 9)
-            .shioriGlassCapsule(darkBackground: darkBackground)
+            .frame(height: BooksScrubberLayout.stripHeight)
+            .padding(BooksScrubberLayout.stripPadding)
+            .booksScrubberGlass(darkBackground: darkBackground)
             .frame(maxWidth: isRegularWidth ? 540 : .infinity)
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 14)
     }
 
-    private func pageIndex(forX x: CGFloat, width: CGFloat) -> Int {
-        ReaderScrubbing.pageIndex(atX: x, width: width, pageCount: pageCount, direction: direction)
+    /// Miniature sample pages, dimmed so they read as a timeline track behind the handle.
+    private func filmstrip(width: CGFloat) -> some View {
+        HStack(spacing: 1.5) {
+            ForEach(Array(samplePages.enumerated()), id: \.offset) { _, pageIndex in
+                BooksFilmstripThumb(document: document, pageIndex: pageIndex, darkBackground: darkBackground)
+            }
+        }
+        .frame(width: width, height: BooksScrubberLayout.stripHeight)
+        .clipShape(RoundedRectangle(cornerRadius: BooksScrubberLayout.stripCornerRadius, style: .continuous))
+        .opacity(darkBackground ? 0.72 : 0.80)
+    }
+
+    /// Bookmark markers centered on the top edge of the filmstrip.
+    @ViewBuilder
+    private func bookmarkMarkers(width: CGFloat) -> some View {
+        if pageCount > 1 {
+            ForEach(libraryStore.readingState.bookmarks(forBookId: bookId)) { mark in
+                Circle()
+                    .fill(mark.ribbonColor.color)
+                    .frame(width: 6, height: 6)
+                    .overlay(Circle().stroke(.white.opacity(0.9), lineWidth: 1))
+                    .position(x: centerX(forPage: mark.pageIndex, width: width), y: 0)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func scrubGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                let target = page(atX: value.location.x, width: width)
+                if !isDragging {
+                    isDragging = true
+                    onScrubEditing(true)
+                }
+                onScrubChanged(target)
+            }
+            .onEnded { value in
+                onScrubChanged(page(atX: value.location.x, width: width))
+                isDragging = false
+                onScrubEditing(false)
+            }
+    }
+
+    private func centerX(forPage page: Int, width: CGFloat) -> CGFloat {
+        BooksScrubberLayout.centerX(forPage: page, pageCount: pageCount, stripWidth: width, direction: direction)
+    }
+
+    private func page(atX x: CGFloat, width: CGFloat) -> Int {
+        BooksScrubberLayout.page(atX: x, pageCount: pageCount, stripWidth: width, direction: direction)
     }
 }
+
+// MARK: - Thumbnails
 
 private struct BooksFilmstripThumb: View {
     let document: EPUBDocument
@@ -146,21 +198,100 @@ private struct BooksFilmstripThumb: View {
     @State private var thumb: UIImage?
 
     var body: some View {
-        ZStack {
-            Rectangle()
-                .fill(darkBackground ? Color.white.opacity(0.10) : Color.black.opacity(0.08))
-            if let thumb {
-                Image(uiImage: thumb)
-                    .resizable()
-                    .scaledToFill()
+        // The image is an overlay so its aspect-fill size never affects the strip's layout.
+        Rectangle()
+            .fill(darkBackground ? Color.white.opacity(0.10) : Color.black.opacity(0.08))
+            .overlay {
+                if let thumb {
+                    Image(uiImage: thumb)
+                        .resizable()
+                        .scaledToFill()
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: BooksScrubberLayout.stripHeight)
+            .clipped()
+            .task(id: pageIndex) {
+                let loaded = await document.loadThumbnail(at: pageIndex, maxDimension: 96)
+                guard !Task.isCancelled else { return }
+                thumb = loaded
+            }
+    }
+}
+
+/// Elevated card showing the current page, riding on top of the filmstrip.
+private struct BooksCurrentPageHandle: View {
+    let document: EPUBDocument
+    let pageIndex: Int
+    let darkBackground: Bool
+    let isDragging: Bool
+
+    @State private var loaded: (page: Int, image: UIImage)?
+
+    private var displayedThumb: UIImage? {
+        if let loaded, loaded.page == pageIndex {
+            return loaded.image
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
-        .task(id: pageIndex) {
-            let loaded = await document.loadThumbnail(at: pageIndex, maxDimension: 96)
-            guard !Task.isCancelled else { return }
-            thumb = loaded
+        return document.cachedBestPageImage(at: pageIndex)
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        shape
+            .fill(Color(white: darkBackground ? 0.24 : 0.90))
+            .overlay {
+                if let thumb = displayedThumb {
+                    Image(uiImage: thumb)
+                        .resizable()
+                        .scaledToFill()
+                }
+            }
+            .frame(width: BooksScrubberLayout.handleWidth, height: BooksScrubberLayout.handleHeight)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(isDragging ? Color.accentColor : Color.white, lineWidth: 2))
+            // Outer hairline keeps the white border visible on light pages and light glass.
+            .overlay(shape.stroke(Color.black.opacity(0.35), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+            .scaleEffect(isDragging ? 1.08 : 1)
+            .animation(.snappy(duration: 0.16), value: isDragging)
+            .allowsHitTesting(false)
+            .task(id: pageIndex) {
+                if let existing = loaded, existing.page == pageIndex {
+                    return
+                }
+                // Matches ScrubPreviewCard's 180px request so both share a single cached decode.
+                let decoded = await document.loadThumbnail(at: pageIndex, maxDimension: 180)
+                guard !Task.isCancelled else { return }
+                if let image = decoded ?? document.cachedBestPageImage(at: pageIndex) {
+                    loaded = (pageIndex, image)
+                }
+            }
+    }
+}
+
+// MARK: - Container
+
+extension View {
+    /// Rounded-rectangle counterpart of `shioriGlassCapsule`, concentric with the filmstrip inside it.
+    @ViewBuilder
+    fileprivate func booksScrubberGlass(darkBackground: Bool) -> some View {
+        let cornerRadius = BooksScrubberLayout.containerCornerRadius
+        if #available(iOS 26.0, *) {
+            let tint = darkBackground ? Color.black.opacity(0.60) : Color(uiColor: .systemBackground).opacity(0.75)
+            glassEffect(.regular.tint(tint).interactive(), in: .rect(cornerRadius: cornerRadius))
+        } else {
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            background(
+                darkBackground
+                    ? AnyShapeStyle(Color(white: 0.14).opacity(0.86))
+                    : AnyShapeStyle(.ultraThinMaterial),
+                in: shape,
+            )
+            .overlay(
+                shape.strokeBorder(
+                    darkBackground ? Color.white.opacity(0.16) : Color.black.opacity(0.08),
+                    lineWidth: 0.6,
+                ),
+            )
         }
     }
 }
