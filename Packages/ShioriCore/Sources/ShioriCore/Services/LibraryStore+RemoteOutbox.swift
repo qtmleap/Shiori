@@ -13,6 +13,8 @@ public struct ReconciliationFence: Sendable {
     let scope: JellyfinLibraryScope
     let capturedSequence: Int64
     let initiallyPending: PendingMutationProtection
+    /// Edits already answered with HTTP 404 at that moment. Only these can be discarded for missing in the listing.
+    let eligibleNotFoundGenerations: [PendingRemoteMutationKey: Int64]
 }
 
 /// Local favorite / progress edits are stored together with a durable outbox row and leave the outbox only once the
@@ -96,6 +98,7 @@ extension LibraryStore {
     private func store(_ mutation: PendingRemoteMutation) {
         pendingRemoteMutations[mutation.key] = mutation
         rejectedMutations[mutation.key] = nil
+        unverifiedNotFoundGenerations[mutation.key] = nil
         pendingMutationHighWater[mutation.key] = mutation.generation
         touch(mutation.key)
     }
@@ -145,7 +148,41 @@ extension LibraryStore {
         pendingPersistenceSeq[key] = nil
         requiresRecencyCheckKeys.remove(key)
         rejectedMutations[key] = nil
+        unverifiedNotFoundGenerations[key] = nil
+        clearOutboxRetry(for: key)
         progressPushDelayTasks.removeValue(forKey: key)?.cancel()
+    }
+
+    /// Settles the edits of `scope` that were answered with HTTP 404, using a complete, verified listing. Those of items
+    /// it does not contain are forgotten; the caller deletes their rows (`droppedStorageKeys`) in the transaction that
+    /// applies the listing. Those of listed items stay queued, and `hasConfirmedPresent` tells that they can be sent again.
+    /// `eligibleGenerations` are the 404s known before the listing was requested. The listing may predate any later one,
+    /// so its silence proves nothing about them: they wait for the next listing.
+    /// Edits that never got a 404 are left alone, e.g. those of hidden books waiting for their return.
+    func resolveUnverifiedNotFoundMutations(
+        presentRemoteItemIds: Set<String>,
+        scope: JellyfinLibraryScope,
+        eligibleGenerations: [PendingRemoteMutationKey: Int64],
+    ) -> (droppedStorageKeys: [String], hasConfirmedPresent: Bool) {
+        var droppedStorageKeys: [String] = []
+        var hasConfirmedPresent = false
+        for (key, generation) in unverifiedNotFoundGenerations
+            where key.serverId == scope.stableServerId && key.userId == scope.stableUserId
+        {
+            guard let mutation = pendingRemoteMutations[key], mutation.generation == generation else {
+                unverifiedNotFoundGenerations[key] = nil
+                continue
+            }
+            if presentRemoteItemIds.contains(mutation.jellyfinItemId) {
+                unverifiedNotFoundGenerations[key] = nil
+                hasConfirmedPresent = true
+            } else if eligibleGenerations[key] == generation {
+                clearPendingState(for: key)
+                touch(key)
+                droppedStorageKeys.append(mutation.id)
+            }
+        }
+        return (droppedStorageKeys, hasConfirmedPresent)
     }
 
     // MARK: - Launch
@@ -201,7 +238,12 @@ extension LibraryStore {
         {
             pending.protectedFieldsByBookId[key.bookId, default: []].insert(key.field)
         }
-        return ReconciliationFence(scope: scope, capturedSequence: mutationSequence, initiallyPending: pending)
+        return ReconciliationFence(
+            scope: scope,
+            capturedSequence: mutationSequence,
+            initiallyPending: pending,
+            eligibleNotFoundGenerations: unverifiedNotFoundGenerations,
+        )
     }
 
     /// User-data fields of a book the fenced listing must not overwrite.

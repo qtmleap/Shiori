@@ -57,6 +57,7 @@ struct BooksThumbnailScrubberPill: View {
                                 lineWidth: 0.5,
                             ),
                     )
+                    .accessibilityIdentifier("reader.hud.pageLabel")
             }
 
             GeometryReader { geo in

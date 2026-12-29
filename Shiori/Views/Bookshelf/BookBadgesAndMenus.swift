@@ -156,7 +156,9 @@ extension View {
     func removeFromLibraryConfirmation(isPresented: Binding<Bool>, onConfirm: @escaping () -> Void) -> some View {
         confirmationDialog("本棚から削除しますか？", isPresented: isPresented, titleVisibility: .visible) {
             Button("本棚から削除", role: .destructive, action: onConfirm)
+                .accessibilityIdentifier("bookDetail.removeFromLibrary.confirm")
             Button("キャンセル", role: .cancel) {}
+                .accessibilityIdentifier("bookDetail.removeFromLibrary.cancel")
         } message: {
             Text("書籍ファイル、しおり、読書履歴も削除されます。この操作は取り消せません。")
         }
@@ -262,6 +264,7 @@ struct BookContextMenuItems: View {
         Button { onShowDetail() } label: {
             Label("詳細", systemImage: "info.circle")
         }
+        .accessibilityIdentifier("bookshelf.contextMenu.detail")
         Button { libraryStore.toggleFavorite(bookId: book.id) } label: {
             Label(
                 readingState.isFavorite ? String(localized: "お気に入り解除") : String(localized: "お気に入り"),

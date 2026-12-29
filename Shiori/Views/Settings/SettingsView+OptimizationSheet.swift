@@ -27,8 +27,39 @@ struct OptimizationProgressSheet: View {
         return Int((Double(saved) / Double(orig) * 100.0).rounded())
     }
 
+    private var presentation: OptimizationSheetPresentation {
+        .make(
+            phase: libraryStore.optimizationPhase,
+            processedCount: libraryStore.optimizationCompletedCount,
+            failedCount: libraryStore.lastOptimizationSummary?.failedCount ?? 0,
+        )
+    }
+
+    private func statusTint(for phase: BatchOptimizationPhase) -> Color {
+        switch phase {
+            case .idle, .running, .cancelled: .secondary
+            case .completed: .green
+            case .failed: .orange
+        }
+    }
+
+    private func statusLabel(_ presentation: OptimizationSheetPresentation) -> some View {
+        HStack(spacing: 6) {
+            if let symbol = presentation.statusSymbolName {
+                Image(systemName: symbol)
+                    .foregroundStyle(statusTint(for: presentation.phase))
+                    .accessibilityHidden(true)
+            }
+            Text(presentation.statusSummary)
+                .foregroundStyle(.secondary)
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("settings.optimization.summary")
+    }
+
     var body: some View {
-        let isRunning = libraryStore.isOptimizingDownloads
+        let presentation = presentation
         let completed = libraryStore.optimizationCompletedCount
         let total = libraryStore.optimizationTotalCount
         let fraction = libraryStore.optimizationOverallFraction
@@ -81,10 +112,10 @@ struct OptimizationProgressSheet: View {
                                     .background(Color.green.opacity(0.14), in: Capsule())
                             }
                         }
-                    } else if isRunning {
-                        Text("画像を最適化しています...")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                    }
+
+                    if presentation.showsStatusSummary(hasSizeTotals: libraryStore.optimizationTotalOriginalBytes > 0) {
+                        statusLabel(presentation)
                     }
                 }
                 .padding(16)
@@ -115,27 +146,23 @@ struct OptimizationProgressSheet: View {
                     }
                 }
             }
-            .navigationTitle(isRunning ? "最適化中" : "最適化完了")
+            .navigationTitle(presentation.navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .shioriScreenStyle(appearance)
             .toolbar {
-                if isRunning {
+                if presentation.isRunning {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("中止", role: .destructive) {
                             libraryStore.cancelDownloadOptimization()
                         }
                     }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("閉じる") {
-                            dismiss()
-                        }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(presentation.dismissButtonTitle) {
+                        dismiss()
                     }
-                } else {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("完了") {
-                            dismiss()
-                        }
-                    }
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("settings.optimization.dismiss")
                 }
             }
         }

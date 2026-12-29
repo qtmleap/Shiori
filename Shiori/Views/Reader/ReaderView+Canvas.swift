@@ -104,7 +104,7 @@ extension ReaderView {
     @ViewBuilder
     func quietReadingFooter(document doc: EPUBDocument) -> some View {
         let darkBackground = settings.backgroundBrightnessDark
-        let label = currentSlot?.label(totalPages: doc.pageCount) ?? "\(currentPage + 1) / \(doc.pageCount)"
+        let label = livePageLabel(pageCount: doc.pageCount)
         let progressRatio = displayedProgressRatio(document: doc)
         let percent = ReadingProgressMath.displayPercent(progress: progressRatio, isCompleted: progressRatio >= 1)
         let fg: Color = darkBackground ? .white.opacity(0.65) : .secondary

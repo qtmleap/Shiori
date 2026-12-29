@@ -227,6 +227,8 @@ public struct JellyfinReconciliationPlan: Sendable {
     /// Remote item IDs skipped because they resolved to a row this scope must not touch (or were duplicated).
     public var collisions: [String] = []
     public var remoteCount: Int = 0
+    /// IDs of all items in the snapshot, whatever became of them.
+    public var presentRemoteItemIds: Set<String> = []
     /// Whether unstamped rows belong to the scope (see `JellyfinLibraryScope.owns`).
     var verifiedLegacyOwner: JellyfinLibraryScope?
 

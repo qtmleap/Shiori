@@ -50,6 +50,7 @@ struct SeriesVolumeTile: View {
                 title: book.displayTitle, reading: reading, download: download,
                 isSupported: book.isSupportedFormat, open: open,
             )
+            .accessibilityIdentifier("bookshelf.book.\(book.id)")
             .bookContextMenu(
                 book: book,
                 readingState: reading,

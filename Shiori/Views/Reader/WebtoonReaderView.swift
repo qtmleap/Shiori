@@ -145,6 +145,25 @@ struct WebtoonReaderView: View {
     }
 }
 
+/// How many pixels a Webtoon cell needs along the longest side of its page.
+enum WebtoonResolutionPolicy {
+    private static let pixelLimit: CGFloat = 4096
+
+    /// - Parameter aspectRatio: Width / height of the page; `nil` while unknown.
+    static func targetMaxPixelDimension(
+        viewportPixelWidth: CGFloat,
+        defaultMaxPixel: CGFloat,
+        aspectRatio: CGFloat?,
+    ) -> CGFloat {
+        var target = max(defaultMaxPixel, viewportPixelWidth)
+        // Tall strips are limited by their height, so ask for enough pixels to keep the width native.
+        if let aspectRatio, aspectRatio > 0, aspectRatio < 1 {
+            target = max(target, viewportPixelWidth / aspectRatio)
+        }
+        return min(target, pixelLimit)
+    }
+}
+
 private struct WebtoonPageCell: View {
     let document: EPUBDocument
     let pageIndex: Int
@@ -241,23 +260,50 @@ private struct WebtoonPageCell: View {
         }
     }
 
+    private func targetMaxPixelDimension() -> CGFloat {
+        let screen = UIScreen.main
+        // `nativeBounds` stays portrait; `bounds` follows a landscape iPad.
+        return WebtoonResolutionPolicy.targetMaxPixelDimension(
+            viewportPixelWidth: max(screen.nativeBounds.width, screen.bounds.width * screen.scale),
+            defaultMaxPixel: EPUBDocument.defaultPageMaxPixelDimension,
+            aspectRatio: document.pageAspectRatio(at: pageIndex),
+        )
+    }
+
+    /// Decodes at the needed size. The size is checked again afterwards, because the first decode of a page is
+    /// what reveals its aspect ratio.
+    private func decodePage(targetMaxPixel: CGFloat) async -> UIImage? {
+        guard let base = await document.loadPageImage(at: pageIndex, maxPixelDimension: targetMaxPixel),
+              !Task.isCancelled else { return nil }
+        let refined = targetMaxPixelDimension()
+        guard refined > targetMaxPixel + 1 else { return base }
+        if !needsProcessing {
+            renderedImage = base
+        }
+        return await document.loadPageImage(at: pageIndex, maxPixelDimension: refined) ?? base
+    }
+
     private func loadImage() async {
-        guard document.pages.indices.contains(pageIndex),
+        guard !Task.isCancelled,
+              document.pages.indices.contains(pageIndex),
               case .image = document.pages[pageIndex].content else { return }
 
-        if !needsProcessing, let cached = document.cachedPageImage(at: pageIndex) {
-            renderedImage = cached
-            return
+        let targetMaxPixel = targetMaxPixelDimension()
+        let cached = document.cachedPageImageStatus(at: pageIndex, targetMaxPixelDimension: targetMaxPixel)
+        // A smaller cached bitmap is shown at once and replaced when the sharper one is ready.
+        if !needsProcessing, let cached {
+            renderedImage = cached.image
+            if cached.satisfiesTarget {
+                return
+            }
         }
 
-        // Tall strips are limited by their height, so ask for enough pixels to keep the width native.
-        let nativeWidth = UIScreen.main.nativeBounds.width
-        var maxPixel = EPUBDocument.defaultPageMaxPixelDimension
-        if let aspect = document.pageAspectRatio(at: pageIndex), aspect > 0, aspect < 1 {
-            maxPixel = min(4096, max(maxPixel, nativeWidth / aspect))
+        let decoded: UIImage? = if let cached, cached.satisfiesTarget {
+            cached.image
+        } else {
+            await decodePage(targetMaxPixel: targetMaxPixel)
         }
-        guard let base = await document.loadPageImage(at: pageIndex, maxPixelDimension: maxPixel),
-              !Task.isCancelled else { return }
+        guard let base = decoded, !Task.isCancelled else { return }
 
         guard needsProcessing else {
             renderedImage = base

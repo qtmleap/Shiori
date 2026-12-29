@@ -8,6 +8,7 @@ extension EPUBDocument {
     func noteSourceSize(_ size: CGSize, at index: Int) {
         guard size.width > 0, size.height > 0 else { return }
         aspectState.withLock { $0[index] = size.width / size.height }
+        sourceMaxPixelState.withLock { $0[index] = Int(max(size.width, size.height).rounded(.up)) }
         if size.width > size.height * Self.wideAspectThreshold {
             wideState.withLock { $0.indices.insert(index) }
         }

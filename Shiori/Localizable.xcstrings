@@ -2845,7 +2845,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stop Optimizing"
+            "value": "Optimization Cancelled"
           }
         },
         "ja": {
@@ -5041,6 +5041,83 @@
           "stringUnit": {
             "state": "translated",
             "value": "破損した%lld件のデータを読み込めませんでした。元のファイルは残しています"
+          }
+        }
+      }
+    },
+    "「ログアウトしてリモート蔵書を削除」を選ぶと、このアカウントのダウンロード済み書籍、しおり・メモ、読書履歴、未同期の変更がこの端末から完全に削除されます。この操作は取り消せません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choosing \"Sign Out and Delete Remote Books\" permanently deletes this account's downloaded books, bookmarks, notes, reading history, and unsynced changes from this device. This cannot be undone."
+          }
+        }
+      }
+    },
+    "ページの読み込みに失敗しました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to load page"
+          }
+        }
+      }
+    },
+    "最適化に失敗": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimization Failed"
+          }
+        }
+      }
+    },
+    "最適化が完了しました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimization complete"
+          }
+        }
+      }
+    },
+    "最適化を中止しました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimization was cancelled"
+          }
+        }
+      }
+    },
+    "一部の書籍を最適化できませんでした": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some books could not be optimized"
+          }
+        }
+      }
+    },
+    "最適化に失敗しました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimization failed"
           }
         }
       }

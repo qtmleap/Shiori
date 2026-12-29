@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftData
 
 /// Durable outbox row for one `PendingRemoteMutation`.
@@ -44,8 +45,12 @@ public final class PendingRemoteMutationEntity {
         runTimeTicks = mutation.runTimeTicks
     }
 
-    /// Replaces the payload (the key columns are immutable per `storageKey`).
+    /// Replaces the payload and repairs the key columns if an older row was damaged.
     public func update(from mutation: PendingRemoteMutation) {
+        serverId = mutation.key.serverId
+        userId = mutation.key.userId
+        bookId = mutation.key.bookId
+        fieldRaw = mutation.key.field.rawValue
         jellyfinItemId = mutation.jellyfinItemId
         generation = mutation.generation
         updatedAt = mutation.updatedAt
@@ -60,16 +65,21 @@ public final class PendingRemoteMutationEntity {
         runTimeTicks = mutation.runTimeTicks
     }
 
-    /// `nil` for rows written by a newer app version with an unknown field.
+    /// `nil` for damaged rows, and for those of a newer app version with an unknown field or action.
     public func toMutation() -> PendingRemoteMutation? {
         guard let field = RemoteMutationField(rawValue: fieldRaw) else { return nil }
-        return PendingRemoteMutation(
+        var progressAction: JellyfinProgressSyncAction?
+        if field == .progress {
+            guard let raw = progressActionRaw, let action = JellyfinProgressSyncAction(rawValue: raw) else { return nil }
+            progressAction = action
+        }
+        let candidate = PendingRemoteMutation(
             key: PendingRemoteMutationKey(serverId: serverId, userId: userId, bookId: bookId, field: field),
             jellyfinItemId: jellyfinItemId,
             generation: generation,
             updatedAt: updatedAt,
             favoriteValue: favoriteValue,
-            progressAction: progressActionRaw.flatMap(JellyfinProgressSyncAction.init(rawValue:)),
+            progressAction: progressAction,
             currentPage: currentPage,
             totalPages: totalPages,
             chapterProgress: chapterProgress,
@@ -78,15 +88,37 @@ public final class PendingRemoteMutationEntity {
             fileExtension: fileExtension,
             runTimeTicks: runTimeTicks,
         )
+        // Rows are deleted by `storageKey`: one that does not match its columns would be sent again on every launch.
+        guard storageKey == candidate.key.storageKey else { return nil }
+        return candidate.validatedPayload != nil ? candidate : nil
     }
 }
 
+struct PendingMutationFetchResult: Sendable {
+    /// Oldest edit first.
+    var mutations: [PendingRemoteMutation]
+    /// Rows that could not be used. They stay on disk.
+    var skippedCount: Int
+}
+
 enum PendingMutationPersistence {
+    private static let logger = Logger(subsystem: "jp.qleap.shiori", category: "PendingMutationPersistence")
+
     /// Oldest edit first.
     static func fetchAll(in context: ModelContext) throws -> [PendingRemoteMutation] {
-        try context.fetch(FetchDescriptor<PendingRemoteMutationEntity>(
+        try fetchAllWithDiagnostics(in: context).mutations
+    }
+
+    static func fetchAllWithDiagnostics(in context: ModelContext) throws -> PendingMutationFetchResult {
+        let rows = try context.fetch(FetchDescriptor<PendingRemoteMutationEntity>(
             sortBy: [SortDescriptor(\.updatedAt), SortDescriptor(\.storageKey)],
-        )).compactMap { $0.toMutation() }
+        ))
+        let mutations = rows.compactMap { $0.toMutation() }
+        let skippedCount = rows.count - mutations.count
+        if skippedCount > 0 {
+            logger.error("Skipped \(skippedCount, privacy: .public) unusable outbox rows")
+        }
+        return PendingMutationFetchResult(mutations: mutations, skippedCount: skippedCount)
     }
 
     /// Applies the outbox part of `batch`: deletes before upserts, without saving.

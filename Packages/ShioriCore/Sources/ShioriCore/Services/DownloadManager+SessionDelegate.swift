@@ -31,11 +31,14 @@ struct DownloadTaskReference: Sendable {
     let taskDescription: String?
     /// The login the request was sent with. In memory only.
     let accessToken: String?
+    /// The address the request was first sent to.
+    let requestURL: URL?
 
-    init(taskId: Int, taskDescription: String?, accessToken: String? = nil) {
+    init(taskId: Int, taskDescription: String?, accessToken: String? = nil, requestURL: URL? = nil) {
         self.taskId = taskId
         self.taskDescription = taskDescription
         self.accessToken = accessToken
+        self.requestURL = requestURL
     }
 
     init(_ task: URLSessionTask) {
@@ -45,6 +48,7 @@ struct DownloadTaskReference: Sendable {
             accessToken: JellyfinClient.accessToken(
                 inAuthorizationHeader: task.originalRequest?.value(forHTTPHeaderField: "Authorization"),
             ),
+            requestURL: task.originalRequest?.url,
         )
     }
 }
@@ -68,8 +72,7 @@ extension DownloadManager {
             case let .finished(task, staged):
                 handleFinished(task, staged: staged)
             case let .failed(task, error):
-                guard let attempt = claimAttempt(task) else { return }
-                finishFailure(bookId: attempt.bookId, error: error)
+                handleFailed(task, error: error)
             case let .survivorsListed(tasks):
                 reconcile(survivors: tasks)
             case .backgroundEventsFinished:
@@ -136,6 +139,30 @@ extension DownloadManager {
                 }
                 finishFailure(bookId: attempt.bookId, error: error)
         }
+    }
+
+    private func handleFailed(_ task: DownloadTaskReference, error: Error) {
+        guard let attempt = claimAttempt(task) else { return }
+        let wasExplicitlyCancelled = explicitlyCancelledTokens.contains(attempt.token) || ledger.isCancelled(attempt.token)
+        if Self.isSystemCancellation(error, wasExplicitlyCancelled: wasExplicitlyCancelled),
+           let persisted = attempts[attempt.bookId],
+           requeueSystemCancelledAttempt(persisted, task: task, resumeData: Self.resumeData(from: error))
+        {
+            return
+        }
+        finishFailure(bookId: attempt.bookId, error: error)
+    }
+
+    /// Whether the system ended the transfer on its own: the user force-quit the app, disabled background updates, or
+    /// resources ran out (`NSURLErrorBackgroundTaskCancelledReasonKey`, which is not always present).
+    nonisolated static func isSystemCancellation(_ error: Error, wasExplicitlyCancelled: Bool) -> Bool {
+        let nsError = error as NSError
+        return !wasExplicitlyCancelled && nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
+    }
+
+    nonisolated static func resumeData(from error: Error) -> Data? {
+        let data = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data
+        return data?.isEmpty == false ? data : nil
     }
 
     // MARK: - Processing
@@ -240,6 +267,7 @@ extension DownloadManager {
         if let attempt = attempts.removeValue(forKey: bookId) {
             ledger.end(bookId: bookId, token: attempt.token, completion: completion)
         }
+        forgetSystemCancellations(of: bookId)
         let handler = completionHandlers.removeValue(forKey: bookId)
         continueQueues()
         return handler

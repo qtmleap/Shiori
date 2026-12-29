@@ -23,9 +23,15 @@ struct RootView: View {
     @State private var didReportSkippedRecords: Bool = false
     @State private var autoSync = LibraryAutoSyncCoordinator()
 
-    /// - Parameter initialReaderLaunch: Opens the reader right away (hosted UI tests).
-    init(initialReaderLaunch: ReaderLaunchRequest? = nil) {
+    /// `false` keeps the library from syncing on its own (UI tests).
+    private let autoSyncEnabled: Bool
+
+    /// - Parameters:
+    ///   - initialReaderLaunch: Opens the reader right away (hosted UI tests).
+    ///   - autoSyncEnabled: Whether a connected library is kept up to date while the app is in the foreground.
+    init(initialReaderLaunch: ReaderLaunchRequest? = nil, autoSyncEnabled: Bool = true) {
         _opener = State(initialValue: BookOpener(readerLaunch: initialReaderLaunch))
+        self.autoSyncEnabled = autoSyncEnabled
     }
 
     /// Identity of one auto-sync period; any change cancels the running monitor and starts a fresh one.
@@ -36,7 +42,7 @@ struct RootView: View {
     }
 
     private var autoSyncKey: AutoSyncKey? {
-        guard isInForeground, libraryStore.isLoaded, let session = jellyfinClient.session,
+        guard autoSyncEnabled, isInForeground, libraryStore.isLoaded, let session = jellyfinClient.session,
               let token = jellyfinClient.accessToken, !token.isEmpty
         else {
             return nil
@@ -66,24 +72,28 @@ struct RootView: View {
                     BookshelfView(onOpenBook: openBook)
                         .tabItem {
                             Label("本棚", systemImage: "books.vertical.fill")
+                                .accessibilityIdentifier("tab.bookshelf")
                         }
                         .tag(0)
 
                     DiscoverView(onOpenBook: openBook)
                         .tabItem {
                             Label("見つける", systemImage: "sparkles")
+                                .accessibilityIdentifier("tab.discover")
                         }
                         .tag(1)
 
                     BookmarksHistoryView()
                         .tabItem {
                             Label("しおり・履歴", systemImage: "bookmark.fill")
+                                .accessibilityIdentifier("tab.bookmarks")
                         }
                         .tag(2)
 
                     SettingsView(onOpenBook: openBook)
                         .tabItem {
                             Label("設定", systemImage: "gearshape.fill")
+                                .accessibilityIdentifier("tab.settings")
                         }
                         .tag(3)
                 }

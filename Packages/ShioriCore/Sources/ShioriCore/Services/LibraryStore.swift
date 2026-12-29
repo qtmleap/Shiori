@@ -38,6 +38,9 @@ public final class LibraryStore {
     public internal(set) var activeOptimizationQuality: DownloadQuality?
     public internal(set) var optimizationTotalOriginalBytes: Int64 = 0
     public internal(set) var optimizationTotalSavedBytes: Int64 = 0
+    public internal(set) var optimizationPhase: BatchOptimizationPhase = .idle
+    /// Result of the most recent batch; `nil` until one ends and while one is running.
+    public internal(set) var lastOptimizationSummary: BatchOptimizationSummary?
     /// Result of the most recent Jellyfin sync attempt (`nil` until one finishes).
     public internal(set) var lastJellyfinSyncOutcome: JellyfinSyncOutcome?
 
@@ -85,6 +88,11 @@ public final class LibraryStore {
 
     /// Damaged records that this launch's migration of the legacy JSON library had to leave out. The file itself is kept.
     public internal(set) var skippedLegacyRecordCount = 0
+    /// Stored books and unsent edits that the last load could not read and left out. They stay in the database.
+    public internal(set) var skippedPersistedBookCount = 0
+    public internal(set) var skippedPersistedOutboxCount = 0
+    /// IDs of the books counted by `skippedPersistedBookCount`. Their rows, unsent edits and downloads stay untouched.
+    @ObservationIgnored var skippedPersistedBookIds: Set<String> = []
 
     @ObservationIgnored var writer: ShioriPersistenceWriter?
     @ObservationIgnored let storeSpec: PersistenceStoreSpec
@@ -133,6 +141,9 @@ public final class LibraryStore {
     /// Mutations the server refused for good, by key. Not sent again until a newer edit replaces them or the app is
     /// relaunched; they stay in the persisted outbox.
     @ObservationIgnored var rejectedMutations: [PendingRemoteMutationKey: RejectedRemoteMutation] = [:]
+    /// Mutations answered with HTTP 404, by generation. A proxy or a restarting server says that too, so only a complete
+    /// listing without the item discards them (see `resolveUnverifiedNotFoundMutations`).
+    @ObservationIgnored var unverifiedNotFoundGenerations: [PendingRemoteMutationKey: Int64] = [:]
     @ObservationIgnored var mutationSequence: Int64 = 0
     /// `mutationSequence` at the last edit, ack or drop per key (see `ReconciliationFence`).
     @ObservationIgnored var lastTouchedSequence: [PendingRemoteMutationKey: Int64] = [:]
@@ -141,8 +152,12 @@ public final class LibraryStore {
     @ObservationIgnored var progressPushDelayTasks: [PendingRemoteMutationKey: Task<Void, Never>] = [:]
     @ObservationIgnored var lastProgressPushAt: [PendingRemoteMutationKey: Date] = [:]
     @ObservationIgnored var activeOutboxFlush: ActiveOutboxFlush?
+    /// Fires at `outboxBackoffDeadline`, the earliest retry in `outboxRetryState`.
     @ObservationIgnored var outboxBackoffTask: Task<Void, Never>?
-    @ObservationIgnored var outboxBackoffAttempt = 0
+    @ObservationIgnored var outboxBackoffDeadline: ContinuousClock.Instant?
+    @ObservationIgnored var outboxRetryState: [PendingRemoteMutationKey: OutboxRetryEntry] = [:]
+    /// Test seam: the waits before each automatic retry of an edit.
+    @ObservationIgnored var outboxBackoffDelays: [Duration] = [.seconds(5), .seconds(15), .seconds(45), .seconds(120)]
 
     /// Finished downloads whose book is being updated right now, by attempt.
     @ObservationIgnored var finalizingDownloads: Set<UUID> = []

@@ -17,15 +17,25 @@ public enum ShioriPersistenceSchema {
     /// attributes, so SwiftData's automatic lightweight migration converts all earlier (unversioned) stores. A staged
     /// `SchemaMigrationPlan` would reject the ones it does not list.
     public static func makeContainer(spec: PersistenceStoreSpec) throws -> ModelContainer {
-        let configuration = switch spec {
+        try ModelContainer(for: schema, configurations: [makeConfiguration(spec: spec)])
+    }
+
+    /// The library stays on this device: SwiftData's default would mirror it to iCloud as soon as the app gets a CloudKit
+    /// entitlement.
+    static func makeConfiguration(spec: PersistenceStoreSpec) -> ModelConfiguration {
+        switch spec {
             case .inMemory:
-                ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+                ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
             case .defaultStore:
-                ModelConfiguration(PersistenceStoreSpec.storeName, schema: schema, isStoredInMemoryOnly: false)
+                ModelConfiguration(
+                    PersistenceStoreSpec.storeName,
+                    schema: schema,
+                    isStoredInMemoryOnly: false,
+                    cloudKitDatabase: .none,
+                )
             case let .customURL(url):
-                ModelConfiguration(PersistenceStoreSpec.storeName, schema: schema, url: url)
+                ModelConfiguration(PersistenceStoreSpec.storeName, schema: schema, url: url, cloudKitDatabase: .none)
         }
-        return try ModelContainer(for: schema, configurations: [configuration])
     }
 
     public static func makeContainer(inMemory: Bool) throws -> ModelContainer {
@@ -54,6 +64,12 @@ public struct PersistedLibrarySnapshot: Sendable {
     public var history: [ReadingHistoryEntry]
     public var shelves: [CustomShelf]
     public var pendingMutations: [PendingRemoteMutation]
+    /// Stored books with a source this version does not know. They stay in the database but are not in `books`.
+    public var skippedBookCount: Int
+    /// IDs of those books. They are taken: nothing may be shown, sent or stored under them.
+    public var skippedBookIds: Set<String>
+    /// Stored outbox rows this version cannot read. They stay in the database but are not in `pendingMutations`.
+    public var skippedPendingMutationCount: Int
 
     public init(
         books: [MangaItem] = [],
@@ -61,12 +77,18 @@ public struct PersistedLibrarySnapshot: Sendable {
         history: [ReadingHistoryEntry] = [],
         shelves: [CustomShelf] = [],
         pendingMutations: [PendingRemoteMutation] = [],
+        skippedBookCount: Int = 0,
+        skippedBookIds: Set<String> = [],
+        skippedPendingMutationCount: Int = 0,
     ) {
         self.books = books
         self.bookmarks = bookmarks
         self.history = history
         self.shelves = shelves
         self.pendingMutations = pendingMutations
+        self.skippedBookCount = skippedBookCount
+        self.skippedBookIds = skippedBookIds
+        self.skippedPendingMutationCount = skippedPendingMutationCount
     }
 }
 

@@ -207,7 +207,12 @@ final class PersistenceRecoveryTests: LibrarySandboxTestCase {
         let container = try ShioriPersistenceSchema.makeContainer(url: sandbox.storeURL)
         XCTAssertEqual(PersistenceStoreSpec(container: container), .customURL(sandbox.storeURL))
         XCTAssertEqual(try PersistenceStoreSpec(container: ShioriPersistenceSchema.makeContainer(inMemory: true)), .inMemory)
-        let named = ModelConfiguration("ShioriStore", schema: ShioriPersistenceSchema.schema, isStoredInMemoryOnly: false)
+        let named = ModelConfiguration(
+            "ShioriStore",
+            schema: ShioriPersistenceSchema.schema,
+            isStoredInMemoryOnly: false,
+            cloudKitDatabase: .none,
+        )
         XCTAssertEqual(PersistenceStoreSpec.appDefault, .defaultStore(url: named.url), "existing libraries must be found")
     }
 }

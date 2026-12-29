@@ -174,6 +174,7 @@ final class PersistenceMigrationTests: XCTestCase {
             schema: ShioriPersistenceSchema.schema,
             url: sandbox.storeURL,
             allowsSave: false,
+            cloudKitDatabase: .none,
         )
 
         let first = try await launch(

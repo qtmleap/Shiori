@@ -17,6 +17,9 @@
 # Release:   merge `develop` to master/main on release completion. When `VERSION` advances past the latest SemVer
 #            tag, the `release` job creates the immutable tag + GitHub Release. Nothing is uploaded again.
 #            There is deliberately no tag trigger, so a new tag can never upload a duplicate build.
+# CI gate:   `wait-for-integration` requires a successful `Integration` push run for the same commit and branch
+#            before any upload or tag (every push, and a manual `beta` run). If that commit and branch also have
+#            manual / scheduled `Integration` runs, the latest one must succeed too. Manual maintenance lanes skip it.
 # Environment: the `testflight` deployment branch rules must allow `develop` (also the branch to dispatch from).
 #            master/main only run the `release` job, which uses `GITHUB_TOKEN` and no `testflight` secrets.
 name: Deployment
@@ -152,10 +155,92 @@ jobs:
           finish(f"{described} is new", tag=prefix + version, version=version)
           PY
 
+  # CI gate (Ubuntu, so no macOS runner is held while waiting): fails closed unless `Integration` succeeded for
+  # this commit on this branch. Manual maintenance lanes (verify / setup_app / sync_certs / builds) skip it.
+  wait-for-integration:
+    name: Wait for Integration
+    needs: check-release
+    if: >-
+      (github.event_name == 'push' && (needs.check-release.outputs.should_deploy == 'true' || needs.check-release.outputs.should_tag == 'true'))
+      || (github.event_name == 'workflow_dispatch' && (inputs.lane || 'beta') == 'beta')
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Require a successful Integration run for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          python3 -u - <<'PY'
+          import json, os, subprocess, sys, time
+
+          APPEAR_TIMEOUT = 120
+          TOTAL_TIMEOUT = 90 * 60
+          POLL_INTERVAL = 20
+          MAX_API_ERRORS = 10
+
+          repo, sha = os.environ["GITHUB_REPOSITORY"], os.environ["SHA"]
+          BRANCH = os.environ["GITHUB_REF_NAME"]
+          endpoint = f"repos/{repo}/actions/workflows/integration.yaml/runs?head_sha={sha}&per_page=100"
+
+          def fail(message):
+              print(f"::error::{message}")
+              sys.exit(1)
+
+          def latest(runs, *events):
+              matching = [r for r in runs if r["event"] in events and r.get("head_branch") in (None, BRANCH)]
+              return max(matching, key=lambda r: r["run_number"], default=None)
+
+          started = time.monotonic()
+          errors, seen = 0, {}
+          while True:
+              elapsed = time.monotonic() - started
+              if elapsed >= TOTAL_TIMEOUT:
+                  fail(f"Timed out waiting for Integration on {sha}.")
+              try:
+                  response = subprocess.check_output(["gh", "api", endpoint], text=True, timeout=60)
+                  runs = json.loads(response)["workflow_runs"]
+                  errors = 0
+              except (subprocess.SubprocessError, ValueError, KeyError) as exc:
+                  errors += 1
+                  print(f"::warning::Could not list Integration runs ({errors}/{MAX_API_ERRORS}): {exc}")
+                  if errors >= MAX_API_ERRORS:
+                      fail("GitHub API kept failing; cannot verify Integration.")
+                  time.sleep(POLL_INTERVAL)
+                  continue
+
+              # `pull_request` runs never count. The push run is mandatory, and the latest manual / scheduled run (if
+              # any) must also succeed, so a green push run cannot mask a pending or failed E2E run.
+              push = latest(runs, "push")
+              required = [r for r in (push, latest(runs, "workflow_dispatch", "schedule")) if r]
+              for run in required:
+                  if seen.get(run["id"]) != run["status"]:
+                      print(f"Integration ({run['event']}) {run['html_url']}: {run['status']}")
+                      seen[run["id"]] = run["status"]
+                  if run["status"] == "completed" and run["conclusion"] != "success":
+                      fail(f"Integration ({run['event']}) concluded '{run['conclusion']}': {run['html_url']}")
+
+              if push is None:
+                  # A new push may not be listed yet; on a manual deployment it must already exist.
+                  if os.environ["GITHUB_EVENT_NAME"] != "push" or elapsed >= APPEAR_TIMEOUT:
+                      fail(f"No Integration push run found for {sha} on {BRANCH}.")
+              elif all(r["status"] == "completed" for r in required):
+                  print("::notice::Integration succeeded.")
+                  sys.exit(0)
+
+              time.sleep(POLL_INTERVAL)
+          PY
+
   deploy:
     name: Deploy to TestFlight
-    needs: check-release
-    if: needs.check-release.outputs.should_deploy == 'true'
+    needs: [check-release, wait-for-integration]
+    # `always()` lets the maintenance lanes run when the CI gate is skipped.
+    if: >-
+      always() && !cancelled() && needs.check-release.outputs.should_deploy == 'true'
+      && (needs.wait-for-integration.result == 'success' || needs.wait-for-integration.result == 'skipped')
     concurrency:
       group: shiori-testflight
       cancel-in-progress: false
@@ -400,8 +485,8 @@ jobs:
   # Tags are immutable: never moved. If this job fails, use `gh run rerun <run-id> --failed`.
   release:
     name: Tag & GitHub Release
-    needs: [check-release]
-    if: needs.check-release.outputs.should_tag == 'true'
+    needs: [check-release, wait-for-integration]
+    if: always() && !cancelled() && needs.check-release.outputs.should_tag == 'true' && needs.wait-for-integration.result == 'success'
     concurrency:
       group: shiori-release
       cancel-in-progress: false

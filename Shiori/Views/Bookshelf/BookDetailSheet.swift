@@ -186,6 +186,7 @@ struct BookDetailSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完了") { dismiss() }
                         .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("bookDetail.done")
                 }
             }
             // A failed re-download keeps the old file readable, so the rows stay as they are.
@@ -226,9 +227,12 @@ struct BookDetailSheet: View {
                 } label: {
                     Label("本棚から削除", systemImage: "trash.fill")
                 }
+                .accessibilityIdentifier("bookDetail.removeFromLibrary")
                 .removeFromLibraryConfirmation(isPresented: $confirmingRemove) {
-                    libraryStore.removeLocalBook(liveBook)
-                    dismiss()
+                    // Stays open on failure, to show why.
+                    if libraryStore.removeLocalBook(liveBook) {
+                        dismiss()
+                    }
                 }
             }
         } else if isDownloaded {

@@ -71,9 +71,11 @@ public final class ShioriPersistenceWriter {
         enqueue { $0.upsertBook(item) }
     }
 
-    public func upsertBooks(_ items: [MangaItem]) {
-        guard !items.isEmpty else { return }
-        enqueue { batch in items.forEach { batch.upsertBook($0) } }
+    /// Returns the sequence to pass to `waitForCommit(upTo:)`, or `nil` when nothing was queued.
+    @discardableResult
+    public func upsertBooks(_ items: [MangaItem]) -> Int64? {
+        guard !items.isEmpty else { return nil }
+        return enqueue { batch in items.forEach { batch.upsertBook($0) } }
     }
 
     private func scheduleDrain() {

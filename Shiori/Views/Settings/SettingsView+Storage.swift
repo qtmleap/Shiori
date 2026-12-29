@@ -66,6 +66,7 @@ extension SettingsView {
                 }
             }
             .disabled(!libraryStore.isOptimizingDownloads && downloadManager.downloadedBytes == 0)
+            .accessibilityIdentifier("settings.optimize")
             .shioriCardRow(appearance)
 
             NavigationLink {
@@ -86,6 +87,7 @@ extension SettingsView {
                 settingsLabel("キャッシュ削除", systemImage: "trash")
                     .foregroundStyle(.red)
             }
+            .accessibilityIdentifier("settings.clearCache")
             .shioriCardRow(appearance)
         } header: {
             Text("ストレージ")
@@ -104,6 +106,7 @@ extension SettingsView {
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity)
                 }
+                .accessibilityIdentifier("settings.signOut.button")
                 .shioriCardRow(appearance)
             }
         } else if accountErasureFailed || libraryStore.hasRetainedOfflineLibrary {
@@ -115,6 +118,7 @@ extension SettingsView {
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity)
                 }
+                .accessibilityIdentifier("settings.deleteOffline")
                 .shioriCardRow(appearance)
             }
         }

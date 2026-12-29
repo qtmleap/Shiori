@@ -164,6 +164,155 @@ final class BookRemovalTests: LibrarySandboxTestCase {
         XCTAssertTrue(stored.books.isEmpty)
         try await waitUntil { try sandbox.bookFiles().isEmpty }
     }
+
+    // MARK: Verified deletion
+
+    private func setPermissions(_ permissions: Int, of directory: URL) throws {
+        try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: directory.path)
+    }
+
+    private func failedBookIds(of store: LibraryStore, during action: () throws -> Void) rethrows -> [String] {
+        var ids: [String] = []
+        store.onDownloadEvent = { event in
+            if case let .failed(bookId, _) = event {
+                ids.append(bookId)
+            }
+        }
+        try action()
+        store.onDownloadEvent = nil
+        return ids
+    }
+
+    func testDeleteDownloadedFileRemovesUnindexedDiskFile() async throws {
+        let sandbox = try makeSandbox()
+        try await sandbox.seed(.init(books: [Self.row("1", user: "alice", file: "jf-1.epub")]))
+        let store = await sandbox.launchAndLoad()
+        signIn(store, "alice")
+        // Written behind the back of the file index, after its first scan.
+        await store.downloadManager.refreshTask?.value
+        try sandbox.writeBookFile("jf-1.epub")
+
+        XCTAssertTrue(try store.deleteDownloadedFile(for: XCTUnwrap(store.book(id: "jf-1"))))
+
+        XCTAssertEqual(try sandbox.bookFiles(), [])
+        XCTAssertNil(try XCTUnwrap(store.book(id: "jf-1")).localFileName)
+    }
+
+    func testFailedDeleteDownloadedFileSurfacesErrorPreservesDBStateAndAllowsRetry() async throws {
+        let (sandbox, store) = try await makeLibrary()
+        signIn(store, "alice")
+        let remote = try XCTUnwrap(store.book(id: "jf-1"))
+        defer { try? setPermissions(0o700, of: sandbox.booksDirectory) }
+        try setPermissions(0o500, of: sandbox.booksDirectory)
+
+        var deleted = true
+        let failed = failedBookIds(of: store) { deleted = store.deleteDownloadedFile(for: remote) }
+
+        XCTAssertFalse(deleted)
+        XCTAssertEqual(failed, ["jf-1"])
+        let progress = store.downloadManager.progress(for: remote)
+        XCTAssertNotNil(progress.lastErrorMessage)
+        XCTAssertEqual(progress.state, .downloaded)
+        XCTAssertEqual(store.book(id: "jf-1")?.localFileName, "jf-1.epub")
+        XCTAssertTrue(try sandbox.bookFiles().contains("jf-1.epub"))
+        await store.flushPendingWrites()
+        let kept = try await sandbox.persisted()
+        XCTAssertEqual(kept.books.first { $0.id == "jf-1" }?.localFileName, "jf-1.epub")
+
+        try setPermissions(0o700, of: sandbox.booksDirectory)
+        XCTAssertTrue(store.deleteDownloadedFile(for: remote))
+        XCTAssertFalse(try sandbox.bookFiles().contains("jf-1.epub"))
+        XCTAssertNil(store.book(id: "jf-1")?.localFileName)
+        XCTAssertNil(progress.lastErrorMessage)
+        XCTAssertEqual(progress.state, .notDownloaded)
+    }
+
+    func testFailedRemoveLocalBookKeepsRowAnnotationsAndFileUntilRetrySucceeds() async throws {
+        let (sandbox, store) = try await makeLibrary()
+        try annotate(store, "local")
+        let local = try XCTUnwrap(store.book(id: "local"))
+        defer { try? setPermissions(0o700, of: sandbox.booksDirectory) }
+        try setPermissions(0o500, of: sandbox.booksDirectory)
+
+        var removed = true
+        let failed = failedBookIds(of: store) { removed = store.removeLocalBook(local) }
+
+        XCTAssertFalse(removed)
+        XCTAssertEqual(failed, ["local"])
+        XCTAssertNotNil(store.downloadManager.progress(for: local).lastErrorMessage)
+        XCTAssertNotNil(store.book(id: "local"))
+        XCTAssertTrue(try sandbox.bookFiles().contains("local.epub"))
+        await store.flushPendingWrites()
+        let kept = try await sandbox.persisted()
+        XCTAssertTrue(kept.books.contains { $0.id == "local" })
+        XCTAssertEqual(kept.bookmarks.map(\.bookId), ["local"])
+        XCTAssertEqual(kept.history.map(\.bookId), ["local"])
+
+        try setPermissions(0o700, of: sandbox.booksDirectory)
+        XCTAssertTrue(store.removeLocalBook(local))
+        XCTAssertNil(store.book(id: "local"))
+        XCTAssertFalse(try sandbox.bookFiles().contains("local.epub"))
+        await store.flushPendingWrites()
+        let stored = try await sandbox.persisted()
+        XCTAssertFalse(stored.books.contains { $0.id == "local" })
+        XCTAssertTrue(stored.bookmarks.isEmpty)
+        XCTAssertTrue(stored.history.isEmpty)
+    }
+
+    /// `fileExists` is also false for a directory that cannot be reached, so that must not count as nothing to delete.
+    func testUnreachableBooksDirectoryIsNotMistakenForAnAbsentOne() async throws {
+        let sandbox = try makeSandbox()
+        // The books directory needs a parent of its own: the sandbox directory also holds the database.
+        let parent = sandbox.directory.appendingPathComponent("vault", isDirectory: true)
+        let books = parent.appendingPathComponent("books", isDirectory: true)
+        let file = books.appendingPathComponent("local.epub")
+        try FileManager.default.createDirectory(at: books, withIntermediateDirectories: true)
+        try Data("file".utf8).write(to: file)
+        try await sandbox.seed(.init(books: [MangaItem(id: "local", title: "Local", localFileName: "local.epub")]))
+        let session = MockJellyfinServer.sessionConfiguration()
+        let store = LibraryStore(
+            jellyfinClient: JellyfinClient(
+                sessionConfiguration: session, defaults: sandbox.defaults, credentialStore: sandbox.credentials,
+            ),
+            downloadManager: DownloadManager(
+                booksDirectory: books, sessionConfiguration: session, ledgerURL: sandbox.ledgerURL,
+            ),
+            defaults: sandbox.defaults,
+            legacyStateURL: sandbox.legacyURL,
+            storeSpec: .customURL(sandbox.storeURL),
+        )
+        await store.waitUntilLoaded()
+        await store.downloadManager.refreshTask?.value
+        try annotate(store, "local")
+        let local = try XCTUnwrap(store.book(id: "local"))
+        defer { try? setPermissions(0o700, of: parent) }
+        try setPermissions(0o000, of: parent)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: books.path), "looks absent")
+
+        var removed = true
+        let failed = failedBookIds(of: store) { removed = store.removeLocalBook(local) }
+
+        XCTAssertFalse(removed)
+        XCTAssertEqual(failed, ["local"])
+        XCTAssertNotNil(store.downloadManager.progress(for: local).lastErrorMessage)
+        XCTAssertNotNil(store.book(id: "local"))
+        await store.flushPendingWrites()
+        let kept = try await sandbox.persisted()
+        XCTAssertEqual(kept.books.map(\.id), ["local"])
+        XCTAssertEqual(kept.bookmarks.map(\.bookId), ["local"])
+        XCTAssertEqual(kept.history.map(\.bookId), ["local"])
+
+        try setPermissions(0o700, of: parent)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertTrue(store.removeLocalBook(local))
+        XCTAssertNil(store.book(id: "local"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        await store.flushPendingWrites()
+        let stored = try await sandbox.persisted()
+        XCTAssertTrue(stored.books.isEmpty)
+        XCTAssertTrue(stored.bookmarks.isEmpty)
+        XCTAssertTrue(stored.history.isEmpty)
+    }
 }
 
 /// P1-1

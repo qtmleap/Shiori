@@ -28,20 +28,26 @@ struct PersistenceRecoveryView: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("persistenceRecovery.retry")
 
                 if libraryStore.canOfferStoreReset {
                     Button("データベースを初期化", role: .destructive) { confirmingReset = true }
                         .buttonStyle(.bordered)
                         .tint(.red)
+                        .accessibilityIdentifier("persistenceRecovery.reset")
                 }
             }
             .disabled(isWorking)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("persistenceRecovery.view")
         .confirmationDialog(
             "データベースを初期化しますか？", isPresented: $confirmingReset, titleVisibility: .visible,
         ) {
             Button("バックアップして初期化", role: .destructive) { run(reset) }
+                .accessibilityIdentifier("persistenceRecovery.reset.confirm")
             Button("キャンセル", role: .cancel) {}
+                .accessibilityIdentifier("persistenceRecovery.reset.cancel")
         } message: {
             Text("本棚・しおり・読書履歴が空になります。現在のデータベースは端末内にバックアップされます。")
         }

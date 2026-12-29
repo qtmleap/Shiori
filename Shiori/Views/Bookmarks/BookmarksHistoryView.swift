@@ -62,6 +62,7 @@ struct BookmarksHistoryView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .accessibilityIdentifier("bookmarksHistory.segment")
                 .frame(maxWidth: isRegularWidth ? 380 : .infinity)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -221,6 +222,7 @@ struct BookmarksHistoryView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("bookmarks.row.\(mark.bookId).\(mark.pageIndex)")
                         .shioriCardRow(appearance)
                         // No destructive role: it would animate the row away before the removal is confirmed.
                         .swipeActions(allowsFullSwipe: false) {
@@ -298,6 +300,7 @@ struct BookmarksHistoryView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityIdentifier("history.row.\(entry.bookId)")
                             .shioriCardRow(appearance)
                         }
                     }

@@ -3,6 +3,15 @@ import QuantumLeapUpdates
 import ShioriCore
 import SwiftUI
 
+/// The app-wide objects, built by `ShioriApp` (or by `UITestingLaunchConfig` for UI tests).
+struct ShioriDependencies {
+    let jellyfinClient: JellyfinClient
+    let downloadManager: DownloadManager
+    let libraryStore: LibraryStore
+    let lockManager: AppLockManager
+    let tipJarOptions: [TipJarOption]
+}
+
 @main
 struct ShioriApp: App {
     @UIApplicationDelegateAdaptor(ShioriAppDelegate.self) private var appDelegate
@@ -20,8 +29,12 @@ struct ShioriApp: App {
 
     @Environment(\.scenePhase) private var scenePhase
 
+    /// Set when `ShioriUITests` launched the app (`#if DEBUG` only).
+    private static let uiTesting = UITestingLaunchConfig.current
     /// Unit tests host their own views; the app then stays empty and touches no persisted data, Keychain or network.
-    private static let isHostingUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    /// A UI test launch always shows the real screens.
+    private static let isHostingUnitTests = uiTesting == nil
+        && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
     init() {
         // Ensure UIKit-backed Menus, Alerts, TextFields, and TabBars inherit Shiori's vermilion AccentColor instead of system
@@ -29,17 +42,12 @@ struct ShioriApp: App {
         if let accent = UIColor(named: "AccentColor") {
             UIView.appearance().tintColor = accent
         }
-        let isTestHost = Self.isHostingUnitTests
-        let jf = JellyfinClient(restorePersistedSession: !isTestHost)
-        let testBooks = FileManager.default.temporaryDirectory.appendingPathComponent("unit-test-host-books")
-        let dm = DownloadManager(booksDirectory: isTestHost ? testBooks : nil)
-        if !isTestHost {
-            ShioriAppDelegate.downloadManager = dm
-        }
-        let ls = LibraryStore(jellyfinClient: jf, downloadManager: dm, inMemoryStore: isTestHost)
-        let lm = isTestHost ? Self.inertLockManager() : AppLockManager()
-        let tipJar = TipJarStore(options: ShioriTipJar.options)
-        tipTransactionListener = isTestHost
+        let dependencies = Self.makeDependencies()
+        let jf = dependencies.jellyfinClient
+        let dm = dependencies.downloadManager
+        let ls = dependencies.libraryStore
+        let tipJar = TipJarStore(options: dependencies.tipJarOptions)
+        tipTransactionListener = Self.isHostingUnitTests || Self.uiTesting != nil
             ? nil
             : StoreKitTipJarService.startTransactionListener(for: ShioriTipJar.options) { productID, transactionID in
                 await tipJar.recordExternalPurchase(productID: productID, transactionID: transactionID)
@@ -48,9 +56,31 @@ struct ShioriApp: App {
         _jellyfinClient = State(initialValue: jf)
         _downloadManager = State(initialValue: dm)
         _libraryStore = State(initialValue: ls)
-        _lockManager = State(initialValue: lm)
+        _lockManager = State(initialValue: dependencies.lockManager)
         _tipJarStore = State(initialValue: tipJar)
         _coverSourceResolver = State(initialValue: CoverSourceResolver(downloadManager: dm, jellyfinClient: jf))
+    }
+
+    private static func makeDependencies() -> ShioriDependencies {
+        #if DEBUG
+        if let uiTesting {
+            return uiTesting.makeDependencies()
+        }
+        #endif
+        let isTestHost = isHostingUnitTests
+        let jf = JellyfinClient(restorePersistedSession: !isTestHost)
+        let testBooks = FileManager.default.temporaryDirectory.appendingPathComponent("unit-test-host-books")
+        let dm = DownloadManager(booksDirectory: isTestHost ? testBooks : nil)
+        if !isTestHost {
+            ShioriAppDelegate.downloadManager = dm
+        }
+        return ShioriDependencies(
+            jellyfinClient: jf,
+            downloadManager: dm,
+            libraryStore: LibraryStore(jellyfinClient: jf, downloadManager: dm, inMemoryStore: isTestHost),
+            lockManager: isTestHost ? inertLockManager() : AppLockManager(),
+            tipJarOptions: ShioriTipJar.options,
+        )
     }
 
     var body: some Scene {
@@ -59,17 +89,7 @@ struct ShioriApp: App {
                 // Still a real window scene for hosted UI tests.
                 Color.clear
             } else {
-                RootView()
-                    .environment(libraryStore)
-                    .environment(libraryStore.catalog)
-                    .environment(libraryStore.readingState)
-                    .environment(libraryStore.settingsStore)
-                    .environment(downloadManager)
-                    .environment(jellyfinClient)
-                    .environment(lockManager)
-                    .environment(tipJarStore)
-                    .environment(\.coverSourceResolver, coverSourceResolver)
-                    .quantumLeapUpdates(countryCode: Self.storefrontCountryCode)
+                rootContent
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -89,6 +109,47 @@ struct ShioriApp: App {
                     break
             }
         }
+    }
+
+    @ViewBuilder
+    private var rootContent: some View {
+        #if DEBUG
+        if let uiTesting = Self.uiTesting {
+            // No auto sync and no update check: UI tests run without the network.
+            withAppEnvironment(RootView(autoSyncEnabled: false))
+                .defaultAppStorage(UITestingLaunchConfig.defaults)
+                .overlay(alignment: .topLeading) { UITestingPersistenceBadge() }
+                // Falls back to the scheme `RootView` asks for: a plain `nil` could override it.
+                .preferredColorScheme(
+                    uiTesting.contains(.darkMode)
+                        ? .dark
+                        : ShioriPalette(appearance: libraryStore.settingsStore.shelfAppearance).preferredColorScheme,
+                )
+                .task { await uiTesting.prepare(libraryStore) }
+        } else {
+            updateCheckingRootView
+        }
+        #else
+        updateCheckingRootView
+        #endif
+    }
+
+    private var updateCheckingRootView: some View {
+        withAppEnvironment(RootView())
+            .quantumLeapUpdates(countryCode: Self.storefrontCountryCode)
+    }
+
+    private func withAppEnvironment(_ content: some View) -> some View {
+        content
+            .environment(libraryStore)
+            .environment(libraryStore.catalog)
+            .environment(libraryStore.readingState)
+            .environment(libraryStore.settingsStore)
+            .environment(downloadManager)
+            .environment(jellyfinClient)
+            .environment(lockManager)
+            .environment(tipJarStore)
+            .environment(\.coverSourceResolver, coverSourceResolver)
     }
 
     /// App Store the update check asks, from the device region.

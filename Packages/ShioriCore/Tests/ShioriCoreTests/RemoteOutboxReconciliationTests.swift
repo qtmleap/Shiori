@@ -153,6 +153,7 @@ final class RemoteOutboxReconciliationTests: MockDeviceTestCase {
             progressAction: .updatePosition,
             currentPage: 3,
             totalPages: 100,
+            isCompleted: false,
         )
         let device = try await makeDevice(server, outbox: [persisted])
         XCTAssertTrue(device.store.books.isEmpty)
@@ -170,7 +171,7 @@ final class RemoteOutboxReconciliationTests: MockDeviceTestCase {
         XCTAssertEqual(device.persistedOutbox.map(\.currentPage), [50])
     }
 
-    func testFlushStopsOn401And5xxAndDrops404() async throws {
+    func testFlushStopsOn401And5xxAndRetains404() async throws {
         for status in [401, 500] {
             let server = makeServer(["1": .init(), "2": .init(), "3": .init()])
             let device = try await makeDevice(server, books: books(["1", "2", "3"], server))
@@ -182,9 +183,9 @@ final class RemoteOutboxReconciliationTests: MockDeviceTestCase {
             device.signIn()
 
             let result = await device.store.flushPendingRemoteMutations()
-            XCTAssertEqual(result, RemoteOutboxFlushResult(attempted: 2, failed: 1, dropped: 1), "HTTP \(status)")
+            XCTAssertEqual(result, RemoteOutboxFlushResult(attempted: 2, failed: 2), "HTTP \(status)")
             XCTAssertEqual(server.calls.compactMap(\.itemId), ["1", "2"], "HTTP \(status)")
-            XCTAssertEqual(Set(device.store.pendingRemoteMutations.keys.map(\.bookId)), ["jf-2", "jf-3"])
+            XCTAssertEqual(Set(device.store.pendingRemoteMutations.keys.map(\.bookId)), ["jf-1", "jf-2", "jf-3"])
             XCTAssertEqual(device.store.outboxBackoffTask != nil, status == 500, "only transient failures are retried")
         }
     }
@@ -310,6 +311,7 @@ extension RemoteOutboxReconciliationTests {
             progressAction: .updatePosition,
             currentPage: 5,
             totalPages: 100,
+            isCompleted: false,
         )
         let device = try await makeDevice(server, books: persisted, outbox: [diskEdit])
         device.restart()

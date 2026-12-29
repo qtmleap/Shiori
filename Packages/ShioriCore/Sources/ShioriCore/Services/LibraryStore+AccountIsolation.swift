@@ -16,9 +16,12 @@ extension LibraryStore {
         catalog.peekAll() + hiddenRemoteBooks.values + inactiveAccountRemoteBooks.values + ambiguousLegacyRemoteBooks.values
     }
 
-    /// IDs that must not be reused for books of the active account.
+    /// IDs that must not be reused for books of the active account: those of other accounts' rows and of stored rows this
+    /// version cannot read.
     var reservedBookIds: Set<String> {
-        Set(inactiveAccountRemoteBooks.keys).union(ambiguousLegacyRemoteBooks.keys)
+        Set(inactiveAccountRemoteBooks.keys)
+            .union(ambiguousLegacyRemoteBooks.keys)
+            .union(skippedPersistedBookIds)
     }
 
     // MARK: - Partitioning
@@ -87,6 +90,8 @@ extension LibraryStore {
         guard boundSessionEpoch != jellyfinClient.sessionEpoch || boundScope != scope else { return }
         boundSessionEpoch = jellyfinClient.sessionEpoch
         boundScope = scope
+        // Retries of the previous login must not run in this one.
+        resetOutboxBackoff()
         // The erasure publishes its own, empty library when it is done.
         guard !isErasingLibrary else { return }
         if scope != nil {

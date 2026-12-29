@@ -47,7 +47,7 @@ extension LibraryStore {
         guard let snapshot = await loadSnapshotOrMarkFailed(writer), let writer else { return }
         let needsSanitize = (defaults?.integer(forKey: Self.sanitizedVersionKey) ?? 0) < LibrarySyncPlanner.catalogSchemaVersion
         // Stored rows prove the migration happened (also on installs that migrated before the marker existed).
-        if !snapshot.books.isEmpty {
+        if !snapshot.books.isEmpty || snapshot.skippedBookCount > 0 {
             defaults?.set(true, forKey: Self.legacyMigratedKey)
         }
         let legacyURL = defaults?.bool(forKey: Self.legacyMigratedKey) == true ? nil : legacyStateURL
@@ -69,9 +69,6 @@ extension LibraryStore {
         // recovered. The write barrier has to go first: a read-only writer drops what the steps below enqueue.
         clearPersistenceFailure()
         hydratePersistedOutbox(snapshot.pendingMutations)
-        if needsSanitize {
-            defaults?.set(LibrarySyncPlanner.catalogSchemaVersion, forKey: Self.sanitizedVersionKey)
-        }
         // Anything inserted or edited before the load finished (e.g. an "Open in" import) is preserved.
         let locallyEdited = publishLoadedState(loaded)
         recordLegacyOwnerOfCurrentSession()
@@ -79,14 +76,15 @@ extension LibraryStore {
         backupExclusionTask = Task { [downloadManager] in await downloadManager.excludeDownloadsFromBackup(of: storedBooks) }
 
         skippedLegacyRecordCount = loaded.skippedLegacyRecordCount
+        skippedPersistedBookCount = snapshot.skippedBookCount
+        skippedPersistedBookIds = snapshot.skippedBookIds
+        skippedPersistedOutboxCount = snapshot.skippedPendingMutationCount
         if loaded.fromLegacy {
             settingsStore.settings = loaded.legacySettings ?? settingsStore.settings
             settingsStore.didSeedSamples = loaded.legacyDidSeed ?? settingsStore.didSeedSamples
             settingsStore.save()
         }
-        if !loaded.sanitizedChanges.isEmpty {
-            writer.upsertBooks(loaded.sanitizedChanges)
-        }
+        let sanitizeSeq = loaded.sanitizedChanges.isEmpty ? nil : writer.upsertBooks(loaded.sanitizedChanges)
         // After the sanitized rows, which do not contain these edits.
         writer.upsertBooks(locallyEdited)
         if loaded.fromLegacy {
@@ -101,15 +99,45 @@ extension LibraryStore {
             }
         }
         pruneSampleBooksIfRealLibraryExists()
-        // Only after the commit: a marker without the rows would lose the library for good. Not
-        // `flushPendingWrites()`, which waits for this very load.
-        guard loaded.fromLegacy else { return }
-        do {
-            try await writer.flush()
-            defaults?.set(true, forKey: Self.legacyMigratedKey)
-        } catch {
-            // The writer keeps the batch queued; if it never lands, the next launch migrates again.
+        guard loaded.fromLegacy || needsSanitize else { return }
+        await recordFinishedMigrations(
+            writer: writer,
+            fromLegacy: loaded.fromLegacy,
+            hasSanitizedChanges: !loaded.sanitizedChanges.isEmpty,
+            sanitizeSeq: sanitizeSeq,
+        )
+    }
+
+    /// Sets the one-time markers, each only after the commit it stands for: a legacy marker without the rows would lose
+    /// the library for good, and a sanitize marker without them would leave them unsanitized for good. Uses the writer
+    /// directly, as `flushPendingWrites()` waits for this very load. A marker left unset repeats its step next launch.
+    private func recordFinishedMigrations(
+        writer: ShioriPersistenceWriter,
+        fromLegacy: Bool,
+        hasSanitizedChanges: Bool,
+        sanitizeSeq: Int64?,
+    ) async {
+        // A cancelled load, or a writer that was closed or replaced meanwhile, proves nothing about the database.
+        var isStillCurrent: Bool {
+            !Task.isCancelled && self.writer === writer && !persistenceLoadFailed
         }
+        do {
+            if fromLegacy {
+                guard !Task.isCancelled else { return }
+                try await writer.flush()
+            } else if hasSanitizedChanges {
+                guard let sanitizeSeq, !Task.isCancelled else { return }
+                try await writer.waitForCommit(upTo: sanitizeSeq)
+            }
+        } catch {
+            // The writer keeps the batch queued; if it never lands, the next launch does the step again.
+            return
+        }
+        guard isStillCurrent else { return }
+        if fromLegacy {
+            defaults?.set(true, forKey: Self.legacyMigratedKey)
+        }
+        defaults?.set(LibrarySyncPlanner.catalogSchemaVersion, forKey: Self.sanitizedVersionKey)
     }
 
     /// Merges the stored library with what is in memory and shows the part that belongs to the current session. Nothing is
@@ -189,7 +217,8 @@ extension LibraryStore {
 
         // One-time migration from the legacy JSON file. Without one, an empty library still keeps its stored
         // shelves, bookmarks and history.
-        if books.isEmpty, let state = LegacyLibraryState.read(from: legacyURL) {
+        // Rows that could not be read are still stored, so such a library is not empty.
+        if books.isEmpty, stored.skippedBookCount == 0, let state = LegacyLibraryState.read(from: legacyURL) {
             books = state.books
             bookmarks = state.bookmarks
             history = state.history

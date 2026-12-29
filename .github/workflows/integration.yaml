@@ -5,7 +5,10 @@
 # Secrets (optional, repo/org level — integration has no `environment:`):
 #   QTMLEAP_APP_CLIENT_ID / QTMLEAP_APP_PRIVATE_KEY  GitHub App (contents:read on qtmleap/QuantumLeap)
 #   QUANTUMLEAP_READ_TOKEN                           fallback fine-grained PAT (contents:read)
-# Runner:  every job is GitHub-hosted: `Unit Tests` on `xcode-27` (macOS 27), the others on `ubuntu-latest`.
+# Runner:  every job is GitHub-hosted: `Unit Tests` and `E2E & UI Tests` on `xcode-27` (macOS 27), the others
+#          on `ubuntu-latest`.
+# E2E:     UI / E2E suites run on iPhone and iPad only on the weekly schedule or a manual run, never on PR / push.
+# CD:      deployment.yaml waits for this workflow to succeed on the same commit.
 # CI gates (all 5 are mandatory in every integration.yaml): 1) linter  2) formatter check  3) max file length
 # (400 lines)  4) tests  5) commitlint. See README.md in this directory.
 name: Integration
@@ -18,6 +21,8 @@ on:
       - master
       - main
   workflow_dispatch:
+  schedule:
+    - cron: "17 18 * * 0"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
@@ -31,7 +36,7 @@ jobs:
     name: Commit Lint
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'workflow_dispatch' && github.event_name != 'schedule'
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -317,7 +322,8 @@ jobs:
           ))
           keys = ("totalTestCount", "passedTests", "failedTests", "skippedTests")
           print(label, json.dumps({k: summary.get(k) for k in keys}))
-          if (summary.get("totalTestCount") or 0) <= 0 or (summary.get("failedTests") or 0) != 0:
+          if ((summary.get("totalTestCount") or 0) <= 0 or (summary.get("passedTests") or 0) <= 0
+                  or (summary.get("failedTests") or 0) != 0):
               sys.exit(f"{label} unit test summary check failed")
           PY
 
@@ -393,14 +399,212 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload test log
+      - name: Upload test artifacts
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: unit-test-log-${{ github.run_id }}
+          name: unit-test-artifacts-${{ github.run_id }}
           path: |
             core-test.log
             app-test.log
+            ${{ runner.temp }}/shiori-core-tests-${{ github.run_id }}.xcresult
+            ${{ runner.temp }}/shiori-app-tests-${{ github.run_id }}.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Shut down iOS Simulator
+        if: always()
+        run: |
+          if [ -n "${SIM_TO_SHUTDOWN:-}" ]; then
+            xcrun simctl shutdown "$SIM_TO_SHUTDOWN" >/dev/null 2>&1 || true
+          fi
+
+  # UI / E2E journeys (slow): weekly schedule or manual run only, so they never block a PR or push.
+  # Each family runs on its own runner, which boots at most one simulator at a time.
+  e2e-ui-tests:
+    name: E2E & UI Tests (${{ matrix.device_family }})
+    needs: unit-tests
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: xcode-27
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        device_family: [iPhone, iPad]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      HAS_QL_APP: ${{ secrets.QTMLEAP_APP_CLIENT_ID != '' && secrets.QTMLEAP_APP_PRIVATE_KEY != '' }}
+      DERIVED_DATA: ${{ github.workspace }}/.build/DerivedData
+      DEVICE_FAMILY: ${{ matrix.device_family }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Mint short-lived QuantumLeap token (GitHub App)
+        id: quantumleap-token
+        if: env.HAS_QL_APP == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.QTMLEAP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.QTMLEAP_APP_PRIVATE_KEY }}
+          owner: qtmleap
+          repositories: QuantumLeap
+          permission-contents: read
+
+      - name: Configure QuantumLeap SPM access (scoped)
+        env:
+          SPM_TOKEN: ${{ steps.quantumleap-token.outputs.token || secrets.QUANTUMLEAP_READ_TOKEN || secrets.MATCH_GIT_TOKEN }}
+        run: |
+          if [ -z "$SPM_TOKEN" ]; then
+            echo "::notice::No QuantumLeap credentials configured; skipping private SPM auth."
+            exit 0
+          fi
+          AUTH=$(printf 'x-access-token:%s' "$SPM_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$AUTH"
+          {
+            echo "GIT_CONFIG_COUNT=2"
+            echo "GIT_CONFIG_KEY_0=http.https://github.com/qtmleap/QuantumLeap.git.extraheader"
+            echo "GIT_CONFIG_VALUE_0=AUTHORIZATION: basic $AUTH"
+            echo "GIT_CONFIG_KEY_1=http.https://github.com/qtmleap/QuantumLeap.extraheader"
+            echo "GIT_CONFIG_VALUE_1=AUTHORIZATION: basic $AUTH"
+            echo "GIT_TERMINAL_PROMPT=0"
+          } >> "$GITHUB_ENV"
+
+      # `SIM_TO_SHUTDOWN` is exported only when the job is the one booting it. Each suite boots the simulator
+      # and shuts it down again on exit.
+      - name: Select iOS Simulator
+        run: |
+          set -euo pipefail
+          SELECTED=$(xcrun simctl list devices available -j | python3 -c "
+          import json, os, re, sys
+          data = json.load(sys.stdin)['devices']
+          family = os.environ['DEVICE_FAMILY']
+          preferred = {'iPhone': lambda n: n.endswith('Pro'), 'iPad': lambda n: n.startswith(('iPad Pro', 'iPad Air'))}[family]
+          candidates = []
+          for runtime, devices in data.items():
+              m = re.search(r'SimRuntime\.iOS-(\d+)-(\d+)', runtime)
+              if not m:
+                  continue
+              major, minor = int(m.group(1)), int(m.group(2))
+              for d in devices:
+                  name = d.get('name', '')
+                  if family in name and d.get('isAvailable') and not re.search(r'Duo|Fold', name, re.I):
+                      candidates.append((
+                          0 if major == 26 else 1,
+                          -major,
+                          -minor,
+                          0 if d.get('state') != 'Booted' else 1,
+                          0 if preferred(name) else 1,
+                          name,
+                          d['udid'],
+                          d.get('state', ''),
+                      ))
+          if not candidates:
+              sys.exit(f'No available {family} simulator')
+          candidates.sort()
+          best = candidates[0]
+          print(f'{best[6]}\t{best[7]}\t{best[5]}')
+          ")
+          IFS=$'\t' read -r SIM_ID SIM_STATE SIM_NAME <<< "$SELECTED"
+          echo "Using Simulator: $SIM_NAME ($SIM_ID, state=$SIM_STATE)"
+          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+          if [ "$SIM_STATE" != "Booted" ]; then
+            echo "SIM_TO_SHUTDOWN=$SIM_ID" >> "$GITHUB_ENV"
+          fi
+
+          cat > "$RUNNER_TEMP/assert-tests.py" <<'PY'
+          import json, subprocess, sys
+
+          label, result = sys.argv[1], sys.argv[2]
+          summary = json.loads(subprocess.check_output(
+              ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", result, "--compact"]
+          ))
+          keys = ("totalTestCount", "passedTests", "failedTests", "skippedTests")
+          print(label, json.dumps({k: summary.get(k) for k in keys}))
+          if ((summary.get("totalTestCount") or 0) <= 0 or (summary.get("passedTests") or 0) <= 0
+                  or (summary.get("failedTests") or 0) != 0):
+              sys.exit(f"{label} test summary check failed")
+          PY
+
+          # Usage: run-e2e-suite.sh <suite name> <-only-testing identifier> <file slug>
+          cat > "$RUNNER_TEMP/run-e2e-suite.sh" <<'SH'
+          set -euo pipefail
+          RESULT="$RUNNER_TEMP/e2e-$3-${DEVICE_FAMILY}-${GITHUB_RUN_ID}.xcresult"
+
+          cleanup() {
+            if [ -n "${SIM_TO_SHUTDOWN:-}" ]; then
+              xcrun simctl shutdown "$SIM_TO_SHUTDOWN" >/dev/null 2>&1 || true
+            fi
+          }
+          trap cleanup EXIT
+
+          # Retry once if launchd_sim fails on a cold VM boot.
+          if ! xcrun simctl bootstatus "$SIM_ID" -b; then
+            echo "::warning::First simulator boot attempt failed; resetting and retrying once."
+            xcrun simctl shutdown "$SIM_ID" >/dev/null 2>&1 || true
+            sleep 3
+            xcrun simctl bootstatus "$SIM_ID" -b
+          fi
+
+          rm -rf "$RESULT"
+          xcodebuild test-without-building \
+            -project Shiori.xcodeproj \
+            -scheme "Shiori" \
+            -destination "id=$SIM_ID" \
+            -derivedDataPath "$DERIVED_DATA" \
+            -resultBundlePath "$RESULT" \
+            -only-testing:"$2" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -parallel-testing-enabled NO \
+            -scmProvider system \
+            -skipPackagePluginValidation \
+            -skipMacroValidation 2>&1 | tee "e2e-$3.log"
+
+          python3 "$RUNNER_TEMP/assert-tests.py" "$1 ($DEVICE_FAMILY)" "$RESULT"
+          SH
+
+      - name: Build for testing
+        id: build
+        run: |
+          set -euo pipefail
+          xcodebuild build-for-testing \
+            -project Shiori.xcodeproj \
+            -scheme "Shiori" \
+            -destination "id=$SIM_ID" \
+            -derivedDataPath "$DERIVED_DATA" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -scmProvider system \
+            -skipPackagePluginValidation \
+            -skipMacroValidation 2>&1 | tee e2e-build.log
+
+      # Each suite runs even if an earlier one failed, as long as the build succeeded.
+      - name: Run AppLockUITests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash "$RUNNER_TEMP/run-e2e-suite.sh" AppLockUITests ShioriTests/AppLockUITests applock
+
+      - name: Run ReaderJourneyUITests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash "$RUNNER_TEMP/run-e2e-suite.sh" ReaderJourneyUITests ShioriTests/ReaderJourneyUITests reader-journey
+
+      - name: Run ShioriUITests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash "$RUNNER_TEMP/run-e2e-suite.sh" ShioriUITests ShioriUITests xcuitests
+
+      - name: Upload E2E test artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-test-artifacts-${{ matrix.device_family }}-${{ github.run_id }}
+          path: |
+            e2e-*.log
+            ${{ runner.temp }}/e2e-*-${{ matrix.device_family }}-${{ github.run_id }}.xcresult
           if-no-files-found: ignore
           retention-days: 7
 

@@ -3,18 +3,23 @@ import SwiftUI
 import UIKit
 
 extension ReaderView {
+    func livePageLabel(pageCount: Int) -> String {
+        ReaderPageLabel.liveLabel(
+            layoutMode: settings.layoutMode,
+            scrubPreviewPage: isScrubbing ? scrubPreviewPage : nil,
+            currentPage: currentPage,
+            currentSlot: currentSlot,
+            pageCount: pageCount,
+        )
+    }
+
     // MARK: - HUD Overlay (44x44pt hit targets; mode-matched visual style for Books / Kindle / iBunkoS)
 
     func hudOverlay(document: EPUBDocument?, bookmark: ShioriBookmark?) -> some View {
         let config = settings
         let displayedPage = isScrubbing ? scrubPreviewPage : currentPage
         let pageCount = document?.pageCount ?? 0
-        let liveSlotLabel: String = {
-            if isScrubbing, pageCount > 0 {
-                return "\(scrubPreviewPage + 1) / \(pageCount)"
-            }
-            return currentSlot?.label(totalPages: pageCount) ?? "\(currentPage + 1) / \(max(pageCount, 1))"
-        }()
+        let liveSlotLabel = livePageLabel(pageCount: pageCount)
 
         return VStack(spacing: 0) {
             ReaderTopBar(

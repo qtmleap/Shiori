@@ -36,7 +36,7 @@ public final class ShioriSwiftDataStore {
     public func fetchAllBooks() -> [MangaItem] {
         let descriptor = FetchDescriptor<CachedBookEntity>()
         guard let entities = try? context.fetch(descriptor) else { return [] }
-        return entities.map { $0.toMangaItem() }
+        return entities.compactMap { $0.toMangaItem() }
     }
 
     public func upsertBook(_ item: MangaItem) {
@@ -112,7 +112,7 @@ public final class ShioriSwiftDataStore {
         for entity in existing {
             context.delete(entity)
         }
-        for entry in entries.prefix(120) {
+        for entry in entries {
             context.insert(CachedReadingHistoryEntity(from: entry))
         }
         try? context.save()

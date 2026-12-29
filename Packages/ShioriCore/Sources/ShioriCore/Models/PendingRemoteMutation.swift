@@ -87,6 +87,83 @@ public struct PendingRemoteMutation: Identifiable, Hashable, Sendable {
     }
 }
 
+// MARK: - Validation
+
+extension PendingRemoteMutation {
+    /// What a mutation asks the server to do, with everything that takes known to be present and plausible.
+    public enum ValidatedPayload: Equatable, Sendable {
+        case favorite(Bool)
+        case updatePosition(
+            currentPage: Int,
+            totalPages: Int,
+            chapterProgress: Double,
+            isCompleted: Bool,
+            lastReadDate: Date?,
+            fileExtension: String,
+            runTimeTicks: Int64?,
+        )
+        case markCompleted(lastReadDate: Date?)
+        case markUnplayed
+    }
+
+    /// `nil` when the mutation is damaged. It must then never be sent: a guessed value would overwrite what the server
+    /// knows.
+    public var validatedPayload: ValidatedPayload? {
+        guard generation > 0, [key.serverId, key.userId, key.bookId, jellyfinItemId].allSatisfy(Self.isPresent) else {
+            return nil
+        }
+        switch key.field {
+            case .favorite:
+                return favoriteValue.map(ValidatedPayload.favorite)
+            case .progress:
+                return validatedProgress
+        }
+    }
+
+    private var validatedProgress: ValidatedPayload? {
+        switch progressAction {
+            case .updatePosition:
+                validatedPosition
+            case .markCompleted:
+                isCompleted == false ? nil : .markCompleted(lastReadDate: lastReadDate)
+            case .markUnplayed:
+                isUnreadState ? .markUnplayed : nil
+            case nil:
+                nil
+        }
+    }
+
+    /// "Mark as unread" resets everything, so a row that still carries reading state contradicts itself.
+    private var isUnreadState: Bool {
+        // `NaN` and infinity are not equal to 0 either.
+        isCompleted != true && (currentPage ?? 0) == 0 && (chapterProgress ?? 0) == 0 && lastReadDate == nil
+    }
+
+    private var validatedPosition: ValidatedPayload? {
+        // Rows without chapter progress are at the start of the chapter.
+        let chapterProgress = chapterProgress ?? 0
+        guard let currentPage, currentPage >= 0,
+              let totalPages, totalPages >= 0,
+              let isCompleted,
+              chapterProgress.isFinite, (0 ... 1).contains(chapterProgress),
+              Self.isPresent(fileExtension)
+        else { return nil }
+        return .updatePosition(
+            currentPage: currentPage,
+            totalPages: totalPages,
+            chapterProgress: chapterProgress,
+            isCompleted: isCompleted,
+            lastReadDate: lastReadDate,
+            fileExtension: fileExtension,
+            runTimeTicks: runTimeTicks,
+        )
+    }
+
+    private static func isPresent(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
 /// Why one generation of a mutation is no longer sent automatically.
 struct RejectedRemoteMutation: Equatable {
     let generation: Int64

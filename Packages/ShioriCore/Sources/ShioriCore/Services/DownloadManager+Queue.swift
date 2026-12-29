@@ -38,6 +38,7 @@ extension DownloadManager {
                 continue
             }
             guard inFlight.insert(item.id).inserted else { continue }
+            forgetSystemCancellations(of: item.id)
             completionHandlers[item.id] = { onComplete(item.id, $0) }
             accepted.append(PersistedDownloadAttempt(
                 bookId: item.id,
@@ -108,8 +109,12 @@ extension DownloadManager {
         while activeTasks.count < Self.maxConcurrentDownloads, !pendingQueue.isEmpty {
             let queued = pendingQueue.removeFirst()
             let bookId = queued.attempt.bookId
+            let pendingResume = pendingResumeDataByBookId.removeValue(forKey: bookId)
             do {
-                let task = try downloadSession.downloadTask(with: queued.makeRequest())
+                // Also when resuming: it fails if the account changed in the meantime.
+                let request = try queued.makeRequest()
+                let resumeData = pendingResume.flatMap { reusableData(of: $0, for: request) }
+                let task = createDownloadTask(request: request, resumeData: resumeData)
                 task.taskDescription = BackgroundTaskMetadata(queued.attempt).taskDescription
                 // On disk before the system may continue it without us.
                 ledger.begin(queued.attempt)
@@ -121,6 +126,25 @@ extension DownloadManager {
             }
         }
         refreshActiveDownloadCount()
+    }
+
+    /// A resumed transfer repeats the address and headers of the cancelled one, so its login and origin must be those of
+    /// `request`, which is sent instead whenever that cannot be verified.
+    private func reusableData(of pending: PendingResumeData, for request: URLRequest) -> Data? {
+        guard !pending.data.isEmpty, resumingClient?.isAuthenticationExpired != true,
+              let token = pending.accessToken, !token.isEmpty, token == resumingClient?.accessToken,
+              SameOriginPolicy.isSameOrigin(pending.requestURL, request.url) else { return nil }
+        return pending.data
+    }
+
+    private func createDownloadTask(request: URLRequest, resumeData: Data?) -> URLSessionDownloadTask {
+        if let makeDownloadTask {
+            return makeDownloadTask(downloadSession, request, resumeData)
+        }
+        if let resumeData {
+            return downloadSession.downloadTask(withResumeData: resumeData)
+        }
+        return downloadSession.downloadTask(with: request)
     }
 
     func startQueuedProcessing() {
@@ -155,7 +179,9 @@ extension DownloadManager {
 
     func cancelDownloads(bookIds: Set<String>, recordTombstones: Bool) {
         guard !bookIds.isEmpty else { return }
+        explicitlyCancelledTokens.formUnion(bookIds.compactMap { attempts[$0]?.token })
         for attempt in ledger.cancel(bookIds: bookIds, recordTombstones: recordTombstones) {
+            explicitlyCancelledTokens.insert(attempt.token)
             // Processing cleans up after itself; a file of an earlier launch may not have been taken up yet.
             guard case let .staged(fileName) = attempt.phase, activeCompressionTasks[attempt.bookId] == nil else { continue }
             try? FileManager.default.removeItem(at: StagedDownload.directory.appendingPathComponent(fileName))
@@ -164,6 +190,7 @@ extension DownloadManager {
         for bookId in bookIds {
             advanceGeneration(of: bookId)
             attempts.removeValue(forKey: bookId)
+            forgetSystemCancellations(of: bookId)
             if let task = activeTasks.removeValue(forKey: bookId) {
                 taskToAttempt.removeValue(forKey: task.taskIdentifier)
                 progressThrottle.clear(taskId: task.taskIdentifier)
@@ -207,6 +234,9 @@ extension DownloadManager {
         downloadedBytes = 0
         expectedFileNameById.removeAll()
         lastAppliedQualityById.removeAll()
+        pendingResumeDataByBookId.removeAll()
+        systemCancellationRequeueCounts.removeAll()
+        explicitlyCancelledTokens.removeAll()
         for progress in progressById.values {
             progress.lastErrorMessage = nil
             progress.set(.notDownloaded)

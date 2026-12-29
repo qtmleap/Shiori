@@ -79,6 +79,49 @@ extension DownloadManager {
         return persisted.attempt
     }
 
+    // MARK: - Transfers Cancelled by the System
+
+    /// Repeats a download whose transfer the system cancelled, e.g. because the user force-quit the app: right away when
+    /// signed in, otherwise after the next login. Whoever waits for its result still gets it.
+    ///
+    /// Returns `false` when it was repeated too often in this launch. The caller then has to end the attempt.
+    func requeueSystemCancelledAttempt(
+        _ persisted: PersistedDownloadAttempt,
+        task: DownloadTaskReference,
+        resumeData: Data?,
+    ) -> Bool {
+        let bookId = persisted.bookId
+        if let acceptedScope, !persisted.belongs(to: acceptedScope) {
+            cancelDownloads(bookIds: [bookId])
+            return true
+        }
+        let count = systemCancellationRequeueCounts[bookId, default: 0]
+        guard count < Self.maxSystemCancellationRequeues else { return false }
+        systemCancellationRequeueCounts[bookId] = count + 1
+        // `resumeWaitingDownloads(with:)` only takes up books without a current attempt.
+        attempts[bookId] = nil
+        ledger.enqueue(persisted.requeued())
+        if let resumeData, !resumeData.isEmpty {
+            pendingResumeDataByBookId[bookId] = PendingResumeData(
+                data: resumeData,
+                accessToken: task.accessToken,
+                requestURL: task.requestURL,
+            )
+        }
+        progress(for: bookId).set(.downloading(progress: 0.0))
+        if let resumingClient {
+            resumeWaitingDownloads(with: resumingClient)
+        }
+        continueQueues()
+        return true
+    }
+
+    /// Call when the download ends or is requested anew.
+    func forgetSystemCancellations(of bookId: String) {
+        pendingResumeDataByBookId[bookId] = nil
+        systemCancellationRequeueCounts[bookId] = nil
+    }
+
     // MARK: - Waiting Downloads
 
     /// Takes up the downloads of the signed-in account that were waiting for a slot or for their processing when the app

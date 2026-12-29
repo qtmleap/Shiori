@@ -47,6 +47,7 @@ struct ReaderBottomBar: View {
                 Text("P.\(slotLabel)  •  \(pct)%")
                     .font(.caption.monospacedDigit().weight(.semibold))
                     .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("reader.hud.pageLabel")
             } else {
                 sliderRow
 
@@ -66,6 +67,7 @@ struct ReaderBottomBar: View {
 
                     Text(slotLabel)
                         .font(.caption.monospacedDigit().weight(.bold))
+                        .accessibilityIdentifier("reader.hud.pageLabel")
                 }
             }
         }

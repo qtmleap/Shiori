@@ -7,6 +7,15 @@ struct LocalFileScan: Sendable {
     let totalBytes: Int64
 }
 
+/// What the system kept of a transfer it cancelled. Contains the headers of the request, so it stays in memory.
+struct PendingResumeData: Sendable {
+    let data: Data
+    /// The login of the cancelled transfer, if known. The data is only reused while the client still has the same one.
+    let accessToken: String?
+    /// Where the cancelled transfer was requested from, if known. Only reused while requests go to the same origin.
+    let requestURL: URL?
+}
+
 /// Downloads books and keeps track of the local files.
 ///
 /// An attempt passes through `pendingQueue` → `activeTasks` (at most `maxConcurrentDownloads`) → `processingQueue` →
@@ -18,6 +27,8 @@ public final class DownloadManager: NSObject {
     public static let backgroundSessionIdentifier = "jp.qleap.shiori.downloads"
     public static let maxConcurrentDownloads = 3
     public static let maxConcurrentProcessing = 1
+    /// How often one launch repeats a download that the system cancels.
+    static let maxSystemCancellationRequeues = 2
 
     /// Number of queued and running downloads (observable, changes only on start / finish / cancel).
     public private(set) var activeDownloadCount: Int = 0
@@ -45,6 +56,17 @@ public final class DownloadManager: NSObject {
     /// work that continues after the attempt ended can tell whether its result still applies.
     @ObservationIgnored private var downloadGenerations: [String: Int] = [:]
     @ObservationIgnored var lastAppliedQualityById: [String: DownloadQuality] = [:]
+
+    // MARK: Cancelled by the System
+
+    /// Attempts ended on purpose (by the user, a deletion or an account change), which are never repeated.
+    @ObservationIgnored var explicitlyCancelledTokens: Set<UUID> = []
+    /// By book, until the repeated download starts.
+    @ObservationIgnored var pendingResumeDataByBookId: [String: PendingResumeData] = [:]
+    /// By book, until the download ends. Not persisted: every launch may try again.
+    @ObservationIgnored var systemCancellationRequeueCounts: [String: Int] = [:]
+    /// Test seam: replaces the creation of the transfers' tasks. The data is what the transfer is to be resumed with.
+    @ObservationIgnored var makeDownloadTask: ((URLSession, URLRequest, Data?) -> URLSessionDownloadTask)?
 
     // MARK: Results
 

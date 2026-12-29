@@ -32,6 +32,7 @@ struct HUDIconButton: View {
     var isActive: Bool = false
     var tint: Color?
     let label: LocalizedStringKey
+    var identifier: String?
     let action: () -> Void
 
     var body: some View {
@@ -45,6 +46,7 @@ struct HUDIconButton: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier ?? "")
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 }
@@ -95,7 +97,9 @@ struct ReaderTopBar<PopoverContent: View>: View {
             HStack(spacing: 12) {
                 // Left floating capsule: Back + Pages/TOC
                 HStack(spacing: 2) {
-                    glassCapsuleIcon(systemName: "chevron.left", label: "戻る", action: onBack)
+                    glassCapsuleIcon(
+                        systemName: "chevron.left", label: "戻る", identifier: "reader.hud.back", action: onBack,
+                    )
                     glassCapsuleIcon(systemName: "list.bullet", label: "ページ一覧", action: onShowThumbnails)
                 }
                 .padding(.horizontal, 4)
@@ -115,7 +119,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
                         .help("見開きズレ補正")
                     }
 
-                    glassCapsuleIcon(systemName: "textformat.size", label: "リーダー設定") {
+                    glassCapsuleIcon(systemName: "textformat.size", label: "リーダー設定", identifier: "reader.hud.settings") {
                         showingSettings = true
                     }
                     .popover(isPresented: Binding(
@@ -143,6 +147,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
                         systemName: hasBookmark ? "bookmark.fill" : "bookmark",
                         tint: bookmarkColor,
                         label: "しおり",
+                        identifier: "reader.hud.bookmark",
                         action: onBookmark,
                     )
                 }
@@ -172,6 +177,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
         isActive: Bool = false,
         tint: Color? = nil,
         label: LocalizedStringKey,
+        identifier: String? = nil,
         action: @escaping () -> Void,
     ) -> some View {
         Button(action: action) {
@@ -184,6 +190,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier ?? "")
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
@@ -191,7 +198,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
 
     private var kindleTopBar: some View {
         HStack(spacing: 4) {
-            HUDIconButton(systemName: "chevron.left", label: "戻る", action: onBack)
+            HUDIconButton(systemName: "chevron.left", label: "戻る", identifier: "reader.hud.back", action: onBack)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -219,7 +226,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
 
             searchButton
 
-            HUDIconButton(systemName: "textformat.size", label: "リーダー設定") {
+            HUDIconButton(systemName: "textformat.size", label: "リーダー設定", identifier: "reader.hud.settings") {
                 showingSettings = true
             }
             .popover(isPresented: Binding(
@@ -233,6 +240,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
                 systemName: hasBookmark ? "bookmark.fill" : "bookmark",
                 tint: bookmarkColor,
                 label: "しおり",
+                identifier: "reader.hud.bookmark",
                 action: onBookmark,
             )
         }
@@ -247,7 +255,7 @@ struct ReaderTopBar<PopoverContent: View>: View {
 
     private var iBunkoTopBar: some View {
         HStack(spacing: 4) {
-            HUDIconButton(systemName: "chevron.left", label: "戻る", action: onBack)
+            HUDIconButton(systemName: "chevron.left", label: "戻る", identifier: "reader.hud.back", action: onBack)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -288,10 +296,11 @@ struct ReaderTopBar<PopoverContent: View>: View {
                 systemName: hasBookmark ? "bookmark.fill" : "bookmark",
                 tint: bookmarkColor,
                 label: "しおり",
+                identifier: "reader.hud.bookmark",
                 action: onBookmark,
             )
 
-            HUDIconButton(systemName: "slider.horizontal.3", label: "リーダー設定") {
+            HUDIconButton(systemName: "slider.horizontal.3", label: "リーダー設定", identifier: "reader.hud.settings") {
                 showingSettings = true
             }
             .popover(isPresented: Binding(

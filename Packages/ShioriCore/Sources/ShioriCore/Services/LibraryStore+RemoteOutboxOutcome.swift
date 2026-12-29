@@ -7,7 +7,7 @@ enum PushOutcome: Equatable {
     case superseded
     /// Stays queued without blocking others (hidden row, or no longer owned by this account).
     case skipped
-    /// The server no longer knows the item, or the book was deleted.
+    /// The book was deleted.
     case dropped
     /// The server had newer progress, which was adopted instead.
     case resolvedFromServer
@@ -15,6 +15,9 @@ enum PushOutcome: Equatable {
     case unresolvedConflict
     /// The user may not change this item (HTTP 403). Does not affect other edits, and is tried again by the next flush.
     case forbidden(String)
+    /// The server claims not to know the item (HTTP 404). Stays queued until a complete listing confirms it, because a
+    /// proxy or a restarting server answers the same. Does not affect other edits.
+    case notFoundUnverified(String)
     /// The server refuses this very edit; sending it again cannot help. Does not affect other edits.
     case rejectedPermanent(String)
     /// Not sent, because it was rejected for good earlier.
@@ -24,11 +27,20 @@ enum PushOutcome: Equatable {
     case abortAuth(String)
     case abortTransient(String)
 
+    /// Worth repeating after a while.
     var isTransientFailure: Bool {
-        if case .abortTransient = self {
-            return true
+        switch self {
+            case .abortTransient, .notFoundUnverified: true
+            default: false
         }
-        return false
+    }
+
+    /// Time alone does not change the answer, so no timer should repeat it.
+    var makesRetryPointless: Bool {
+        switch self {
+            case .skipped, .unresolvedConflict, .forbidden, .rejectedPermanent, .heldRejection: true
+            default: false
+        }
     }
 
     /// Would hit the remaining edits too.
@@ -48,8 +60,9 @@ enum PushOutcome: Equatable {
                 ShioriL10n.text("サーバーに別の読書記録があります。")
             case .cancelled:
                 URLError(.cancelled).localizedDescription
-            case let .forbidden(reason), let .rejectedPermanent(reason), let .heldRejection(reason),
-                 let .persistenceFailed(reason), let .abortAuth(reason), let .abortTransient(reason):
+            case let .forbidden(reason), let .notFoundUnverified(reason), let .rejectedPermanent(reason),
+                 let .heldRejection(reason), let .persistenceFailed(reason), let .abortAuth(reason),
+                 let .abortTransient(reason):
                 reason
         }
     }
@@ -98,7 +111,8 @@ extension RemoteOutboxFlushResult {
                 dropped += 1
             case .resolvedFromServer:
                 resolvedFromServer += 1
-            case .unresolvedConflict, .forbidden, .rejectedPermanent, .persistenceFailed, .abortAuth, .abortTransient:
+            case .unresolvedConflict, .forbidden, .notFoundUnverified, .rejectedPermanent, .persistenceFailed, .abortAuth,
+                 .abortTransient:
                 failed += 1
         }
         attempted += 1
