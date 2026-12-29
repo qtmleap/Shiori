@@ -141,7 +141,12 @@ extension LibraryStore {
         let targets = allDownloaded.filter { $0.needsOptimization(for: quality) }
         let skipped = allDownloaded.count - targets.count
 
-        guard !targets.isEmpty else { return BatchOptimizationSummary(skippedCount: skipped) }
+        guard !targets.isEmpty else {
+            let summary = BatchOptimizationSummary(skippedCount: skipped)
+            resetOptimizationProgress(items: [], quality: quality)
+            finishOptimization(with: summary)
+            return summary
+        }
 
         var initialItems: [BookOptimizationItem] = []
         initialItems.reserveCapacity(targets.count)
@@ -158,17 +163,12 @@ extension LibraryStore {
             initialItems.append(BookOptimizationItem(id: book.id, title: book.displayTitle, originalBytes: bytes))
         }
 
+        resetOptimizationProgress(items: initialItems, quality: quality)
         isOptimizingDownloads = true
-        activeOptimizationQuality = quality
-        optimizationCompletedCount = 0
-        optimizationTotalCount = targets.count
-        optimizationItems = initialItems
-        optimizationTotalOriginalBytes = 0
-        optimizationTotalSavedBytes = 0
+        optimizationPhase = .running
 
         let task = Task<BatchOptimizationSummary, Never> { @MainActor in
             defer {
-                self.isOptimizingDownloads = false
                 self.optimizationTask = nil
                 self.downloadManager.refreshLocalFileIndex()
             }
@@ -187,6 +187,8 @@ extension LibraryStore {
                 )
                 switch step {
                     case .cancelled:
+                        // Nothing works on this book any more.
+                        self.optimizationItems[index].status = .pending
                         summary.wasCancelled = true
                     case .failed:
                         self.optimizationItems[index].status = .failed
@@ -202,11 +204,28 @@ extension LibraryStore {
                 }
                 self.optimizationCompletedCount += 1
             }
+            self.finishOptimization(with: summary)
             return summary
         }
 
         optimizationTask = task
         return await task.value
+    }
+
+    private func resetOptimizationProgress(items: [BookOptimizationItem], quality: DownloadQuality) {
+        activeOptimizationQuality = quality
+        optimizationCompletedCount = 0
+        optimizationTotalCount = items.count
+        optimizationItems = items
+        optimizationTotalOriginalBytes = 0
+        optimizationTotalSavedBytes = 0
+        lastOptimizationSummary = nil
+    }
+
+    private func finishOptimization(with summary: BatchOptimizationSummary) {
+        isOptimizingDownloads = false
+        lastOptimizationSummary = summary
+        optimizationPhase = .resolve(isRunning: false, summary: summary)
     }
 
     /// Compresses one book off the main actor, then swaps the result in if the file it was made from is still the

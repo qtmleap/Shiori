@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 200 200">
+  <rect width="200" height="200" fill="#1749b8"/>
+  <g transform="scale(0.636943)" fill="#f9f3e3">
+    <polygon transform="translate(0.5,0.5)" points="40,38 207.3,38 200.8,64 195,64 200.4,44.5 47.5,44.5 47.5,104 40,104"/>
+    <polygon transform="translate(0.5,0)" points="216.5,38 273.5,38 273.5,176.5 231.5,181.8 268,169.3 268,44.5 221.5,44.5 215,70 208.5,70"/>
+    <polygon transform="translate(0.5,0.5)" points="40,104 47.5,103.7 66,98 66,103.8 40,111.1"/>
+    <polygon transform="translate(0.5,0.5)" points="40,119 62,115 58,121 47.5,124 47.5,259.5 40,259.5"/>
+    <polygon transform="translate(0.5,0.5)" points="47.5,226 77,219.5 78,220.5 70,228 47.5,233"/>
+    <polygon transform="translate(0,0.5)" points="273.5,182.2 273.5,259.5 268,259.5 268,189 77.5,230 77.5,231 83,223 260,185 268,183.5"/>
+    <polygon transform="translate(0,0.5)" points="40,253 273.5,253 273.5,259.5 40,259.5"/>
+    <polygon transform="translate(0.5,1.0)" points="187.5,207 196,205.5 185.5,253 177.2,253"/>
+    <g transform="rotate(-3 159 127.5)">
+      <ellipse cx="159" cy="127.5" rx="100.5" ry="68.5" fill="#1749b8" stroke="#1749b8" stroke-width="5.5"/>
+    </g>
+    <polygon transform="translate(0.5,1.0)" points="100.5,182 85.5,219.5 127,191.5" fill="#1749b8" stroke="#1749b8" stroke-width="5.5" stroke-linejoin="round"/>
+    <g transform="rotate(-3 159 127.5)">
+      <ellipse cx="159" cy="127.5" rx="100.5" ry="68.5"/>
+    </g>
+    <polygon transform="translate(0.5,1.0)" points="100.5,182 85.5,219.5 127,191.5"/>
+  </g>
+</svg>

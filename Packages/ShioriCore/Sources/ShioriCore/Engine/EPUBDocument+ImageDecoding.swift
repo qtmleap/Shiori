@@ -3,6 +3,48 @@ import ImageIO
 import UIKit
 
 extension EPUBDocument {
+    /// A decoded page that is already in memory.
+    ///
+    /// `@unchecked Sendable`: both properties are immutable and the bitmap is never mutated after decoding.
+    public struct CachedPageImageStatus: @unchecked Sendable {
+        public let image: UIImage
+        /// `false` when decoding the page again would give a sharper bitmap for the requested size.
+        public let satisfiesTarget: Bool
+    }
+
+    // MARK: Cache status
+
+    /// Pixel longest side of a `UIImage` (`cgImage` backing pixels when available, else `size * scale`).
+    public nonisolated static func pixelLongestSide(of image: UIImage) -> CGFloat {
+        if let cgImage = image.cgImage {
+            return CGFloat(max(cgImage.width, cgImage.height))
+        }
+        return max(image.size.width, image.size.height) * image.scale
+    }
+
+    /// Returns the highest-resolution cached image for `index` along with whether it already satisfies
+    /// `targetMaxPixelDimension`. The known source size is taken into account, so a small original is never
+    /// decoded again. Synchronous and safe on the main thread.
+    public func cachedPageImageStatus(
+        at index: Int,
+        targetMaxPixelDimension: CGFloat,
+    ) -> CachedPageImageStatus? {
+        guard pages.indices.contains(index) else { return nil }
+        let number = NSNumber(value: index)
+        let hits = [hiResCache.object(forKey: number), imageCache.object(forKey: number)].compactMap(\.self)
+        guard let best = hits.max(by: { $0.requestedMaxPixel < $1.requestedMaxPixel }) else { return nil }
+        let target = Int(min(max(targetMaxPixelDimension, 1).rounded(.up), 4096))
+        let required = effectiveMaxPixel(for: index, requested: target)
+        let satisfies = best.requestedMaxPixel >= required
+            || Int(Self.pixelLongestSide(of: best.image).rounded(.up)) >= required
+        return CachedPageImageStatus(image: best.image, satisfiesTarget: satisfies)
+    }
+
+    /// `requested`, lowered to the source's longest side when that is known.
+    func effectiveMaxPixel(for index: Int, requested: Int) -> Int {
+        sourceMaxPixelState.withLock { $0[index] }.map { min(requested, $0) } ?? requested
+    }
+
     // MARK: ImageIO helpers
 
     /// Decodes and downsamples (never upscales) with `kCGImageSourceShouldCacheImmediately`, so the expensive

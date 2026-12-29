@@ -101,6 +101,7 @@ struct ShelfBookTile: View {
                 title: book.displayTitle, reading: reading, download: download,
                 isSupported: book.isSupportedFormat, open: open,
             )
+            .accessibilityIdentifier("bookshelf.book.\(book.id)")
             .bookContextMenu(
                 book: book,
                 readingState: reading,
@@ -157,6 +158,7 @@ struct ShelfSeriesTile: View {
                 .accessibilityLabel("\(group.name)、全\(group.books.count)冊")
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("bookshelf.series.\(group.name)")
         } else if let onlyBook = group.books.first {
             ShelfBookTile(
                 book: onlyBook,

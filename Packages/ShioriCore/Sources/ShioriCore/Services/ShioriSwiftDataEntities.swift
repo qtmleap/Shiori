@@ -146,15 +146,17 @@ public final class CachedBookEntity {
         toMangaItem() == item
     }
 
-    public func toMangaItem() -> MangaItem {
-        MangaItem(
+    /// `nil` for rows written by a newer app version with an unknown source.
+    public func toMangaItem() -> MangaItem? {
+        guard let source = BookSource(rawValue: sourceRaw) else { return nil }
+        return MangaItem(
             id: id,
             title: title,
             seriesName: seriesName,
             volumeNumber: volumeNumber,
             author: author,
             overview: overview,
-            source: BookSource(rawValue: sourceRaw) ?? .local,
+            source: source,
             jellyfinItemId: jellyfinItemId,
             jellyfinParentId: jellyfinParentId,
             primaryImageTag: primaryImageTag,

@@ -48,6 +48,7 @@ extension SettingsView {
                             .foregroundStyle(palette.secondaryText)
                     }
                     connectionSheetButton("サーバーに接続", systemImage: "link")
+                        .accessibilityIdentifier("settings.jellyfin.connect")
             }
         } header: {
             sectionHeader("Jellyfin")

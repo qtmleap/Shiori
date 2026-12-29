@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftData
 
 /// Background SwiftData model actor: every write from `LibraryStore` lands here, off the main thread,
@@ -12,6 +13,7 @@ public actor ShioriPersistenceActor: ModelActor {
     public nonisolated let modelContainer: ModelContainer
     public nonisolated let modelExecutor: any ModelExecutor
     private nonisolated let queue: DispatchSerialQueue
+    private static let logger = Logger(subsystem: "jp.qleap.shiori", category: "ShioriPersistenceActor")
 
     public nonisolated var unownedExecutor: UnownedSerialExecutor {
         queue.asUnownedSerialExecutor()
@@ -42,10 +44,22 @@ public actor ShioriPersistenceActor: ModelActor {
     // MARK: Reads
 
     /// Throws on the first failed fetch (never a partial / empty snapshot), so callers can tell "empty store"
-    /// apart from "unreadable store" and refuse to overwrite it.
+    /// apart from "unreadable store" and refuse to overwrite it. Rows this version does not understand are left in the
+    /// store and only reported.
     public func loadSnapshot() throws -> PersistedLibrarySnapshot {
         try injectedFault(.fetch)
-        let books = try modelContext.fetch(FetchDescriptor<CachedBookEntity>()).map { $0.toMangaItem() }
+        var books: [MangaItem] = []
+        var skippedBookIds: Set<String> = []
+        for row in try modelContext.fetch(FetchDescriptor<CachedBookEntity>()) {
+            if let book = row.toMangaItem() {
+                books.append(book)
+            } else {
+                skippedBookIds.insert(row.id)
+            }
+        }
+        if !skippedBookIds.isEmpty {
+            Self.logger.error("Skipped \(skippedBookIds.count, privacy: .public) stored books with an unknown source.")
+        }
         let bookmarks = try modelContext.fetch(FetchDescriptor<CachedBookmarkEntity>(
             sortBy: [SortDescriptor(\.updatedAt, order: .reverse)],
         )).map { $0.toBookmark() }
@@ -55,12 +69,16 @@ public actor ShioriPersistenceActor: ModelActor {
         let shelves = try modelContext.fetch(FetchDescriptor<CachedCustomShelfEntity>(
             sortBy: [SortDescriptor(\.sortOrder)],
         )).map { $0.toShelf() }
-        return try PersistedLibrarySnapshot(
+        let outbox = try PendingMutationPersistence.fetchAllWithDiagnostics(in: modelContext)
+        return PersistedLibrarySnapshot(
             books: books,
             bookmarks: bookmarks,
             history: history,
             shelves: shelves,
-            pendingMutations: PendingMutationPersistence.fetchAll(in: modelContext),
+            pendingMutations: outbox.mutations,
+            skippedBookCount: skippedBookIds.count,
+            skippedBookIds: skippedBookIds,
+            skippedPendingMutationCount: outbox.skippedCount,
         )
     }
 
@@ -155,7 +173,7 @@ public actor ShioriPersistenceActor: ModelActor {
             for entity in try context.fetch(FetchDescriptor<CachedReadingHistoryEntity>()) {
                 context.delete(entity)
             }
-            for entry in replacement.prefix(120) {
+            for entry in replacement {
                 context.insert(CachedReadingHistoryEntity(from: entry))
             }
         }
@@ -215,6 +233,7 @@ struct InjectedPersistenceFault: Error {
 }
 
 /// Shared diff-only book upsert used by both the background actor and the synchronous main-context store.
+/// Rows of a newer app version with an unknown source are never overwritten.
 enum ShioriBookWriter {
     @discardableResult
     static func upsert(_ items: [MangaItem], in context: ModelContext, now: Date = Date()) throws -> Int {
@@ -239,7 +258,7 @@ enum ShioriBookWriter {
         var changed = 0
         for item in items {
             if let existing = byId[item.id] {
-                guard !existing.matches(item) else { continue }
+                guard BookSource(rawValue: existing.sourceRaw) != nil, !existing.matches(item) else { continue }
                 existing.update(from: item, syncedAt: now)
                 changed += 1
             } else {

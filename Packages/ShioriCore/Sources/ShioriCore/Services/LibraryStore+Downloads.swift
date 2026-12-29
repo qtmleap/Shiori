@@ -151,6 +151,8 @@ extension LibraryStore {
         // Deleted, cancelled or downloaded again while the file was being read: neither outcome applies any more.
         // A deletion has removed the record as well.
         guard downloadManager.downloadGeneration(for: bookId) == generation else { return .keepRecord }
+        // Stored, but only a newer version of the app can read the row, and possibly the file.
+        guard !skippedPersistedBookIds.contains(bookId) else { return .keepRecord }
 
         // Defense in depth: an unreadable file must not overwrite what the catalog knows about the book.
         guard let info else {
@@ -215,9 +217,19 @@ extension LibraryStore {
     /// Deletes the downloaded copy of a Jellyfin book. The book stays in the library with its progress, bookmarks,
     /// history, shelves and unsent edits. Does nothing for local books and samples, whose file is the book: use
     /// `removeLocalBook(_:)`.
-    public func deleteDownloadedFile(for item: MangaItem) {
-        guard let stored = catalog.peek(id: item.id) ?? hiddenRemoteBooks[item.id], stored.source == .jellyfin else { return }
-        downloadManager.deleteDownloadedFile(for: stored)
+    ///
+    /// Returns `false` when nothing was deleted. A file that could not be removed is reported through `onDownloadEvent`
+    /// and the book is left as it was.
+    @discardableResult
+    public func deleteDownloadedFile(for item: MangaItem) -> Bool {
+        guard let stored = catalog.peek(id: item.id) ?? hiddenRemoteBooks[item.id], stored.source == .jellyfin else {
+            return false
+        }
+        let result = downloadManager.deleteDownloadedFile(for: stored)
+        guard result.isComplete else {
+            reportFailedDeletions(of: [stored], result)
+            return false
+        }
         func evict(_ book: inout MangaItem) {
             book.localFileName = nil
             book.optimizedQuality = nil
@@ -229,6 +241,7 @@ extension LibraryStore {
         } else {
             mutateHiddenRemoteBook(id: stored.id, evict)
         }
+        return true
     }
 
     // MARK: - Removing Books
@@ -240,27 +253,35 @@ extension LibraryStore {
     }
 
     /// Deletes a local book or sample with its file, bookmarks and history. Decided by the stored book, not by `item`;
-    /// returns `false` and changes nothing when that is a Jellyfin book or does not exist.
+    /// returns `false` and changes nothing when that is a Jellyfin book or does not exist. Also `false` when the file could
+    /// not be removed: the book is kept, and the error is reported through `onDownloadEvent`.
     @discardableResult
     public func removeLocalBook(_ item: MangaItem) -> Bool {
         guard let stored = catalog.peek(id: item.id), Self.canRemoveFromLibrary(stored) else { return false }
-        removeBooks([stored])
-        return true
+        return removeBooks([stored]).deletedBookIds.contains(stored.id)
     }
 
     /// Removes what the user may remove: a local book entirely, of a Jellyfin book only the downloaded copy.
-    public func deleteBook(_ item: MangaItem) {
-        if !removeLocalBook(item) {
-            deleteDownloadedFile(for: item)
+    @discardableResult
+    public func deleteBook(_ item: MangaItem) -> Bool {
+        if let stored = catalog.peek(id: item.id), Self.canRemoveFromLibrary(stored) {
+            return removeLocalBook(stored)
         }
+        return deleteDownloadedFile(for: item)
     }
 
     /// Deletes books of any kind and account with everything stored about them. For account wipes and maintenance; user
     /// actions go through `removeLocalBook(_:)` and `deleteDownloadedFile(for:)`.
-    public func removeBooks(_ items: [MangaItem]) {
-        guard !items.isEmpty else { return }
-        let ids = Set(items.map(\.id))
-        downloadManager.deleteDownloadedFiles(for: items)
+    ///
+    /// Books whose files could not be removed are reported through `onDownloadEvent` and stay stored completely, so that
+    /// removing them can be tried again.
+    @discardableResult
+    public func removeBooks(_ items: [MangaItem]) -> LocalFileDeletionResult {
+        guard !items.isEmpty else { return LocalFileDeletionResult(deletedBookIds: [], failures: [:]) }
+        let result = downloadManager.deleteDownloadedFiles(for: items)
+        reportFailedDeletions(of: items, result)
+        let ids = result.deletedBookIds
+        guard !ids.isEmpty else { return result }
         catalog.remove(ids: ids)
         for id in ids {
             hiddenRemoteBooks[id] = nil
@@ -279,6 +300,16 @@ extension LibraryStore {
                 batch.deleteHistory(forBookId: id)
                 batch.deletePendingMutations(forBookId: id)
             }
+        }
+        return result
+    }
+
+    /// One event per book, in the order of `items`.
+    private func reportFailedDeletions(of items: [MangaItem], _ result: LocalFileDeletionResult) {
+        var failures = result.failures
+        for item in items {
+            guard let error = failures.removeValue(forKey: item.id) else { continue }
+            onDownloadEvent?(.failed(bookId: item.id, message: error.localizedDescription))
         }
     }
 }

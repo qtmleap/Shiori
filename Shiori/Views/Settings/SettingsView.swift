@@ -91,10 +91,14 @@ struct SettingsView: View {
                 Button("ログアウトしてリモート蔵書を削除", role: .destructive) {
                     signOutAndClearLibrary()
                 }
+                .accessibilityIdentifier("settings.signOut.deleteRemote")
                 Button("ログアウト（ダウンロード済みを残す）") {
                     libraryStore.signOutKeepingDownloads()
                 }
+                .accessibilityIdentifier("settings.signOut.keepDownloads")
                 Button("キャンセル", role: .cancel) {}
+            } message: {
+                Text("「ログアウトしてリモート蔵書を削除」を選ぶと、このアカウントのダウンロード済み書籍、しおり・メモ、読書履歴、未同期の変更がこの端末から完全に削除されます。この操作は取り消せません。")
             }
             .confirmationDialog(
                 "オフラインの蔵書を削除しますか？", isPresented: $showingDeleteOfflineConfirm, titleVisibility: .visible,

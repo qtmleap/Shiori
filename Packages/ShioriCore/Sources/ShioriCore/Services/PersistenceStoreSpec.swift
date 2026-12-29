@@ -12,7 +12,12 @@ public enum PersistenceStoreSpec: Sendable, Equatable {
     static let storeName = "ShioriStore"
 
     public static var appDefault: PersistenceStoreSpec {
-        .defaultStore(url: ModelConfiguration(storeName, schema: ShioriPersistenceSchema.schema).url)
+        .defaultStore(url: ModelConfiguration(
+            storeName,
+            schema: ShioriPersistenceSchema.schema,
+            isStoredInMemoryOnly: false,
+            cloudKitDatabase: .none,
+        ).url)
     }
 
     /// Describes an already open container.

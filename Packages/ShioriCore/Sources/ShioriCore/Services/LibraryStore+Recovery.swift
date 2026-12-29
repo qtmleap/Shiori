@@ -14,6 +14,13 @@ extension LibraryStore {
         URL.applicationSupportDirectory.appendingPathComponent("Shiori/CorruptedStoreBackups", isDirectory: true)
     }
 
+    #if DEBUG
+    /// Keeps the backups of UI tests out of Application Support.
+    public func setCorruptedStoreBackupsDirectoryForTesting(_ directory: URL) {
+        corruptedStoreBackupsDirectory = directory
+    }
+    #endif
+
     // MARK: - State
 
     func markPersistenceFailed(_ error: any Error) {
@@ -28,6 +35,13 @@ extension LibraryStore {
         persistenceLoadErrorMessage = nil
         persistenceFailureKind = nil
         writer?.isReadOnly = false
+    }
+
+    /// The unusable rows are gone with the old database.
+    private func forgetSkippedPersistedRows() {
+        skippedPersistedBookCount = 0
+        skippedPersistedBookIds.removeAll()
+        skippedPersistedOutboxCount = 0
     }
 
     private func openStore() throws {
@@ -106,17 +120,24 @@ extension LibraryStore {
             throw error
         }
         clearPersistenceFailure()
+        forgetSkippedPersistedRows()
         hasHydratedOutbox = true
         catalog.isLoaded = true
-        // Whatever was added since the failed launch exists in memory only.
-        writer?.upsertBooks(allKnownBooks)
+        // Whatever was added since the failed launch exists in memory only. One transaction, so that no edit is ever
+        // stored without its book.
+        let books = allKnownBooks
         let (bookmarks, history) = (readingState.allPersistedBookmarks, readingState.allPersistedHistory)
         let (shelves, mutations) = (catalog.shelves, pendingRemoteMutations.values)
-        writer?.enqueue { batch in
+        let sequence = writer?.enqueue { batch in
+            books.forEach { batch.upsertBook($0) }
             bookmarks.forEach { batch.upsertBookmark($0) }
             history.forEach { batch.upsertHistory($0) }
             batch.replaceShelves(shelves)
             mutations.forEach { batch.upsertPendingMutation($0) }
+        }
+        // None of them may be sent before it is on disk.
+        for mutation in mutations {
+            pendingPersistenceSeq[mutation.key] = sequence
         }
         catalog.scheduleRevalidate()
     }
@@ -189,6 +210,7 @@ extension LibraryStore {
         activeOptimizationQuality = nil
         clearOutboxState()
         clearPersistenceFailure()
+        forgetSkippedPersistedRows()
         hasHydratedOutbox = true
         catalog.isLoaded = true
         activeSessionRevision += 1

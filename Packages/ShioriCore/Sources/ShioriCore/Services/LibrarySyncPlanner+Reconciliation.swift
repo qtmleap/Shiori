@@ -92,6 +92,8 @@ extension LibrarySyncPlanner {
             }
         }
 
+        plan.presentRemoteItemIds = seenRemote
+
         for row in active where !claimed.contains(row.id) && row.localFileName == nil && owner.owns(row) {
             plan.hideCandidates.append(row.id)
         }

@@ -45,6 +45,7 @@ struct ContinueReadingCard: View {
                 .background(palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("bookshelf.continue.\(book.id)")
         }
     }
 }
@@ -128,6 +129,7 @@ struct ShelfListRow: View {
                     title: book.title, reading: reading, download: download,
                     isSupported: book.isSupportedFormat, open: open,
                 )
+                .accessibilityIdentifier("bookshelf.book.\(book.id)")
 
                 Button {
                     onShowDetail()
@@ -139,6 +141,7 @@ struct ShelfListRow: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("詳細")
+                .accessibilityIdentifier("bookshelf.book.\(book.id).detail")
             }
             .padding(10)
             .background(palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

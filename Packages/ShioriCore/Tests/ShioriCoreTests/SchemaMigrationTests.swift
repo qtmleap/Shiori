@@ -40,7 +40,7 @@ final class SchemaMigrationTests: XCTestCase {
     /// Writes one fully populated row per entity; the container is released when this returns.
     private func write(_ fixture: any LegacySchemaFixture.Type, to url: URL) throws {
         let schema = Schema(fixture.models)
-        let configuration = ModelConfiguration("ShioriStore", schema: schema, url: url)
+        let configuration = ModelConfiguration("ShioriStore", schema: schema, url: url, cloudKitDatabase: .none)
         let container = try ModelContainer(for: schema, configurations: [configuration])
         let context = ModelContext(container)
         for row in fixture.makeRows(key: "key") {

@@ -25,12 +25,14 @@ public final class EPUBDocument: @unchecked Sendable {
     /// Key of the persistent structure cache; `nil` = never persisted.
     private(set) var fingerprint: EPUBFileFingerprint?
 
-    private let imageCache = NSCache<NSNumber, CachedImage>()
-    private let hiResCache = NSCache<NSNumber, CachedImage>()
+    let imageCache = NSCache<NSNumber, CachedImage>()
+    let hiResCache = NSCache<NSNumber, CachedImage>()
     private let thumbnailCache = NSCache<NSNumber, CachedImage>()
 
     let wideState = OSAllocatedUnfairLock(initialState: WideState())
     let aspectState = OSAllocatedUnfairLock(initialState: [Int: CGFloat]())
+    /// Longest side of each measured source image in pixels; no decode of that page can be larger.
+    let sourceMaxPixelState = OSAllocatedUnfairLock(initialState: [Int: Int]())
     private let prefetchGeneration = OSAllocatedUnfairLock<UInt64>(initialState: 0)
     private let loaderBox = OSAllocatedUnfairLock<PageImageLoader?>(initialState: nil)
 
@@ -170,9 +172,15 @@ public final class EPUBDocument: @unchecked Sendable {
         }
     }
 
+    /// A bitmap decoded for a smaller limit never answers a larger request, unless the source has no more pixels.
     private func cachedImage(for key: LoadKey) -> UIImage? {
-        guard let hit = cache(for: key.tier).object(forKey: NSNumber(value: key.index)),
-              hit.requestedMaxPixel >= key.maxPixel else { return nil }
+        let number = NSNumber(value: key.index)
+        let required = effectiveMaxPixel(for: key.index, requested: key.maxPixel)
+        // A zoom-tier bitmap that is large enough also serves a page request.
+        if key.tier != .thumbnail, let hit = hiResCache.object(forKey: number), hit.requestedMaxPixel >= required {
+            return hit.image
+        }
+        guard let hit = cache(for: key.tier).object(forKey: number), hit.requestedMaxPixel >= required else { return nil }
         return hit.image
     }
 

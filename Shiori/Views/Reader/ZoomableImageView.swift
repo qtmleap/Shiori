@@ -2,6 +2,26 @@ import ShioriCore
 import SwiftUI
 import UIKit
 
+/// What a slot shows on top of its pages: nothing, the spinner or the retry view.
+enum ReaderSlotLoadStatus: Equatable {
+    case loaded
+    case loading
+    case failed
+
+    struct Page {
+        var isText = false
+        var hasImage = false
+        var didFail = false
+    }
+
+    /// Text pages never count. A failed page of a spread is reported once the other page has finished.
+    static func resolve(pages: [Page]) -> Self {
+        let missing = pages.filter { !$0.isText && !$0.hasImage }
+        guard !missing.isEmpty else { return .loaded }
+        return missing.allSatisfy(\.didFail) ? .failed : .loading
+    }
+}
+
 // MARK: - Slot view controller
 
 /// Pure-UIKit reader slot: a zoomable `UIScrollView` holding one or two page surfaces side by side
@@ -14,6 +34,8 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
         let surface = ReaderPageSurfaceView()
         var image: UIImage?
         var crop = CGRect(x: 0, y: 0, width: 1, height: 1)
+        /// The page could not be decoded; cleared by a retry.
+        var didFail = false
         var isHiRes = false
         var cropRequested = false
 
@@ -39,6 +61,12 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
     let contentView = UIView()
     let gutterLayer = CAGradientLayer()
     let spinner = UIActivityIndicatorView(style: .medium)
+    let loadErrorView = UIView()
+    private let loadErrorIcon = UIImageView(image: UIImage(systemName: "exclamationmark.triangle"))
+    let loadErrorLabel = UILabel()
+    let retryButton = UIButton(configuration: .borderedProminent())
+    /// Decodes `(pageIndex, maxPixelDimension, isForeground)`; tests replace it to make a page fail.
+    var loadPageImage: (Int, CGFloat, Bool) async -> UIImage?
 
     // Text chapters: the page of the chapter shown here (see `ReaderSlotViewController+Text`).
     var textPageView: PaginatedTextPageView?
@@ -72,6 +100,9 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
         self.slot = slot
         self.document = document
         self.configuration = configuration
+        loadPageImage = { pageIndex, maxPixel, isForeground in
+            await document.loadPageImage(at: pageIndex, maxPixelDimension: maxPixel, isForeground: isForeground)
+        }
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -121,6 +152,7 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
 
         spinner.hidesWhenStopped = true
         view.addSubview(spinner)
+        installLoadErrorView()
 
         installGestures()
         applyConfigurationVisuals()
@@ -131,6 +163,46 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
             configureImageAccessibility()
         }
         startLoading(foreground: false)
+    }
+
+    private func installLoadErrorView() {
+        loadErrorIcon.preferredSymbolConfiguration = .init(textStyle: .title2)
+
+        loadErrorLabel.text = String(localized: "ページの読み込みに失敗しました")
+        loadErrorLabel.font = .preferredFont(forTextStyle: .subheadline)
+        loadErrorLabel.adjustsFontForContentSizeCategory = true
+        loadErrorLabel.numberOfLines = 0
+        loadErrorLabel.textAlignment = .center
+
+        retryButton.configuration?.title = String(localized: "再読み込み")
+        retryButton.configuration?.image = UIImage(systemName: "arrow.clockwise")
+        retryButton.configuration?.imagePadding = 6
+        retryButton.configuration?.cornerStyle = .capsule
+        retryButton.accessibilityIdentifier = "reader.page.retry"
+        retryButton.addTarget(self, action: #selector(retryFailedPages), for: .touchUpInside)
+
+        let stack = UIStackView(arrangedSubviews: [loadErrorIcon, loadErrorLabel, retryButton])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        loadErrorView.isHidden = true
+        loadErrorView.layer.cornerRadius = 12
+        loadErrorView.accessibilityIdentifier = "reader.page.error"
+        loadErrorView.translatesAutoresizingMaskIntoConstraints = false
+        loadErrorView.addSubview(stack)
+        view.addSubview(loadErrorView)
+        NSLayoutConstraint.activate([
+            loadErrorView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            loadErrorView.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            loadErrorView.widthAnchor.constraint(lessThanOrEqualToConstant: 280),
+            stack.topAnchor.constraint(equalTo: loadErrorView.topAnchor, constant: 16),
+            stack.bottomAnchor.constraint(equalTo: loadErrorView.bottomAnchor, constant: -16),
+            stack.leadingAnchor.constraint(equalTo: loadErrorView.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: loadErrorView.trailingAnchor, constant: -16),
+            retryButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+        ])
     }
 
     /// VoiceOver reads the slot as one image; its page surfaces carry no information of their own.
@@ -229,6 +301,11 @@ final class ReaderSlotViewController: UIViewController, UIScrollViewDelegate, UI
         view.backgroundColor = background
         scrollView.backgroundColor = background
         spinner.color = configuration.darkBackground ? .white : .gray
+        // Opaque, so the text stays readable over the page of a spread that did load.
+        loadErrorView.backgroundColor = background
+        let ink: UIColor = configuration.darkBackground ? .white.withAlphaComponent(0.85) : .secondaryLabel
+        loadErrorIcon.tintColor = ink
+        loadErrorLabel.textColor = ink
         updateTextAppearance()
         for state in pageStates where !state.isText {
             state.surface.apply(configuration.colorAdjustment)

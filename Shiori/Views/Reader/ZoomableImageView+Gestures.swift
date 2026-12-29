@@ -38,6 +38,16 @@ extension ReaderSlotViewController {
         false
     }
 
+    /// The retry button keeps its own taps; around the error the reader still turns pages and shows the HUD.
+    func shouldReceiveReaderTouch(in touchedView: UIView?) -> Bool {
+        guard !loadErrorView.isHidden, let touchedView else { return true }
+        return !touchedView.isDescendant(of: loadErrorView)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        shouldReceiveReaderTouch(in: touch.view)
+    }
+
     @objc func handleSingleTap(_ gesture: UITapGestureRecognizer) {
         guard textPageView?.lookUp.consumesTap != true else { return }
         guard configuration.tapZonesEnabled else {

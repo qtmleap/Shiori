@@ -138,20 +138,26 @@ extension ReaderSlotViewController {
     }
 
     func refreshPlaceholders() {
-        let missing = pageStates.contains { !$0.isText && $0.image == nil }
-        if missing {
+        let status = ReaderSlotLoadStatus.resolve(
+            pages: pageStates.map { .init(isText: $0.isText, hasImage: $0.image != nil, didFail: $0.didFail) },
+        )
+        if status == .loading {
             spinner.startAnimating()
         } else {
             spinner.stopAnimating()
         }
+        loadErrorView.isHidden = status != .failed
+        // The error text and its button replace the page for VoiceOver.
+        scrollView.isAccessibilityElement = !isTextSlot && status != .failed
     }
 
     // MARK: Loading
 
     /// Starts (or promotes) decoding of the slot's pages. Neighbouring, not-yet-visible slots load at utility
-    /// priority; the visible slot is promoted to user-initiated and joins any in-flight decode.
+    /// priority; the visible slot is promoted to user-initiated and joins any in-flight decode. Pages that failed wait
+    /// for `retryFailedPages()`.
     func startLoading(foreground: Bool) {
-        for state in pageStates where !state.isText && state.image == nil {
+        for state in pageStates where !state.isText && state.image == nil && !state.didFail {
             if let existing = loadTasks[state.pageIndex] {
                 if existing.foreground || !foreground {
                     continue
@@ -162,16 +168,19 @@ extension ReaderSlotViewController {
             let task = Task { @MainActor [weak self] in
                 guard let self else { return }
                 let maxPixel = EPUBDocument.defaultPageMaxPixelDimension
-                var image = await self.document.loadPageImage(
-                    at: pageIndex,
-                    maxPixelDimension: maxPixel,
-                    isForeground: foreground,
-                )
+                var wasForeground = foreground
+                var image = await self.loadPageImage(pageIndex, maxPixel, foreground)
                 if image == nil, !Task.isCancelled, self.isVisible {
-                    image = await self.document.loadPageImage(at: pageIndex, maxPixelDimension: maxPixel, isForeground: true)
+                    wasForeground = true
+                    image = await self.loadPageImage(pageIndex, maxPixel, true)
                 }
-                guard !Task.isCancelled, let image else { return }
-                self.didLoad(image, pageIndex: pageIndex)
+                // A cancelled task was replaced, so `loadTasks` already belongs to its successor.
+                guard !Task.isCancelled else { return }
+                if let image {
+                    self.didLoad(image, pageIndex: pageIndex)
+                } else {
+                    self.didFailLoading(pageIndex: pageIndex, wasForeground: wasForeground)
+                }
             }
             loadTasks[pageIndex] = (task, foreground)
         }
@@ -189,6 +198,7 @@ extension ReaderSlotViewController {
         guard let state = pageStates.first(where: { $0.pageIndex == pageIndex }) else { return }
         let before = aspect(of: state)
         state.image = image
+        state.didFail = false
         if configuration.marginCropEnabled, let crop = cachedCrop(for: state, image: image) {
             state.crop = crop
         }
@@ -200,6 +210,24 @@ extension ReaderSlotViewController {
             layoutPages()
         }
         refreshPlaceholders()
+    }
+
+    /// A background decode also ends without an image when the prefetch plan it joined was replaced, so only a
+    /// foreground attempt proves the page unreadable. Otherwise the page is decoded again once it becomes visible.
+    func didFailLoading(pageIndex: Int, wasForeground: Bool) {
+        loadTasks[pageIndex] = nil
+        guard wasForeground,
+              let state = pageStates.first(where: { $0.pageIndex == pageIndex }), state.image == nil else { return }
+        state.didFail = true
+        refreshPlaceholders()
+    }
+
+    @objc func retryFailedPages() {
+        for state in pageStates {
+            state.didFail = false
+        }
+        refreshPlaceholders()
+        startLoading(foreground: true)
     }
 
     /// Swaps in a higher-resolution decode once the user has zoomed in, so text stays crisp at 3-4x.

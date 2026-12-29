@@ -2,6 +2,7 @@
 included:
   - Shiori
   - ShioriTests
+  - ShioriUITests
   - Packages
 
 excluded:

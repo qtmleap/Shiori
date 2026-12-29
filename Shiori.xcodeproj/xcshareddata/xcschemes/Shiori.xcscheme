@@ -38,6 +38,16 @@
                ReferencedContainer = "container:Shiori.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "200000030000000000000001"
+               BuildableName = "ShioriUITests.xctest"
+               BlueprintName = "ShioriUITests"
+               ReferencedContainer = "container:Shiori.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

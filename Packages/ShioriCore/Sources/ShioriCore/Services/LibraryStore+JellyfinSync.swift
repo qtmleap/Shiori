@@ -57,6 +57,7 @@ extension LibraryStore {
             return finishJellyfinSync(stop)
         }
 
+        // Before the request: edits made, confirmed or answered with "not found" from here on may be newer than the listing.
         let fence = captureReconciliationFence(for: JellyfinLibraryScope(session: key.session))
         let remote: [JellyfinBaseItem]
         do {
@@ -165,7 +166,7 @@ extension LibraryStore {
 
         // From here to the single persistence enqueue everything is synchronous on the main actor (atomic with
         // respect to cancellation and session changes).
-        let summary = applyReconciliation(plan, fence: fence)
+        let (summary, shouldRetryPresent) = applyReconciliation(plan, fence: fence)
         // Success is only reported once the rows are committed. On failure the transaction was rolled back and the
         // batch stays queued (under any newer local edits) for the next drain, so disk and memory reconverge.
         do {
@@ -173,8 +174,8 @@ extension LibraryStore {
         } catch {
             return .failed(error.localizedDescription)
         }
-        // Edits made while a row was hidden can be sent now.
-        if summary.restored > 0 {
+        // Edits made while a row was hidden can be sent now, and so can those wrongly answered with "not found".
+        if summary.restored > 0 || shouldRetryPresent {
             flushPendingRemoteMutationsInBackground()
         }
         return .completed(summary)
@@ -196,10 +197,11 @@ extension LibraryStore {
 
     // MARK: Apply (main actor, synchronous)
 
+    /// `shouldRetryPresent`: the listing contains items whose unsent edits were answered with "not found".
     private func applyReconciliation(
         _ plan: JellyfinReconciliationPlan,
         fence: ReconciliationFence,
-    ) -> JellyfinReconciliationSummary {
+    ) -> (summary: JellyfinReconciliationSummary, shouldRetryPresent: Bool) {
         var summary = JellyfinReconciliationSummary()
         summary.remoteCount = plan.remoteCount
         summary.collisions = plan.collisions.count
@@ -210,9 +212,19 @@ extension LibraryStore {
         applyAdditions(plan, fence: fence, excluding: hiddenIds, summary: &summary, persisted: &persisted)
 
         readingState.rebuildContinueReading(from: catalog.peekAll())
-        writer?.upsertBooks(persisted)
+        let notFound = resolveUnverifiedNotFoundMutations(
+            presentRemoteItemIds: plan.presentRemoteItemIds,
+            scope: fence.scope,
+            eligibleGenerations: fence.eligibleNotFoundGenerations,
+        )
+        if !persisted.isEmpty || !notFound.droppedStorageKeys.isEmpty {
+            writer?.enqueue { batch in
+                persisted.forEach { batch.upsertBook($0) }
+                notFound.droppedStorageKeys.forEach { batch.deletePendingMutation(storageKey: $0) }
+            }
+        }
         pruneSampleBooksIfRealLibraryExists()
-        return summary
+        return (summary, notFound.hasConfirmedPresent)
     }
 
     /// Refreshes server metadata on the *live* rows (edits the snapshot may predate are preserved).

@@ -159,6 +159,7 @@ struct ReaderSettingsSheet: View {
                         .shioriCardRow(appearance)
 
                     Toggle("ダーク背景", isOn: $draft.backgroundBrightnessDark)
+                        .accessibilityIdentifier("readerSettings.darkBackground")
                         .shioriCardRow(appearance)
 
                     VStack(alignment: .leading, spacing: 6) {

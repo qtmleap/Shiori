@@ -93,6 +93,7 @@ struct BookmarkEditorSheet: View {
                         Button("しおりを外す", role: .destructive) {
                             pendingRemoval = existing
                         }
+                        .accessibilityIdentifier("bookmarkEditor.remove")
                         .bookmarkRemovalConfirmation($pendingRemoval) { mark in
                             libraryStore.removeBookmark(id: mark.id)
                             dismiss()
@@ -107,6 +108,7 @@ struct BookmarkEditorSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("キャンセル") { dismiss() }
                         .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("bookmarkEditor.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
@@ -123,6 +125,7 @@ struct BookmarkEditorSheet: View {
                         dismiss()
                     }
                     .fontWeight(.bold)
+                    .accessibilityIdentifier("bookmarkEditor.save")
                 }
             }
             .onAppear {

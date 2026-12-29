@@ -226,7 +226,7 @@ enum SixEntitySchema: LegacySchemaFixture {
         var runTimeTicks: Int64?
 
         init(key: String) {
-            storageKey = key
+            storageKey = "serverId\u{1F}userId\u{1F}\(key)\u{1F}progress"
             serverId = "serverId"
             userId = "userId"
             bookId = key

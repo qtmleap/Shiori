@@ -211,47 +211,42 @@ extension DownloadManager {
 
     // MARK: - Deletion
 
-    /// Also ends a running download, which would otherwise bring the file back.
-    public func deleteDownloadedFile(for item: MangaItem) {
+    /// Also ends a running download, which would otherwise bring the file back. When the file cannot be removed, the
+    /// book stays downloaded and its progress says why, so that the deletion can be repeated.
+    @discardableResult
+    public func deleteDownloadedFile(for item: MangaItem) -> LocalFileDeletionResult {
         deleteDownloadedFiles(for: [item])
     }
 
     /// The same for any number of books.
-    func deleteDownloadedFiles(for items: [MangaItem]) {
+    @discardableResult
+    func deleteDownloadedFiles(for items: [MangaItem]) -> LocalFileDeletionResult {
         cancelDownloads(bookIds: Set(items.map(\.id)))
-        for item in items {
-            deleteLocalFile(of: item)
-        }
-    }
 
-    private func deleteLocalFile(of item: MangaItem) {
-        ledger.discardCompletion(bookId: item.id)
-        if let url = localURL(for: item) {
-            let name = url.lastPathComponent
-            if cachedFileNames.remove(name) != nil {
-                localMutationGeneration &+= 1
-                cachedFileStems.remove((name as NSString).deletingPathExtension)
-                localFilesRevision &+= 1
-                let size = DownloadValidator.byteCount(of: url)
-                downloadedBytes = max(0, downloadedBytes - (size > 0 ? size : item.fileSizeBytes ?? 0))
-                Self.discardFile(at: url)
+        var failures: [String: any Error] = [:]
+        do {
+            failures = try removeVerifiedFiles(of: items, includeDiscardedLeftovers: false).books
+        } catch {
+            for item in items {
+                failures[item.id] = error
             }
         }
-        progressById[item.id]?.lastErrorMessage = nil
-        progressById[item.id]?.set(.notDownloaded)
-    }
-
-    /// Frees `url` before returning, so the slow removal can never hit a file a new download puts there.
-    static func discardFile(at url: URL) {
-        let discarded = url.deletingLastPathComponent()
-            .appendingPathComponent(".\(UUID().uuidString)\(discardedFileSuffix)")
-        do {
-            try FileManager.default.moveItem(at: url, to: discarded)
-        } catch {
-            try? FileManager.default.removeItem(at: url)
-            return
+        var deletedBookIds: Set<String> = []
+        for item in items {
+            if let error = failures[item.id] {
+                let progress = progress(for: item)
+                progress.lastErrorMessage = error.localizedDescription
+                progress.set(.downloaded)
+            } else {
+                deletedBookIds.insert(item.id)
+                ledger.discardCompletion(bookId: item.id)
+                expectedFileNameById[item.id] = nil
+                lastAppliedQualityById[item.id] = nil
+                progressById[item.id]?.lastErrorMessage = nil
+                progressById[item.id]?.set(.notDownloaded)
+            }
         }
-        removeInBackground([discarded])
+        return LocalFileDeletionResult(deletedBookIds: deletedBookIds, failures: failures)
     }
 
     static func removeInBackground(_ urls: [URL]) {
