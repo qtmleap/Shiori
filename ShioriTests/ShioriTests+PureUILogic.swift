@@ -126,60 +126,61 @@ final class PureUILogicTests: XCTestCase {
         XCTAssertEqual(page(50, .ltr, count: 0), 0)
     }
 
-    func testBooksScrubberHandleStaysInsideTheStripAndTracksTheFinger() {
-        let width: CGFloat = 330
-        func center(_ page: Int, _ direction: ReadingDirection, count: Int = 201) -> CGFloat {
-            BooksScrubberLayout.centerX(forPage: page, pageCount: count, stripWidth: width, direction: direction)
+    func testBooksScrubberMapsSlotsToPages() {
+        func page(_ slot: Int, _ direction: ReadingDirection, count: Int = 201) -> Int {
+            BooksScrubberLayout.pageIndex(forSlot: slot, pageCount: count, direction: direction)
         }
-        XCTAssertEqual(center(0, .ltr), 15)
-        XCTAssertEqual(center(200, .ltr), 315)
-        XCTAssertEqual(center(0, .rtl), 315)
-        XCTAssertEqual(center(200, .rtl), 15)
-        XCTAssertEqual(center(100, .rtl), 165)
-        XCTAssertEqual(center(500, .ltr), 315)
-        XCTAssertEqual(center(0, .ltr, count: 1), 15)
-
+        XCTAssertEqual(page(0, .ltr), 0)
+        XCTAssertEqual(page(30, .ltr), 30)
+        XCTAssertEqual(page(200, .ltr), 200)
+        XCTAssertEqual(page(0, .rtl), 200)
+        XCTAssertEqual(page(30, .rtl), 170)
+        XCTAssertEqual(page(200, .rtl), 0)
         for direction in [ReadingDirection.ltr, .rtl] {
-            for page in [0, 1, 96, 150, 200] {
-                let touched = BooksScrubberLayout.page(
-                    atX: center(page, direction), pageCount: 201, stripWidth: width, direction: direction,
-                )
-                XCTAssertEqual(touched, page)
-            }
+            XCTAssertEqual(page(0, direction, count: 1), 0)
         }
-        XCTAssertEqual(BooksScrubberLayout.page(atX: 0, pageCount: 201, stripWidth: width, direction: .rtl), 200)
-        XCTAssertEqual(BooksScrubberLayout.page(atX: width, pageCount: 201, stripWidth: width, direction: .rtl), 0)
-
-        // Narrow and zero widths clamp the effective handle width so the center never overflows.
-        XCTAssertEqual(BooksScrubberLayout.centerX(forPage: 100, pageCount: 201, stripWidth: 20, direction: .ltr), 10)
-        XCTAssertEqual(BooksScrubberLayout.centerX(forPage: 0, pageCount: 201, stripWidth: 0, direction: .rtl), 0)
-        XCTAssertEqual(BooksScrubberLayout.page(atX: 10, pageCount: 201, stripWidth: 20, direction: .ltr), 0)
     }
 
-    func testBooksScrubberSampleCountKeepsPortraitCells() {
-        func samples(_ width: CGFloat, _ pageCount: Int = 201) -> Int {
-            BooksScrubberLayout.sampleCount(forStripWidth: width, pageCount: pageCount)
+    func testBooksScrubberOrdersPagesInReadingDirection() {
+        func pages(_ count: Int, _ direction: ReadingDirection) -> [Int] {
+            Array(BooksScrubberLayout.orderedPages(pageCount: count, direction: direction))
         }
-        XCTAssertEqual(samples(354), 13)
-        XCTAssertEqual(samples(524), 19)
+        XCTAssertEqual(pages(4, .ltr), [0, 1, 2, 3])
+        XCTAssertEqual(pages(4, .rtl), [3, 2, 1, 0])
+        XCTAssertEqual(pages(201, .ltr), Array(0 ... 200))
+        XCTAssertEqual(pages(201, .rtl), Array((0 ... 200).reversed()))
+        for direction in [ReadingDirection.ltr, .rtl] {
+            XCTAssertEqual(pages(1, direction), [0])
+            XCTAssertEqual(pages(0, direction), [])
+            XCTAssertEqual(pages(-3, direction), [])
+        }
+    }
 
-        // Cells stay taller than wide, close to a portrait manga page.
+    func testBooksScrubberMarginCentersTheActivePageAtBothEnds() {
+        let footprint = BooksScrubberLayout.activeWidth + BooksScrubberLayout.activeHorizontalPadding * 2
         for width: CGFloat in [354, 524] {
-            let count = CGFloat(samples(width))
-            let cellWidth = (width - (count - 1) * BooksScrubberLayout.cellSpacing) / count
-            XCTAssertEqual(cellWidth / BooksScrubberLayout.stripHeight, 0.70, accuracy: 0.05)
+            let margin = BooksScrubberLayout.centerMargin(forStripWidth: width)
+            XCTAssertEqual(margin + footprint / 2, width / 2)
         }
+        XCTAssertEqual(BooksScrubberLayout.centerMargin(forStripWidth: 354), 154)
 
-        // Never more cells than pages, nor more than the decode cap.
-        XCTAssertEqual(samples(354, 5), 5)
-        XCTAssertEqual(samples(354, 1), 1)
-        XCTAssertEqual(samples(354, 0), 1)
-        XCTAssertEqual(samples(2000), BooksScrubberLayout.maxSampleCount)
-
-        // Narrow, zero and negative widths still yield one cell.
-        for width: CGFloat in [20, 0, -10] {
-            XCTAssertEqual(samples(width), 1)
+        // Strips narrower than the active page never produce a negative margin.
+        for width: CGFloat in [footprint, 20, 0, -10] {
+            XCTAssertEqual(BooksScrubberLayout.centerMargin(forStripWidth: width), 0)
         }
+    }
+
+    func testBooksScrubberClampsPagesToTheBook() {
+        func clamped(_ page: Int, _ count: Int) -> Int {
+            BooksScrubberLayout.clampedPage(page, pageCount: count)
+        }
+        XCTAssertEqual(clamped(-1, 201), 0)
+        XCTAssertEqual(clamped(0, 201), 0)
+        XCTAssertEqual(clamped(100, 201), 100)
+        XCTAssertEqual(clamped(200, 201), 200)
+        XCTAssertEqual(clamped(201, 201), 200)
+        XCTAssertEqual(clamped(5, 1), 0)
+        XCTAssertEqual(clamped(5, 0), 0)
     }
 
     // MARK: - History date buckets
