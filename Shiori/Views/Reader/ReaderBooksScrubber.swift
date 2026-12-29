@@ -13,6 +13,18 @@ enum BooksScrubberLayout {
     static let stripCornerRadius = containerCornerRadius - stripPadding
     static let handleWidth: CGFloat = 30
     static let handleHeight = stripHeight + 8
+    static let handleBorderWidth: CGFloat = 2
+    static let cellSpacing: CGFloat = 1.5
+    /// Portrait manga page proportion (width / height), so a typical page fills its cell without cropping.
+    static let targetCellWidth = stripHeight * 0.70
+    /// Bounds the number of thumbnails decoded on wide strips.
+    static let maxSampleCount = 22
+
+    /// Number of portrait-proportioned cells that fit the strip.
+    static func sampleCount(forStripWidth stripWidth: CGFloat, pageCount: Int) -> Int {
+        let fitting = (max(stripWidth, 1) + cellSpacing) / (targetCellWidth + cellSpacing)
+        return max(1, min(pageCount, Int(min(fitting, CGFloat(maxSampleCount)))))
+    }
 
     /// Center of the handle (or a bookmark marker) for `page`, keeping the whole handle inside the strip.
     static func centerX(forPage page: Int, pageCount: Int, stripWidth: CGFloat, direction: ReadingDirection) -> CGFloat {
@@ -56,13 +68,9 @@ struct BooksThumbnailScrubberPill: View {
         max(document.pageCount, 1)
     }
 
-    private var sampleCount: Int {
-        min(pageCount, isRegularWidth ? 14 : 9)
-    }
-
     /// Evenly-spaced sample page indices in visual left-to-right order (RTL places page 0 on the right).
-    private var samplePages: [Int] {
-        let count = sampleCount
+    private func samplePages(forWidth width: CGFloat) -> [Int] {
+        let count = BooksScrubberLayout.sampleCount(forStripWidth: width, pageCount: pageCount)
         guard count > 1 else { return [0] }
         let ascending = (0 ..< count).map { slot in
             Int((Double(slot) / Double(count - 1) * Double(pageCount - 1)).rounded())
@@ -137,8 +145,8 @@ struct BooksThumbnailScrubberPill: View {
 
     /// Miniature sample pages, dimmed so they read as a timeline track behind the handle.
     private func filmstrip(width: CGFloat) -> some View {
-        HStack(spacing: 1.5) {
-            ForEach(Array(samplePages.enumerated()), id: \.offset) { _, pageIndex in
+        HStack(spacing: BooksScrubberLayout.cellSpacing) {
+            ForEach(Array(samplePages(forWidth: width).enumerated()), id: \.offset) { _, pageIndex in
                 BooksFilmstripThumb(document: document, pageIndex: pageIndex, darkBackground: darkBackground)
             }
         }
@@ -198,14 +206,14 @@ private struct BooksFilmstripThumb: View {
     @State private var thumb: UIImage?
 
     var body: some View {
-        // The image is an overlay so its aspect-fill size never affects the strip's layout.
+        // The image is an overlay so its size never affects the strip's layout, and fits so no page is cropped.
         Rectangle()
             .fill(darkBackground ? Color.white.opacity(0.10) : Color.black.opacity(0.08))
             .overlay {
                 if let thumb {
                     Image(uiImage: thumb)
                         .resizable()
-                        .scaledToFill()
+                        .scaledToFit()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: BooksScrubberLayout.stripHeight)
@@ -237,17 +245,24 @@ private struct BooksCurrentPageHandle: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         shape
-            .fill(Color(white: darkBackground ? 0.24 : 0.90))
+            .fill(Color(white: darkBackground ? 0.16 : 0.96))
             .overlay {
                 if let thumb = displayedThumb {
                     Image(uiImage: thumb)
                         .resizable()
-                        .scaledToFill()
+                        .scaledToFit()
+                        // Keeps the page's edges clear of the border drawn on top.
+                        .padding(BooksScrubberLayout.handleBorderWidth)
                 }
             }
             .frame(width: BooksScrubberLayout.handleWidth, height: BooksScrubberLayout.handleHeight)
             .clipShape(shape)
-            .overlay(shape.strokeBorder(isDragging ? Color.accentColor : Color.white, lineWidth: 2))
+            .overlay(
+                shape.strokeBorder(
+                    isDragging ? Color.accentColor : Color.white,
+                    lineWidth: BooksScrubberLayout.handleBorderWidth,
+                ),
+            )
             // Outer hairline keeps the white border visible on light pages and light glass.
             .overlay(shape.stroke(Color.black.opacity(0.35), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.35), radius: 3, y: 1)

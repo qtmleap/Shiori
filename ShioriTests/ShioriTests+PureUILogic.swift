@@ -156,6 +156,32 @@ final class PureUILogicTests: XCTestCase {
         XCTAssertEqual(BooksScrubberLayout.page(atX: 10, pageCount: 201, stripWidth: 20, direction: .ltr), 0)
     }
 
+    func testBooksScrubberSampleCountKeepsPortraitCells() {
+        func samples(_ width: CGFloat, _ pageCount: Int = 201) -> Int {
+            BooksScrubberLayout.sampleCount(forStripWidth: width, pageCount: pageCount)
+        }
+        XCTAssertEqual(samples(354), 13)
+        XCTAssertEqual(samples(524), 19)
+
+        // Cells stay taller than wide, close to a portrait manga page.
+        for width: CGFloat in [354, 524] {
+            let count = CGFloat(samples(width))
+            let cellWidth = (width - (count - 1) * BooksScrubberLayout.cellSpacing) / count
+            XCTAssertEqual(cellWidth / BooksScrubberLayout.stripHeight, 0.70, accuracy: 0.05)
+        }
+
+        // Never more cells than pages, nor more than the decode cap.
+        XCTAssertEqual(samples(354, 5), 5)
+        XCTAssertEqual(samples(354, 1), 1)
+        XCTAssertEqual(samples(354, 0), 1)
+        XCTAssertEqual(samples(2000), BooksScrubberLayout.maxSampleCount)
+
+        // Narrow, zero and negative widths still yield one cell.
+        for width: CGFloat in [20, 0, -10] {
+            XCTAssertEqual(samples(width), 1)
+        }
+    }
+
     // MARK: - History date buckets
 
     private var calendar: Calendar {
