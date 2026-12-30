@@ -126,6 +126,63 @@ final class PureUILogicTests: XCTestCase {
         XCTAssertEqual(page(50, .ltr, count: 0), 0)
     }
 
+    func testBooksScrubberMapsSlotsToPages() {
+        func page(_ slot: Int, _ direction: ReadingDirection, count: Int = 201) -> Int {
+            BooksScrubberLayout.pageIndex(forSlot: slot, pageCount: count, direction: direction)
+        }
+        XCTAssertEqual(page(0, .ltr), 0)
+        XCTAssertEqual(page(30, .ltr), 30)
+        XCTAssertEqual(page(200, .ltr), 200)
+        XCTAssertEqual(page(0, .rtl), 200)
+        XCTAssertEqual(page(30, .rtl), 170)
+        XCTAssertEqual(page(200, .rtl), 0)
+        for direction in [ReadingDirection.ltr, .rtl] {
+            XCTAssertEqual(page(0, direction, count: 1), 0)
+        }
+    }
+
+    func testBooksScrubberOrdersPagesInReadingDirection() {
+        func pages(_ count: Int, _ direction: ReadingDirection) -> [Int] {
+            Array(BooksScrubberLayout.orderedPages(pageCount: count, direction: direction))
+        }
+        XCTAssertEqual(pages(4, .ltr), [0, 1, 2, 3])
+        XCTAssertEqual(pages(4, .rtl), [3, 2, 1, 0])
+        XCTAssertEqual(pages(201, .ltr), Array(0 ... 200))
+        XCTAssertEqual(pages(201, .rtl), Array((0 ... 200).reversed()))
+        for direction in [ReadingDirection.ltr, .rtl] {
+            XCTAssertEqual(pages(1, direction), [0])
+            XCTAssertEqual(pages(0, direction), [])
+            XCTAssertEqual(pages(-3, direction), [])
+        }
+    }
+
+    func testBooksScrubberMarginCentersTheActivePageAtBothEnds() {
+        let footprint = BooksScrubberLayout.activeWidth + BooksScrubberLayout.activeHorizontalPadding * 2
+        for width: CGFloat in [354, 524] {
+            let margin = BooksScrubberLayout.centerMargin(forStripWidth: width)
+            XCTAssertEqual(margin + footprint / 2, width / 2)
+        }
+        XCTAssertEqual(BooksScrubberLayout.centerMargin(forStripWidth: 354), 154)
+
+        // Strips narrower than the active page never produce a negative margin.
+        for width: CGFloat in [footprint, 20, 0, -10] {
+            XCTAssertEqual(BooksScrubberLayout.centerMargin(forStripWidth: width), 0)
+        }
+    }
+
+    func testBooksScrubberClampsPagesToTheBook() {
+        func clamped(_ page: Int, _ count: Int) -> Int {
+            BooksScrubberLayout.clampedPage(page, pageCount: count)
+        }
+        XCTAssertEqual(clamped(-1, 201), 0)
+        XCTAssertEqual(clamped(0, 201), 0)
+        XCTAssertEqual(clamped(100, 201), 100)
+        XCTAssertEqual(clamped(200, 201), 200)
+        XCTAssertEqual(clamped(201, 201), 200)
+        XCTAssertEqual(clamped(5, 1), 0)
+        XCTAssertEqual(clamped(5, 0), 0)
+    }
+
     // MARK: - History date buckets
 
     private var calendar: Calendar {
